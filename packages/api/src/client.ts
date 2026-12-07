@@ -1,0 +1,229 @@
+// The one module that talks to the Rust core. It picks the transport at run time: Tauri IPC in the
+// desktop app, HTTP and Server-Sent Events when `dclean web` serves the UI (docs/api.md).
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+
+import type {
+  AppState,
+  Candidate,
+  CleanResult,
+  CommandOutput,
+  ConfigView,
+  DiskUsage,
+  ExcludeKind,
+  GuiRequest,
+  GuiState,
+  HistoryEntry,
+  Method,
+  PathCrumb,
+  RuleView,
+  ScanProgress,
+  TreeEntry,
+} from './bindings.ts'
+
+const TOKEN_KEY = 'dclean.token'
+
+let token: string | null = null
+
+function isTauri(): boolean {
+  return '__TAURI_INTERNALS__' in window
+}
+
+/**
+ * The session token of `dclean web`. The first call takes it from `?token=` of the page URL, keeps
+ * it in sessionStorage for a reload, and removes it from the address bar.
+ */
+export function sessionToken(): string {
+  if (token !== null) {
+    return token
+  }
+  const url = new URL(window.location.href)
+  const fromUrl = url.searchParams.get('token')
+  if (fromUrl !== null && fromUrl !== '') {
+    sessionStorage.setItem(TOKEN_KEY, fromUrl)
+    url.searchParams.delete('token')
+    window.history.replaceState(window.history.state, '', url)
+  }
+  token = fromUrl ?? sessionStorage.getItem(TOKEN_KEY) ?? ''
+  return token
+}
+
+/** The message of an `AppError { message }`, of a plain string, or of anything else. */
+function messageOf(error: unknown): string {
+  if (typeof error === 'string') {
+    return error
+  }
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String(error.message)
+  }
+  return 'dclean failed with an unknown error'
+}
+
+/**
+ * What failed: `network` (no answer), `session` (401, a missing or old token), `host` (403, a
+ * foreign Host header), `bad-request` (400), `not-found` (404, an unknown command), or `server`
+ * (the operation failed).
+ */
+export type ApiErrorKind = 'network' | 'session' | 'host' | 'bad-request' | 'not-found' | 'server'
+
+/** A failed call of the client. It is an `Error`, with the kind, the HTTP status, and the command. */
+export class ApiError extends Error {
+  override name = 'ApiError'
+  readonly kind: ApiErrorKind
+  /** The HTTP status, or null for Tauri and for a request that got no answer. */
+  readonly status: number | null
+  readonly command: string
+
+  constructor(init: {
+    kind: ApiErrorKind
+    message: string
+    command: string
+    status?: number | null
+    cause?: unknown
+  }) {
+    super(init.message, { cause: init.cause })
+    this.kind = init.kind
+    this.status = init.status ?? null
+    this.command = init.command
+  }
+}
+
+function kindOf(status: number): ApiErrorKind {
+  switch (status) {
+    case 400:
+      return 'bad-request'
+    case 401:
+      return 'session'
+    case 403:
+      return 'host'
+    case 404:
+      return 'not-found'
+    default:
+      return 'server'
+  }
+}
+
+/** The JSON value of a body: null for an empty body, undefined for a body that is not JSON. */
+function parseJson(text: string): unknown {
+  if (text === '') {
+    return null
+  }
+  try {
+    const value: unknown = JSON.parse(text)
+    return value
+  } catch {
+    return undefined
+  }
+}
+
+async function httpCall(command: string, args: Record<string, unknown>): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetch(`/api/${command}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionToken()}`,
+      },
+      body: JSON.stringify(args),
+    })
+  } catch (error) {
+    throw new ApiError({
+      kind: 'network',
+      message: `dclean did not answer: ${messageOf(error)}`,
+      command,
+      cause: error,
+    })
+  }
+  const { status, statusText } = response
+  const body = parseJson(await response.text())
+  if (response.ok && body !== undefined) {
+    return body
+  }
+  // dclean answers each failure with an AppError, so a 5xx without one comes from a proxy that
+  // cannot reach dclean.
+  const fromDclean = body !== undefined && body !== null
+  const proxy = !fromDclean && status >= 500
+  const noJson = body === undefined ? ' with no JSON' : ''
+  let message = fromDclean ? messageOf(body) : `dclean answered ${status} ${statusText}${noJson}`
+  if (proxy) {
+    message = `dclean did not answer: the server between answered ${status} ${statusText}`
+  }
+  throw new ApiError({
+    kind: proxy ? 'network' : kindOf(status),
+    message,
+    command,
+    status,
+  })
+}
+
+async function tauriCall(command: string, args: Record<string, unknown>): Promise<unknown> {
+  try {
+    return await invoke(command, args)
+  } catch (error) {
+    throw new ApiError({ kind: 'server', message: messageOf(error), command, cause: error })
+  }
+}
+
+async function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  const result = await (isTauri() ? tauriCall(command, args) : httpCall(command, args))
+  // The Rust side returns the JSON of the type that docs/api.md names for each command.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return result as T
+}
+
+/** The payload of each event of docs/api.md. */
+interface Events {
+  scan_progress: ScanProgress
+  scan_finished: AppState
+  gui_command: GuiRequest
+}
+
+let events: EventSource | null = null
+
+function subscribe<K extends keyof Events>(
+  name: K,
+  callback: (payload: Events[K]) => void,
+): () => void {
+  if (isTauri()) {
+    const stop = listen<Events[K]>(name, (event) => callback(event.payload))
+    return () => {
+      void (async () => (await stop)())()
+    }
+  }
+  // ponytail: one EventSource for the life of the page; it reconnects by itself after an error.
+  events ??= new EventSource(`/api/events?token=${encodeURIComponent(sessionToken())}`)
+  const source = events
+  const handler = (event: MessageEvent<string>) => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    callback(JSON.parse(event.data) as Events[K])
+  }
+  source.addEventListener(name, handler)
+  return () => source.removeEventListener(name, handler)
+}
+
+/** One async method per operation of docs/api.md, and its events. */
+export const api = {
+  getState: () => call<AppState>('get_state'),
+  startScan: (root: string | null) => call<null>('start_scan', { root }),
+  cancelScan: () => call<null>('cancel_scan'),
+  listChildren: (node: number) => call<TreeEntry[]>('list_children', { node }),
+  nodePath: (node: number) => call<PathCrumb[]>('node_path', { node }),
+  listCandidates: () => call<Candidate[]>('list_candidates'),
+  listCaches: () => call<Candidate[]>('list_caches'),
+  listRules: () => call<RuleView[]>('list_rules'),
+  clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),
+  runCleanCommand: (path: string) => call<CommandOutput>('run_clean_command', { path }),
+  excludePath: (path: string, kind: ExcludeKind) => call<null>('exclude_path', { path, kind }),
+  setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
+  getConfig: () => call<ConfigView>('get_config'),
+  diskUsage: () => call<DiskUsage>('disk_usage'),
+  history: () => call<HistoryEntry[]>('history'),
+  reportUiState: (state: GuiState) => call<null>('report_ui_state', { state }),
+  onScanProgress: (callback: (progress: ScanProgress) => void) =>
+    subscribe('scan_progress', callback),
+  onScanFinished: (callback: (state: AppState) => void) => subscribe('scan_finished', callback),
+  onGuiCommand: (callback: (request: GuiRequest) => void) => subscribe('gui_command', callback),
+}
+
+export type Api = typeof api

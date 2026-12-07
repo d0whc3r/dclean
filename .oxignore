@@ -1,0 +1,15 @@
+.agents/skills/
+.claude/skills/
+node_modules/
+dist/
+coverage/
+target/
+apps/desktop/src-tauri/gen/
+pnpm-lock.yaml
+Cargo.lock
+skills-lock.json
+design/mockup/
+packages/api/src/bindings.ts
+apps/desktop/src/routeTree.gen.ts
+packages/api/src/bindings.ts
+packages/ui/src/components/

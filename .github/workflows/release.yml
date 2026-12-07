@@ -1,11 +1,10 @@
 name: Release
 
-# Every push to main runs release-plz, the same flow as release-please and GoReleaser in the Go repos:
-# - `release-pr` opens or updates the release PR: the new version in Cargo.toml and Cargo.lock, and
-#   the new section of CHANGELOG.md, from the conventional commits since the last tag.
-# - `release` acts only on the merge of that PR: it creates the tag vX.Y.Z and the GitHub release
-#   with the changelog. Then the build jobs of this same run attach the binaries, so the default
-#   GITHUB_TOKEN is enough: no other workflow has to start from the tag.
+# The same flow as the Go repos (release-please, then the builds in the same run):
+# - Every push to main opens or updates the release PR: the new version in Cargo.toml, package.json,
+#   and Cargo.lock, and the new section of CHANGELOG.md, from all the conventional commits.
+# - The merge of that PR creates the tag vX.Y.Z and the GitHub release with the changelog. Then the
+#   build jobs of this same run attach the files, so the default GITHUB_TOKEN is enough.
 # Repository setting: Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 on:
   push:
@@ -19,53 +18,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-plz:
-    if: ${{ github.event.sender.type != 'Bot' && !endsWith(github.actor, '[bot]') }}
-    # ponytail: no hosted-runner fallback here, the job is short; CI_SELF_HOSTED=true moves it.
-    runs-on: >-
-      ${{ fromJSON(vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
-          '["ubuntu-latest"]') }}
-    timeout-minutes: 15
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     outputs:
-      tag: ${{ steps.tag.outputs.tag }}
+      tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
+      pr-branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
+    steps:
+      - name: Open the release pull request, or tag the merged release
+        id: release
+        # A third-party action runs with write access, so pin it to a commit.
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+
+  # release-please writes the version into Cargo.toml but not into Cargo.lock, which the builds use
+  # with --locked. This job adds the matching Cargo.lock to the release PR.
+  lockfile:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.pr-branch != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          # release-plz reads the tags to find the current version.
-          fetch-depth: 0
-      - name: Install Rust toolchain
-        run: rustup show active-toolchain
-      - name: Tag and release the merged release PR
-        id: release
-        # A third-party action runs with write access, so pin it to a commit.
-        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
-        with:
-          command: release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - name: Read the new tag
-        id: tag
-        env:
-          RELEASES: ${{ steps.release.outputs.releases }}
-        run: echo "tag=$(jq -r '[.[] | select(.package_name == "dclean")][0].tag // ""' <<<"${RELEASES:-[]}")" >> "$GITHUB_OUTPUT"
-      - name: Open or update the release PR
-        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
-        with:
-          command: release-pr
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+          ref: ${{ needs.release-please.outputs.pr-branch }}
+      - name: Update the versions of the workspace crates in Cargo.lock
+        run: |
+          rustup show active-toolchain
+          cargo update --workspace
+          if git diff --quiet -- Cargo.lock; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: update Cargo.lock' -- Cargo.lock
+          git push
 
   primary:
-    needs: release-plz
-    if: ${{ needs.release-plz.outputs.tag != '' }}
+    needs: release-please
+    if: ${{ needs.release-please.outputs.tag != '' }}
     uses: ./.github/workflows/release-build.yml
     permissions:
       contents: write
+    secrets: &signing-secrets
+      MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+      MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
     with:
-      tag: ${{ needs.release-plz.outputs.tag }}
+      tag: ${{ needs.release-please.outputs.tag }}
       # The repository variable CI_SELF_HOSTED=true sends the first attempt to the self-hosted runner.
       runner: >-
         ${{ vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
@@ -83,13 +87,14 @@ jobs:
       contents: read
 
   fallback:
-    needs: [release-plz, fallback-policy]
+    needs: [release-please, fallback-policy]
     if: ${{ !cancelled() && needs.fallback-policy.outputs.use-fallback == 'true' }}
     uses: ./.github/workflows/release-build.yml
     permissions:
       contents: write
+    secrets: *signing-secrets
     with:
-      tag: ${{ needs.release-plz.outputs.tag }}
+      tag: ${{ needs.release-please.outputs.tag }}
       runner: '["self-hosted","linux","x64","disk-cleanup","oci"]'
 
   release-result:

@@ -1,0 +1,72 @@
+import type { Candidate } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@dclean/ui/components/tooltip'
+import { SafetyBadge } from '@dclean/ui/patterns/safety'
+import { Copy } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { toast } from 'sonner'
+
+import { splitPath } from '@/lib/format'
+
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-0.5">
+      <dt className="text-xs text-muted-foreground">{term}</dt>
+      <dd className="m-0 text-foreground/80">{children}</dd>
+    </div>
+  )
+}
+
+function CleanCommand({ command }: { command: string }) {
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command)
+      toast('Copied the command.')
+    } catch {
+      toast('The clipboard is not available.')
+    }
+  }
+  return (
+    <span className="flex items-center justify-between gap-2 rounded-lg border bg-muted py-1 ps-3 pe-1 font-mono text-info">
+      {command}
+      <Tooltip>
+        <TooltipTrigger
+          render={<Button variant="ghost" size="icon-sm" aria-label="Copy command" />}
+          onClick={() => void copy()}
+        >
+          <Copy aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent>Copy command</TooltipContent>
+      </Tooltip>
+    </span>
+  )
+}
+
+/** What the inspected item is, how safe it is, how it comes back, and its clean command. */
+export function InspectorFacts({ candidate }: { candidate: Candidate }) {
+  const project = candidate.project === null ? null : splitPath(candidate.project).name
+
+  return (
+    <dl className="m-0 grid gap-3">
+      <Fact term="What it is">
+        {candidate.rule_name} folder
+        {project !== null && (
+          <>
+            {' '}
+            of the project <span className="measured">{project}</span>
+          </>
+        )}
+        .
+      </Fact>
+      <Fact term="Safety">
+        <SafetyBadge safety={candidate.safety} />
+      </Fact>
+      <Fact term="How it comes back">{candidate.restore}</Fact>
+      {candidate.clean_cmd !== null && (
+        <Fact term="Official clean command">
+          <CleanCommand command={candidate.clean_cmd} />
+        </Fact>
+      )}
+    </dl>
+  )
+}

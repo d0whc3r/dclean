@@ -1,0 +1,112 @@
+/* The shadcn theme with the colours of the approved mockup (design/mockup): dark Console theme,
+ * amber (primary) for the person, blue (info) for the instrument, success and destructive for safe
+ * and dangerous. The app has only the dark theme, so the values live in :root and <html> has the
+ * class "dark". */
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+@import '@fontsource/host-grotesk/latin-400.css';
+@import '@fontsource/host-grotesk/latin-500.css';
+@import '@fontsource/atkinson-hyperlegible-mono/latin-400.css';
+@import '@fontsource/atkinson-hyperlegible-mono/latin-500.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --radius: 0.45rem;
+  --background: oklch(17% 0.008 250);
+  --foreground: oklch(95% 0.005 250);
+  --card: oklch(21% 0.009 250);
+  --card-foreground: oklch(95% 0.005 250);
+  --popover: oklch(21% 0.009 250);
+  --popover-foreground: oklch(95% 0.005 250);
+  --primary: oklch(82% 0.15 80);
+  --primary-foreground: oklch(18% 0.04 75);
+  --secondary: oklch(26% 0.01 250);
+  --secondary-foreground: oklch(95% 0.005 250);
+  --muted: oklch(13.5% 0.007 250);
+  --muted-foreground: oklch(71% 0.01 250);
+  --accent: oklch(27% 0.01 250);
+  --accent-foreground: oklch(95% 0.005 250);
+  --destructive: oklch(70% 0.17 25);
+  --border: oklch(31% 0.01 250);
+  --input: oklch(42% 0.012 250);
+  --ring: oklch(82% 0.15 80);
+  --info: oklch(77% 0.12 245);
+  --success: oklch(76% 0.15 150);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-info: var(--info);
+  --color-success: var(--success);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Static, because charts read the ecosystem and mark colours from inline styles, not from classes. */
+@theme static {
+  --color-black: #000;
+  --color-white: #fff;
+  --color-eco-js: oklch(74% 0.13 300);
+  --color-eco-rust: oklch(74% 0.13 355);
+  --color-eco-go: oklch(74% 0.11 210);
+  --color-eco-apple: oklch(74% 0.09 260);
+  --color-eco-python: oklch(74% 0.12 110);
+  --color-eco-jvm: oklch(74% 0.11 175);
+  --color-eco-brew: oklch(74% 0.12 55);
+  --color-mark-free: oklch(28% 0.01 250);
+  --color-mark-other: oklch(45% 0.012 250);
+
+  --font-sans: 'Host Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-sweep: sweep 1.4s var(--ease-in-out) infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+}

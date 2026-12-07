@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::tree::{NO_PARENT, Tree};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, specta::Type,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Safety {
     Safe,
@@ -81,6 +83,13 @@ pub fn builtin_rules() -> Vec<Rule> {
 /// A rule with the id of an earlier rule replaces it. Rules switched off in the file
 /// or listed in `disabled` are dropped.
 pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Error> {
+    let mut rules = all_rules(rules_dir)?;
+    rules.retain(|r| r.enabled && !disabled.contains(&r.id));
+    Ok(rules)
+}
+
+/// Like [`load_rules`], but keeps the rules that are switched off.
+pub fn all_rules(rules_dir: &Path) -> Result<Vec<Rule>, Error> {
     let mut rules = builtin_rules();
     let mut files: Vec<PathBuf> = match std::fs::read_dir(rules_dir) {
         Ok(entries) => entries
@@ -101,7 +110,6 @@ pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Er
             }
         }
     }
-    rules.retain(|r| r.enabled && !disabled.contains(&r.id));
     Ok(rules)
 }
 
@@ -109,6 +117,8 @@ pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Er
 pub struct Match<'r> {
     pub node: u32,
     pub rule: &'r Rule,
+    /// The sibling entry that matched a marker of the rule.
+    pub marker: u32,
 }
 
 /// Finds artifact directories in `tree`. Does not report matches nested inside another match.
@@ -117,21 +127,24 @@ pub fn find_artifacts<'r>(tree: &Tree, rules: &'r [Rule]) -> Vec<Match<'r>> {
     let mut i = 1;
     while i < tree.nodes.len() {
         let node = &tree.nodes[i];
-        let rule = (node.is_dir && node.parent != NO_PARENT)
+        let matched = (node.is_dir && node.parent != NO_PARENT)
             .then(|| {
-                rules.iter().find(|r| {
-                    r.dirs.iter().any(|d| **d == *node.name)
-                        && tree
-                            .children(node.parent)
-                            .any(|s| r.matches_marker(&tree.nodes[s as usize].name))
+                rules.iter().find_map(|r| {
+                    if !r.dirs.iter().any(|d| **d == *node.name) {
+                        return None;
+                    }
+                    tree.children(node.parent)
+                        .find(|&s| r.matches_marker(&tree.nodes[s as usize].name))
+                        .map(|marker| (r, marker))
                 })
             })
             .flatten();
-        match rule {
-            Some(rule) => {
+        match matched {
+            Some((rule, marker)) => {
                 found.push(Match {
                     node: i as u32,
                     rule,
+                    marker,
                 });
                 i += node.descendants as usize + 1;
             }
@@ -199,6 +212,20 @@ enabled = false
     }
 
     #[test]
+    fn all_rules_keeps_rules_switched_off() {
+        let dir = std::env::temp_dir().join(format!("dclean-allrules-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("p.toml"),
+            "[[rule]]\nid = \"p\"\nname = \"P\"\nsafety = \"safe\"\nmarkers = [\"x\"]\ndirs = [\"y\"]\nenabled = false\n",
+        )
+        .unwrap();
+        let rules = all_rules(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(rules.iter().any(|r| r.id == "p" && !r.enabled));
+    }
+
+    #[test]
     fn finds_artifacts_next_to_markers_only() {
         let dir = std::env::temp_dir().join(format!("dclean-rules-{}", std::process::id()));
         fs::create_dir_all(dir.join("app/node_modules/dep/node_modules")).unwrap();
@@ -212,6 +239,7 @@ enabled = false
         let found = find_artifacts(&tree, &rules);
         assert_eq!(found.len(), 1, "nested node_modules is not reported twice");
         assert_eq!(found[0].rule.id, "node");
+        assert_eq!(&*tree.nodes[found[0].marker as usize].name, "package.json");
         assert!(tree.path(found[0].node).ends_with("app/node_modules"));
     }
 }

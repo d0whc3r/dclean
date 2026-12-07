@@ -1,40 +1,78 @@
 .DEFAULT_GOAL := help
-.PHONY: help check ci deps audit fmt lint test build release cli gui clean
+.PHONY: help install setup-rust dev dev-web web cli build build-web clean \
+	format format-js format-rust format-check format-check-js format-check-rust fix \
+	lint lint-js lint-rust typecheck check ci ci-js ci-rust test test-js test-rust deps audit
 
 help: ## Show the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-check: lint test ## Format check, clippy, and tests
+install: ## Install the JavaScript dependencies from the lockfile
+	pnpm install --frozen-lockfile
 
-ci: lint deps audit test ## Run the checks of the Quality workflow (needs cargo-machete and cargo-deny)
+setup-rust: ## Install the pinned Rust toolchain and quality tools
+	rustup show active-toolchain
+	pnpm run setup:rust
 
-deps: ## Find unused direct dependencies
-	cargo machete crates
+dev: ## Start the desktop app with Tauri
+	pnpm run start
 
-audit: ## Check advisories and dependency sources (needs network)
-	cargo deny --locked check advisories sources
+dev-web: ## Start only the frontend with Vite
+	pnpm run dev
 
-fmt: ## Format the code
-	cargo fmt --all
-
-lint: ## Check formatting and run clippy
-	cargo fmt --all --check
-	cargo clippy --locked --workspace --all-targets -- -D warnings
-
-test: ## Run the tests
-	cargo test --locked --workspace
-
-build: ## Build all crates (debug)
-	cargo build --workspace
-
-release: ## Build optimized binaries in target/release
-	cargo build --release --workspace
+web: build-web ## Build the UI and start `dclean web`, for example: make web ARGS="--port 8080"
+	cargo run --release -p dclean -- web $(ARGS)
 
 cli: ## Run the CLI, for example: make cli ARGS="scan ~/projects"
 	cargo run --release -p dclean -- $(ARGS)
 
-gui: ## Run the GUI, for example: make gui ARGS=~/projects
-	cargo run --release -p dclean-gui -- $(ARGS)
+build: ## Build the desktop app and its bundles
+	pnpm run tauri build
 
-clean: ## Remove build artifacts
+build-web: ## Typecheck and build the frontend into apps/desktop/dist
+	pnpm run build
+
+clean: ## Remove the Rust and frontend builds
 	cargo clean
+	command rm -f -r -- apps/desktop/dist
+
+format: format-js format-rust ## Format the frontend files and Rust
+format-js: ## Format with oxfmt
+	pnpm run format
+format-rust: ## Format Rust with rustfmt
+	pnpm run format:rust
+
+format-check: format-check-js format-check-rust ## Check formatting without changes
+format-check-js: ## Check oxfmt formatting
+	pnpm run format:check
+format-check-rust: ## Check rustfmt formatting
+	pnpm run format:rust:check
+
+fix: ## Apply the lint fixes and format both languages
+	pnpm run format:fix
+
+lint: lint-js lint-rust ## Run oxlint and clippy
+lint-js: ## Run oxlint with type-aware rules
+	pnpm run lint
+lint-rust: ## Run locked clippy on all workspace targets
+	pnpm run lint:rust
+
+typecheck: ## Check TypeScript in the root and the workspace packages
+	pnpm run typecheck
+
+check: format-check lint typecheck ## Run the daily checks without changes
+
+ci: ci-js ci-rust ## Run all the checks of the Quality workflow
+ci-js: format-check-js lint-js typecheck test-js build-web ## Run the JavaScript checks of the Quality workflow
+ci-rust: format-check-rust deps audit lint-rust test-rust ## Run the Rust checks of the Quality workflow
+
+test: test-js test-rust ## Run the frontend and Rust tests
+test-js: ## Run the frontend tests
+	pnpm run test
+test-rust: ## Run the locked Rust workspace tests
+	cargo test --locked --workspace
+
+deps: ## Find unused direct Rust dependencies
+	pnpm run lint:rust:deps
+
+audit: ## Check Rust advisories and dependency sources (needs network)
+	pnpm run audit:rust

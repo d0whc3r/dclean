@@ -28,6 +28,15 @@ enum Command {
     Rules,
     /// Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config.
     Mcp,
+    /// Serve the dclean UI on 127.0.0.1 and open it in the browser.
+    Web {
+        /// Port to listen on. 0 lets the system pick a free port.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Print the URL but do not open the browser.
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Show or create the configuration.
     Config {
         #[command(subcommand)]
@@ -47,6 +56,18 @@ enum ConfigAction {
 
 fn safety(s: dclean_core::Safety) -> String {
     format!("{s:?}").to_lowercase()
+}
+
+/// Opens `url` in the default browser. A failure only prints a note: the URL is on screen.
+fn open_browser(url: &str) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if let Err(e) = std::process::Command::new(opener).arg(url).spawn() {
+        eprintln!("cannot open the browser with {opener}: {e}");
+    }
 }
 
 fn main() -> Result<()> {
@@ -122,6 +143,12 @@ fn main() -> Result<()> {
             }
         }
         Command::Mcp => dclean_mcp::run(config, dir)?,
+        Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
+            println!("dclean web: {url}");
+            if !no_open {
+                open_browser(url);
+            }
+        })?,
         Command::Config { action } => match action {
             ConfigAction::Path => println!("{}", dir.display()),
             ConfigAction::Init => println!("{}", dclean_core::init_config(&dir)?.display()),

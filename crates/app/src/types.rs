@@ -1,0 +1,189 @@
+//! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
+
+use dclean_core::ipc::GuiRequest;
+use dclean_core::{Config, Safety};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+/// The error of every operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppError {
+    pub message: String,
+}
+
+// AppError does not implement Display, so this blanket impl does not overlap `From<T> for T`.
+impl<E: std::fmt::Display> From<E> for AppError {
+    fn from(e: E) -> Self {
+        Self {
+            message: e.to_string(),
+        }
+    }
+}
+
+impl AppError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppState {
+    pub root: String,
+    pub scanning: bool,
+    pub summary: Option<ScanSummary>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ScanSummary {
+    pub total_bytes: u64,
+    pub entries: u64,
+    pub unreadable: u64,
+    pub cleanable_bytes: u64,
+    pub candidates: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ScanProgress {
+    pub entries: u64,
+    pub bytes: u64,
+    pub current: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct TreeEntry {
+    pub node: u32,
+    pub name: String,
+    pub size: u64,
+    pub is_dir: bool,
+    pub descendants: u32,
+    pub cleanable_bytes: u64,
+    /// The ecosystem of the rule when this entry is a candidate.
+    pub ecosystem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PathCrumb {
+    pub node: u32,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Candidate {
+    pub path: String,
+    pub size: u64,
+    pub rule_id: String,
+    pub rule_name: String,
+    pub ecosystem: String,
+    pub safety: Safety,
+    pub marker: Option<String>,
+    pub clean_cmd: Option<String>,
+    pub restore: String,
+    /// The project folder of a project candidate; null for a global cache.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleKind {
+    Project,
+    Cache,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RuleView {
+    pub id: String,
+    pub name: String,
+    pub ecosystem: String,
+    pub safety: Safety,
+    pub kind: RuleKind,
+    pub markers: Vec<String>,
+    pub dirs: Vec<String>,
+    pub paths: Vec<String>,
+    pub clean_cmd: Option<String>,
+    pub restore: String,
+    pub enabled: bool,
+    pub found_bytes: u64,
+    pub found_count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CleanResult {
+    pub path: String,
+    pub ok: bool,
+    pub freed_bytes: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CommandOutput {
+    pub command: String,
+    pub status: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum ExcludeKind {
+    Protect,
+    Ignore,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ConfigView {
+    pub dir: String,
+    pub config: Config,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct DiskUsage {
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub free_bytes: u64,
+    pub mount: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryMethod {
+    Trash,
+    Delete,
+    Command,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct HistoryEntry {
+    /// RFC 3339, UTC.
+    pub at: String,
+    pub path: String,
+    pub method: HistoryMethod,
+    pub freed_bytes: u64,
+    pub ok: bool,
+}
+
+/// A push from the app to the UI. The transport names it with [`Event::name`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    ScanProgress(ScanProgress),
+    ScanFinished(AppState),
+    /// A request of the MCP `gui_*` tools for the UI to apply.
+    GuiCommand(GuiRequest),
+}
+
+pub const SCAN_PROGRESS: &str = "scan_progress";
+pub const SCAN_FINISHED: &str = "scan_finished";
+pub const GUI_COMMAND: &str = "gui_command";
+
+impl Event {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::ScanProgress(_) => SCAN_PROGRESS,
+            Self::ScanFinished(_) => SCAN_FINISHED,
+            Self::GuiCommand(_) => GUI_COMMAND,
+        }
+    }
+}

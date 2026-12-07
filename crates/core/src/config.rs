@@ -8,7 +8,7 @@ use crate::{Error, Rule, expand_home, load_rules};
 
 pub const EXAMPLE: &str = include_str!("config.example.toml");
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub scan: ScanConfig,
@@ -19,20 +19,20 @@ pub struct Config {
     pub mcp: McpConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScanConfig {
     pub roots: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct CleanConfig {
     pub method: Method,
     pub prefer_clean_cmd: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Method {
     #[default]
@@ -40,13 +40,13 @@ pub enum Method {
     Delete,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct RulesConfig {
     pub disabled: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct McpConfig {
     pub enabled: bool,

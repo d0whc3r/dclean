@@ -1,0 +1,93 @@
+# dclean app API
+
+The React UI (`apps/desktop`) talks to the Rust core through one set of operations. The same operations exist on two transports:
+
+- **Desktop (Tauri):** a Tauri command per operation, called with `invoke`, and Tauri events for pushes.
+- **Web (`dclean web`):** an HTTP route per operation on a local server, and Server-Sent Events for pushes.
+
+The logic of each operation lives once, in the crate `dclean-app` (`crates/app`). The Tauri commands (`apps/desktop/src-tauri`) and the axum routes (`crates/server`) are thin wrappers that call it. The TypeScript types come from the Rust types through `specta`, in `packages/api/src/bindings.ts` (generated, never edited by hand). The UI uses the client in `packages/api/src/client.ts`, which picks the transport at run time (`'__TAURI_INTERNALS__' in window`).
+
+## Contents
+
+- [Operations](#operations)
+- [Events](#events)
+- [Types](#types)
+- [HTTP transport](#http-transport)
+- [MCP link](#mcp-link)
+- [Errors](#errors)
+
+## Operations
+
+The command name is snake_case; the HTTP route is `POST /api/<command>` with the arguments as a JSON object, and the response is the JSON of the result.
+
+| Command | Arguments | Result | What it does |
+| --- | --- | --- | --- |
+| `get_state` | none | `AppState` | The current root, the scan status, and the summary of the last scan. |
+| `start_scan` | `{ root: string \| null }` | `null` | Starts a scan in the background (the config root when `null`). A running scan is cancelled. Progress comes as events. |
+| `cancel_scan` | none | `null` | Stops the running scan. |
+| `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. |
+| `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
+| `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. |
+| `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on each call. |
+| `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with how much each one found in the last scan. |
+| `clean` | `{ paths: string[], method: 'trash' \| 'delete' }` | `CleanResult[]` | Cleans candidates of the last scan or the caches. A path that is not a candidate is refused. |
+| `run_clean_command` | `{ path: string }` | `CommandOutput` | Runs the official clean command of the rule of that candidate. |
+| `exclude_path` | `{ path: string, kind: 'protect' \| 'ignore' }` | `null` | Adds the path to `protected` or `ignored` in config.toml. |
+| `set_rule_enabled` | `{ id: string, enabled: boolean }` | `null` | Adds the rule to `[rules] disabled` in config.toml, or removes it. A rule switched off loses its candidates at once; a rule switched on finds them at the next scan. A rule that its file in `rules.d` switches off is refused. |
+| `get_config` | none | `ConfigView` | The effective config and the config folder. |
+| `disk_usage` | none | `DiskUsage` | Total, used, and free bytes of the volume of the root. |
+| `history` | none | `HistoryEntry[]` | The cleanups of this session, newest first. |
+| `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
+
+## Events
+
+| Event | Payload | When |
+| --- | --- | --- |
+| `scan_progress` | `{ entries: number, bytes: number, current: string }` | At most 10 times a second during a scan. |
+| `scan_finished` | `AppState` | When a scan ends, with an error or after a cancel too. |
+| `gui_command` | `GuiRequest` | When an MCP `gui_*` tool sends a request. See [MCP link](#mcp-link). |
+
+Tauri: `listen('scan_progress', ...)`. HTTP: `GET /api/events` (SSE), with `event: scan_progress` and `data: <json>`.
+
+## Types
+
+The names are the names of the Rust types; `bindings.ts` is the reference.
+
+- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null }`
+- `ScanSummary { total_bytes, entries, unreadable, cleanable_bytes, candidates, duration_ms }`
+- `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null }`
+- `PathCrumb { node, name }`
+- `Candidate { path, size, rule_id, rule_name, ecosystem, safety: 'safe' | 'caution' | 'dangerous', marker: string | null, clean_cmd: string | null, restore: string, project: string | null }`
+- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, restore, enabled, found_bytes, found_count }`
+- `CleanResult { path, ok: boolean, freed_bytes, error: string | null }`
+- `CommandOutput { command, status: number | null, stdout, stderr }`
+- `ConfigView { dir: string, config: Config }`
+- `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
+- `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
+- `Tab`: `'overview' | 'explorer' | 'cleanup' | 'caches' | 'rules' | 'history'`
+- `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems.
+- `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', tab } | { cmd: 'set_filter', filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
+- `GuiState { tab, root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`
+
+Sizes are bytes as `number` (safe up to 2^53).
+
+## HTTP transport
+
+- `dclean web [--port N] [--no-open]` binds `127.0.0.1` only (port 0 by default, so the OS picks one), prints the URL, and opens the browser.
+- The URL carries a random session token: `http://127.0.0.1:PORT/?token=T`. The UI keeps it in `sessionStorage` and sends it as `Authorization: Bearer T`; the SSE URL takes it as `?token=T`. A request without the right token gets 401. The server also refuses a `Host` header that is not `127.0.0.1:PORT` or `localhost:PORT` (protection against DNS rebinding).
+- The server serves the built UI (`apps/desktop/dist`, embedded in the binary at build time) at `/`.
+
+## MCP link
+
+The MCP `gui_*` tools of `dclean mcp` drive the open UI. Set `[mcp] enabled = true` in config.toml; `gui_link = true` is the default. The Tauri app and `dclean web` then serve the Unix socket `<config dir>/gui.sock` (mode 0600). If another process already answers on it, the second app logs the reason to stderr and runs without the link.
+
+1. The MCP server sends one JSON line `GuiRequest` and reads one JSON line `GuiResponse`: `{ status: 'ok', state: GuiState }` or `{ status: 'error', message }`. The protocol is in `crates/core/src/ipc.rs`.
+2. The app sends the request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
+3. The UI applies the request: it opens the tab, sets the Cleanup filters, or sets the Cleanup selection. Then it calls `report_ui_state`.
+4. The app waits up to 1 s for that report and answers with it. `root` and `scanning` come from the app.
+
+The UI also calls `report_ui_state` 150 ms after the tab, the filters, or the selection change. Until a UI reports, the app answers `the dclean UI is not open`.
+
+## Errors
+
+A failed operation returns `AppError { message: string }`: from Tauri as the rejected value of `invoke`, from HTTP with that JSON body and status 400 (bad arguments), 404 (unknown command), or 500 (the operation failed). A missing token gives 401 and a foreign `Host` gives 403. The client throws an `ApiError` (an `Error` with that message) with `kind`, `status`, and `command`. The kind is `session` for 401, `host` for 403, `bad-request` for 400, `not-found` for 404, `server` for a failed operation and for every Tauri error, and `network` when dclean does not answer. The UI picks the copy of its error pages from the kind.

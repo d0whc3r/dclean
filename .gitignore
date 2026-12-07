@@ -1,2 +1,16 @@
-/target
+node_modules
+dist
+target
+coverage
+.vitest
+test-results
+*.tsbuildinfo
+*.local
+*.log
+.env
+
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea
 .DS_Store

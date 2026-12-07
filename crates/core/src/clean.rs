@@ -19,6 +19,12 @@ pub struct Candidate {
     pub safety: Safety,
     pub dev: u64,
     pub ino: u64,
+    /// Project candidate: the marker entry next to the artifact, for example "package.json".
+    #[serde(default)]
+    pub marker: Option<String>,
+    /// Project candidate: the node of the artifact in the scanned tree.
+    #[serde(default)]
+    pub node: Option<u32>,
 }
 
 impl Candidate {
@@ -31,6 +37,8 @@ impl Candidate {
             safety: rule.safety,
             dev: meta.dev(),
             ino: meta.ino(),
+            marker: None,
+            node: None,
         })
     }
 }
@@ -39,9 +47,14 @@ impl Candidate {
 pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = find_artifacts(tree, rules)
         .into_iter()
-        .map(|m| (tree.path(m.node), tree.nodes[m.node as usize].size, m.rule))
-        .filter(|(path, _, _)| !config.is_excluded(path))
-        .filter_map(|(path, size, rule)| Candidate::new(path, size, rule))
+        .map(|m| (tree.path(m.node), m))
+        .filter(|(path, _)| !config.is_excluded(path))
+        .filter_map(|(path, m)| {
+            let mut c = Candidate::new(path, tree.nodes[m.node as usize].size, m.rule)?;
+            c.marker = Some(tree.nodes[m.marker as usize].name.to_string());
+            c.node = Some(m.node);
+            Some(c)
+        })
         .collect();
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
     found
@@ -124,6 +137,7 @@ mod tests {
         };
         let found = project_candidates(&tree, &rules, &config);
         assert_eq!(found.len(), 1, "the protected project is not proposed");
+        assert_eq!(found[0].marker.as_deref(), Some("package.json"));
 
         // A folder replaced after the scan is refused.
         let mut stale = found[0].clone();

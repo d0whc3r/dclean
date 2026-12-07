@@ -1,0 +1,50 @@
+{
+  "name": "dclean",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "audit:rust": "cargo deny --locked check advisories sources",
+    "build": "pnpm --filter @dclean/desktop build",
+    "dev": "pnpm --filter @dclean/desktop dev",
+    "format": "oxfmt --write --no-error-on-unmatched-pattern",
+    "format:check": "oxfmt --check --no-error-on-unmatched-pattern",
+    "format:fix": "run-p 'lint:fix --fix-suggestions' lint:rust:fix && run-p format format:rust",
+    "format:rust": "cargo fmt --all",
+    "format:rust:check": "cargo fmt --all -- --check",
+    "lint": "oxlint --no-error-on-unmatched-pattern",
+    "lint:fix": "oxlint --fix --no-error-on-unmatched-pattern",
+    "lint:rust": "cargo clippy --locked --workspace --all-targets --all-features",
+    "lint:rust:deps": "cargo machete apps/desktop/src-tauri crates",
+    "lint:rust:fix": "pnpm run lint:rust --fix --allow-dirty --allow-staged",
+    "prepare": "node .husky/install.mjs",
+    "setup:rust": "xargs cargo install --locked < .config/rust-tools.txt",
+    "start": "pnpm --filter @dclean/desktop start",
+    "tauri": "pnpm --filter @dclean/desktop tauri",
+    "test": "pnpm -r test",
+    "typecheck": "tsc --noEmit && pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "eslint-plugin-sonarjs": "4.2.3",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.3",
+    "npm-run-all2": "9.1.0",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "26.14.0",
+      "onFail": "download"
+    }
+  }
+}

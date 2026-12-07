@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/desktop/src-tauri"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -10,8 +10,10 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+dclean-app = { path = "crates/app" }
 dclean-core = { path = "crates/core" }
 dclean-mcp = { path = "crates/mcp" }
+dclean-server = { path = "crates/server" }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 toml = "1.2"
@@ -23,7 +25,12 @@ trash = "5.4"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 rmcp = { version = "3.12", features = ["server", "transport-io", "macros"] }
 schemars = "1"
-gpui-kit = "0.12"
+tauri = "2.12"
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+axum = "0.8"
+getrandom = "0.3"
+rust-embed = { version = "8.14", features = ["interpolate-folder-path", "mime-guess"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

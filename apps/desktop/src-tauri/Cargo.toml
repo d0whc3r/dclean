@@ -1,0 +1,27 @@
+[package]
+name = "dclean-desktop"
+description = "Desktop app of dclean: finds and cleans developer caches and build artifacts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# The `_lib` suffix keeps the lib name apart from the bin name.
+name = "dclean_desktop_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dclean-app.workspace = true
+dclean-core.workspace = true
+serde.workspace = true
+specta.workspace = true
+tauri = { workspace = true, features = ["specta"] }
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+specta-typescript = "=0.0.15"
+
+[lints]
+workspace = true

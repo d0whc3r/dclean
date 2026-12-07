@@ -8,14 +8,42 @@ on:
         type: string
     outputs:
       failed-after-start:
-        value: ${{ jobs.rust.outputs.failed-after-start == 'true' }}
+        value: >-
+          ${{ jobs.javascript.outputs.failed-after-start == 'true' ||
+              jobs.rust.outputs.failed-after-start == 'true' }}
       completed:
-        value: ${{ jobs.rust.outputs.completed == 'true' }}
+        value: >-
+          ${{ jobs.javascript.outputs.completed == 'true' &&
+              jobs.rust.outputs.completed == 'true' }}
 
 permissions:
   contents: read
 
+env:
+  HUSKY: '0'
+
 jobs:
+  javascript:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    continue-on-error: ${{ fromJSON(inputs.runner)[0] == 'ubuntu-latest' }}
+    outputs:
+      failed-after-start: ${{ job.status == 'failure' && 'true' || '' }}
+      completed: ${{ job.status == 'success' && steps.completed.outputs.completed || '' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
+      - name: Run the JavaScript checks
+        run: make ci-js
+      - name: Record successful checks
+        id: completed
+        run: echo 'completed=true' >> "$GITHUB_OUTPUT"
+
   rust:
     runs-on: ${{ fromJSON(inputs.runner) }}
     continue-on-error: ${{ fromJSON(inputs.runner)[0] == 'ubuntu-latest' }}
@@ -31,12 +59,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # The self-hosted image (.github/ci/Containerfile) already has these packages.
-      - name: Install the GPUI system packages
+      # Official Tauri prerequisites for Debian and Ubuntu: https://v2.tauri.app/start/prerequisites/
+      # The self-hosted image (.github/ci/Containerfile) already has them.
+      - name: Install the Tauri system packages
         if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
-          xargs sudo apt-get install -y --no-install-recommends < .github/ci/gpui-packages.txt
+          xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
+      - uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
+      # tauri::generate_context! embeds frontendDist at compile time. The Rust checks need only a page there.
+      - name: Write a placeholder frontend build
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html>' > apps/desktop/dist/index.html
       # rust-toolchain.toml pins the toolchain; rustup installs it on first use, before the cache keys on it.
       - name: Install Rust toolchain
         run: rustup show active-toolchain
@@ -73,7 +109,7 @@ jobs:
         with:
           tool: ${{ steps.rust-tools.outputs.tools }}
       - name: Run the Rust checks
-        run: make ci
+        run: make ci-rust
       - name: Show sccache stats
         if: steps.sccache.outputs.enabled == 'true'
         run: sccache --show-stats

@@ -377,7 +377,7 @@ impl Server {
             Ok(GuiResponse::Ok { state }) => to_json(&state),
             Ok(GuiResponse::Error { message }) => Err(message),
             Err(e) => Err(format!(
-                "the dclean desktop app is not running or does not answer ({e}). Start dclean-gui first"
+                "no dclean app serves the GUI link ({e}). Open the dclean desktop app or run `dclean web`"
             )),
         }
     }

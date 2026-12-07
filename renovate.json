@@ -1,0 +1,14 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update the Rust quality tools that pnpm setup:rust installs",
+      "managerFilePatterns": ["/^\\.config/rust-tools\\.txt$/"],
+      "matchStrings": ["(?<depName>[a-z0-9_-]+)@(?<currentValue>\\S+)"],
+      "datasourceTemplate": "crate",
+      "versioningTemplate": "semver"
+    }
+  ]
+}

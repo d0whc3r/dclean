@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Install dclean and dclean-gui from a GitHub release into ~/.local/bin (or $DCLEAN_BIN_DIR).
+# Install the dclean CLI from a GitHub release into ~/.local/bin (or $DCLEAN_BIN_DIR).
 # The repository is private, so the download uses the GitHub CLI and its login.
 # Usage: sh install.sh [vX.Y.Z]   (default: the latest release)
 set -eu
@@ -26,5 +26,5 @@ else
 fi
 tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
 mkdir -p "$bin_dir"
-install -m 755 "$tmp/$name/dclean" "$tmp/$name/dclean-gui" "$bin_dir/"
+install -m 755 "$tmp/$name/dclean" "$bin_dir/"
 echo "Installed dclean $tag in $bin_dir"

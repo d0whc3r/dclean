@@ -42,7 +42,15 @@ name = "Python caches"
 ecosystem = "python"
 safety = "safe"
 markers = ["*.py", "pyproject.toml", "setup.py"]
-dirs = ["__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".nox", "__pypackages__"]
+dirs = [
+  "__pycache__",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".tox",
+  ".nox",
+  "__pypackages__",
+]
 restore = "Python and its tools write these again on the next run."
 
 [[rule]]

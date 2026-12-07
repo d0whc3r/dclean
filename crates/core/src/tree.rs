@@ -5,7 +5,8 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
 
 use rayon::prelude::*;
 
@@ -57,21 +58,80 @@ impl Tree {
     }
 }
 
-struct Ctx {
+/// Receives `(entries, bytes, current folder)` during a scan, at most every `REPORT_EVERY_MS`.
+pub type Progress<'a> = &'a (dyn Fn(u64, u64, &Path) + Sync);
+
+pub const REPORT_EVERY_MS: u64 = 100;
+
+struct Ctx<'a> {
     dev: u64,
     seen_hardlinks: Mutex<HashSet<(u64, u64)>>,
     errors: AtomicU64,
+    cancel: &'a AtomicBool,
+    progress: Progress<'a>,
+    started: Instant,
+    entries: AtomicU64,
+    bytes: AtomicU64,
+    /// Milliseconds since `started` at which the next progress report is due.
+    next_report: AtomicU64,
+}
+
+impl Ctx<'_> {
+    fn report(&self, current: &Path) {
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let due = self.next_report.load(Ordering::Relaxed);
+        // Only the thread that moves the deadline reports, so reports stay throttled.
+        if now >= due
+            && self
+                .next_report
+                .compare_exchange(
+                    due,
+                    now + REPORT_EVERY_MS,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+        {
+            (self.progress)(
+                self.entries.load(Ordering::Relaxed),
+                self.bytes.load(Ordering::Relaxed),
+                current,
+            );
+        }
+    }
 }
 
 /// Scans `root` in parallel. Does not follow symlinks and does not cross mount points.
 pub fn scan(root: &Path) -> std::io::Result<Tree> {
+    scan_with(root, &AtomicBool::new(false), &|_, _, _| {})
+}
+
+/// Like [`scan`], and reports progress through `progress`. Setting `cancel` stops the scan
+/// soon after, with an `Interrupted` error.
+pub fn scan_with(
+    root: &Path,
+    cancel: &AtomicBool,
+    progress: Progress<'_>,
+) -> std::io::Result<Tree> {
     let meta = fs::symlink_metadata(root)?;
     let ctx = Ctx {
         dev: meta.dev(),
         seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
+        cancel,
+        progress,
+        started: Instant::now(),
+        entries: AtomicU64::new(0),
+        bytes: AtomicU64::new(0),
+        next_report: AtomicU64::new(0),
     };
     let nodes = scan_dir(root, root.display().to_string().into(), &meta, &ctx);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "scan cancelled",
+        ));
+    }
     Ok(Tree {
         root: root.to_path_buf(),
         nodes,
@@ -79,7 +139,7 @@ pub fn scan(root: &Path) -> std::io::Result<Tree> {
     })
 }
 
-fn disk_size(meta: &fs::Metadata, ctx: &Ctx) -> u64 {
+fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {
     if !meta.is_dir() && meta.nlink() > 1 {
         let first_seen = ctx
             .seen_hardlinks
@@ -96,7 +156,7 @@ fn disk_size(meta: &fs::Metadata, ctx: &Ctx) -> u64 {
 /// Returns the pre-order subtree of one directory. Parent indices are local to it.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
 // ponytail: std::fs stats each entry; use getattrlistbulk (macOS) / statx on a dir fd if the scan is IO-call bound.
-fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx) -> Vec<Node> {
+fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> Vec<Node> {
     let mut nodes = vec![Node {
         name,
         size: disk_size(meta, ctx),
@@ -104,6 +164,9 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx) -> Vec<
         descendants: 0,
         is_dir: true,
     }];
+    if ctx.cancel.load(Ordering::Relaxed) {
+        return nodes;
+    }
     let mut subdirs = Vec::new();
 
     let entries = match fs::read_dir(path) {
@@ -134,6 +197,12 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx) -> Vec<
             is_dir: false,
         });
     }
+
+    // Each subfolder counts itself when it is scanned.
+    ctx.entries.fetch_add(nodes.len() as u64, Ordering::Relaxed);
+    ctx.bytes
+        .fetch_add(nodes.iter().map(|n| n.size).sum(), Ordering::Relaxed);
+    ctx.report(path);
 
     let subtrees: Vec<Vec<Node>> = subdirs
         .into_par_iter()
@@ -197,5 +266,29 @@ mod tests {
             .unwrap();
         let sum: u64 = tree.children(a).map(|i| tree.nodes[i as usize].size).sum();
         assert!(tree.nodes[a as usize].size >= sum);
+    }
+
+    #[test]
+    fn scan_with_reports_progress_and_stops_on_cancel() {
+        let dir = std::env::temp_dir().join(format!("dclean-progress-{}", std::process::id()));
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(dir.join("a/f"), b"x").unwrap();
+
+        let reports = Mutex::new(Vec::new());
+        let tree = scan_with(&dir, &AtomicBool::new(false), &|entries, bytes, _| {
+            reports.lock().unwrap().push((entries, bytes));
+        })
+        .unwrap();
+        let cancelled = scan_with(&dir, &AtomicBool::new(true), &|_, _, _| {});
+        fs::remove_dir_all(&dir).unwrap();
+
+        // The first folder reports at once; later ones wait for the throttle.
+        let reports = reports.into_inner().unwrap();
+        assert!(!reports.is_empty() && reports[0].0 >= 1);
+        assert_eq!(tree.nodes.len(), 3);
+        assert_eq!(
+            cancelled.unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
     }
 }

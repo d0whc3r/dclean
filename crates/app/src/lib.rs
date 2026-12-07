@@ -1,0 +1,638 @@
+//! The operations of docs/api.md over `dclean-core`, shared by the Tauri app and `dclean web`.
+//! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
+
+mod gui_link;
+mod types;
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use dclean_core::ipc::GuiState;
+use dclean_core::{
+    Candidate as Found, Config, Method, Rule, Tree, all_rules, cache_candidates, clean, config_dir,
+    expand_home, project_candidates, run_clean_cmd, scan, scan_with,
+};
+
+pub use gui_link::GuiLink;
+pub use types::*;
+
+/// Receives the events of the app. Called from the scan thread.
+pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// The app state. Cloning gives another handle to the same state.
+#[derive(Clone)]
+pub struct App(Arc<Inner>);
+
+struct Inner {
+    dir: PathBuf,
+    emit: Emit,
+    // ponytail: one lock for all state; scans and cleanups run outside it, so it is held only briefly.
+    state: Mutex<State>,
+    /// Wakes the GUI link when the UI reports its state.
+    ui_reported: Condvar,
+}
+
+struct State {
+    config: Config,
+    root: PathBuf,
+    scanning: bool,
+    error: Option<String>,
+    /// Counts the scans, so a superseded scan does not overwrite a newer one.
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    tree: Option<Tree>,
+    summary: Option<ScanSummary>,
+    /// Project candidates of the last scan, largest first.
+    found: Vec<Found>,
+    /// Global caches of the last `list_caches`.
+    caches: Vec<Found>,
+    /// Oldest first.
+    history: Vec<HistoryEntry>,
+    /// What the UI showed in its last report; `None` until a UI reports.
+    ui: Option<GuiState>,
+    /// Counts the reports of the UI.
+    ui_reports: u64,
+}
+
+impl State {
+    fn app_state(&self) -> AppState {
+        AppState {
+            root: self.root.display().to_string(),
+            scanning: self.scanning,
+            summary: self.summary.clone(),
+            error: self.error.clone(),
+        }
+    }
+
+    fn find(&self, path: &Path) -> Option<Found> {
+        self.found
+            .iter()
+            .chain(&self.caches)
+            .find(|c| c.path == path)
+            .cloned()
+    }
+
+    fn forget(&mut self, path: &Path) {
+        self.found.retain(|c| c.path != path);
+        self.caches.retain(|c| c.path != path);
+        self.update_summary();
+    }
+
+    fn update_summary(&mut self) {
+        if let Some(summary) = &mut self.summary {
+            summary.cleanable_bytes = self.found.iter().map(|c| c.size).sum();
+            summary.candidates = self.found.len() as u64;
+        }
+    }
+
+    fn tree(&self) -> Result<&Tree, AppError> {
+        self.tree
+            .as_ref()
+            .ok_or_else(|| AppError::new("no scan yet: start a scan first"))
+    }
+
+    fn record(&mut self, path: &Path, method: HistoryMethod, freed_bytes: u64, ok: bool) {
+        self.history.push(HistoryEntry {
+            at: rfc3339(SystemTime::now()),
+            path: path.display().to_string(),
+            method,
+            freed_bytes,
+            ok,
+        });
+    }
+}
+
+fn node_exists(tree: &Tree, node: u32) -> Result<(), AppError> {
+    if (node as usize) < tree.nodes.len() {
+        Ok(())
+    } else {
+        Err(AppError::new(format!("no node {node} in the last scan")))
+    }
+}
+
+impl App {
+    /// Loads the config from the config folder.
+    pub fn load(emit: Emit) -> Result<Self, AppError> {
+        let dir = config_dir();
+        let config = Config::load_from(&dir)?;
+        Ok(Self::new(config, dir, emit))
+    }
+
+    pub fn new(config: Config, dir: PathBuf, emit: Emit) -> Self {
+        let root = expand_home(config.scan.roots.first().map_or("~", String::as_str));
+        Self(Arc::new(Inner {
+            dir,
+            emit,
+            state: Mutex::new(State {
+                config,
+                root,
+                scanning: false,
+                error: None,
+                generation: 0,
+                cancel: Arc::default(),
+                tree: None,
+                summary: None,
+                found: Vec::new(),
+                caches: Vec::new(),
+                history: Vec::new(),
+                ui: None,
+                ui_reports: 0,
+            }),
+            ui_reported: Condvar::new(),
+        }))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every rule, also the ones switched off, to describe the candidates.
+    fn rule_book(&self) -> Result<Vec<Rule>, AppError> {
+        Ok(all_rules(&self.0.dir.join("rules.d"))?)
+    }
+
+    pub fn get_state(&self) -> AppState {
+        self.lock().app_state()
+    }
+
+    /// Starts a scan of `root` (the first configured root when `None`) on a thread.
+    /// A running scan is cancelled. The result comes as [`Event::ScanFinished`].
+    pub fn start_scan(&self, root: Option<String>) -> Result<(), AppError> {
+        let (root, config, rules, cancel, generation) = {
+            let mut st = self.lock();
+            let root = match root {
+                Some(r) => expand_home(&r),
+                None => expand_home(st.config.scan.roots.first().map_or("~", String::as_str)),
+            };
+            let root = root
+                .canonicalize()
+                .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
+            let rules = st.config.rules_in(&self.0.dir)?;
+            st.cancel.store(true, Ordering::Relaxed);
+            st.cancel = Arc::default();
+            st.generation += 1;
+            st.root.clone_from(&root);
+            st.scanning = true;
+            st.error = None;
+            // The old tree goes first, so two trees never sit in memory together.
+            st.tree = None;
+            st.summary = None;
+            st.found.clear();
+            (
+                root,
+                st.config.clone(),
+                rules,
+                Arc::clone(&st.cancel),
+                st.generation,
+            )
+        };
+        let app = self.clone();
+        std::thread::Builder::new()
+            .name("dclean-scan".into())
+            .spawn(move || app.run_scan(&root, &config, &rules, &cancel, generation))?;
+        Ok(())
+    }
+
+    fn run_scan(
+        &self,
+        root: &Path,
+        config: &Config,
+        rules: &[Rule],
+        cancel: &AtomicBool,
+        generation: u64,
+    ) {
+        let started = Instant::now();
+        let emit = &self.0.emit;
+        let result = scan_with(root, cancel, &|entries, bytes, current| {
+            emit(Event::ScanProgress(ScanProgress {
+                entries,
+                bytes,
+                current: current.display().to_string(),
+            }));
+        })
+        .map(|tree| {
+            let found = project_candidates(&tree, rules, config);
+            (tree, found)
+        });
+        let finished = {
+            let mut st = self.lock();
+            if st.generation != generation {
+                return; // A newer scan replaced this one.
+            }
+            st.scanning = false;
+            match result {
+                Ok((tree, found)) => {
+                    st.summary = Some(ScanSummary {
+                        total_bytes: tree.nodes[0].size,
+                        entries: tree.nodes.len() as u64,
+                        unreadable: tree.errors,
+                        cleanable_bytes: 0,
+                        candidates: 0,
+                        duration_ms: u64::try_from(started.elapsed().as_millis())
+                            .unwrap_or(u64::MAX),
+                    });
+                    st.tree = Some(tree);
+                    st.found = found;
+                    st.update_summary();
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {
+                    st.error = Some("scan cancelled".into());
+                }
+                Err(e) => st.error = Some(format!("{}: {e}", root.display())),
+            }
+            st.app_state()
+        };
+        emit(Event::ScanFinished(finished));
+    }
+
+    pub fn cancel_scan(&self) {
+        self.lock().cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// The children of `node`, largest first.
+    pub fn list_children(&self, node: u32) -> Result<Vec<TreeEntry>, AppError> {
+        let rules = self.rule_book()?;
+        let st = self.lock();
+        let tree = st.tree()?;
+        node_exists(tree, node)?;
+        let mut marked: Vec<(u32, u64, &str)> = st
+            .found
+            .iter()
+            .filter_map(|c| Some((c.node?, c.size, c.rule_id.as_str())))
+            .collect();
+        marked.sort_unstable_by_key(|m| m.0);
+        let mut entries: Vec<TreeEntry> = tree
+            .children(node)
+            .map(|i| {
+                let n = &tree.nodes[i as usize];
+                let from = marked.partition_point(|m| m.0 < i);
+                let to = marked.partition_point(|m| m.0 <= i + n.descendants);
+                let ecosystem = marked
+                    .get(from)
+                    .filter(|m| m.0 == i)
+                    .and_then(|m| rules.iter().find(|r| r.id == m.2))
+                    .map(|r| r.ecosystem.clone());
+                TreeEntry {
+                    node: i,
+                    name: n.name.to_string(),
+                    size: n.size,
+                    is_dir: n.is_dir,
+                    descendants: n.descendants,
+                    cleanable_bytes: marked[from..to].iter().map(|m| m.1).sum(),
+                    ecosystem,
+                }
+            })
+            .collect();
+        entries.sort_by_key(|e| std::cmp::Reverse(e.size));
+        Ok(entries)
+    }
+
+    /// The crumbs from the root to `node`.
+    pub fn node_path(&self, node: u32) -> Result<Vec<PathCrumb>, AppError> {
+        let st = self.lock();
+        let tree = st.tree()?;
+        node_exists(tree, node)?;
+        let mut crumbs = Vec::new();
+        let mut i = node;
+        loop {
+            crumbs.push(PathCrumb {
+                node: i,
+                name: tree.nodes[i as usize].name.to_string(),
+            });
+            if i == 0 {
+                break;
+            }
+            i = tree.nodes[i as usize].parent;
+        }
+        crumbs.reverse();
+        Ok(crumbs)
+    }
+
+    /// The candidates of the last scan, largest first.
+    pub fn list_candidates(&self) -> Result<Vec<Candidate>, AppError> {
+        let rules = self.rule_book()?;
+        Ok(self.lock().found.iter().map(|c| view(c, &rules)).collect())
+    }
+
+    /// Measures the global caches that exist now, largest first.
+    pub fn list_caches(&self) -> Result<Vec<Candidate>, AppError> {
+        let config = self.lock().config.clone();
+        let caches = cache_candidates(&config.rules_in(&self.0.dir)?, &config);
+        let rules = self.rule_book()?;
+        let views = caches.iter().map(|c| view(c, &rules)).collect();
+        self.lock().caches = caches;
+        Ok(views)
+    }
+
+    pub fn list_rules(&self) -> Result<Vec<RuleView>, AppError> {
+        let rules = self.rule_book()?;
+        let st = self.lock();
+        Ok(rules
+            .into_iter()
+            .map(|r| {
+                let found = st
+                    .found
+                    .iter()
+                    .chain(&st.caches)
+                    .filter(|c| c.rule_id == r.id);
+                let (found_count, found_bytes) =
+                    found.fold((0, 0), |(n, b), c| (n + 1, b + c.size));
+                RuleView {
+                    enabled: r.enabled && !st.config.rules.disabled.contains(&r.id),
+                    kind: if r.is_project_rule() {
+                        RuleKind::Project
+                    } else {
+                        RuleKind::Cache
+                    },
+                    id: r.id,
+                    name: r.name,
+                    ecosystem: r.ecosystem,
+                    safety: r.safety,
+                    markers: r.markers,
+                    dirs: r.dirs,
+                    paths: r.paths,
+                    clean_cmd: r.clean_cmd,
+                    restore: r.restore,
+                    found_bytes,
+                    found_count,
+                }
+            })
+            .collect())
+    }
+
+    /// Cleans candidates of the last scan or of the last `list_caches`. Other paths are refused.
+    pub fn clean(&self, paths: &[String], method: Method) -> Vec<CleanResult> {
+        paths.iter().map(|p| self.clean_one(p, method)).collect()
+    }
+
+    fn clean_one(&self, path: &str, method: Method) -> CleanResult {
+        let path_buf = expand_home(path);
+        let Some(candidate) = self.lock().find(&path_buf) else {
+            return CleanResult {
+                path: path.into(),
+                ok: false,
+                freed_bytes: 0,
+                error: Some("not a candidate of the last scan or cache list".into()),
+            };
+        };
+        let result = clean(&candidate, method);
+        let freed_bytes = if result.is_ok() { candidate.size } else { 0 };
+        let mut st = self.lock();
+        if result.is_ok() {
+            // ponytail: the tree keeps the old sizes until the next scan; subtract them along the parents if the UI needs live sizes.
+            st.forget(&path_buf);
+        }
+        let history_method = match method {
+            Method::Trash => HistoryMethod::Trash,
+            Method::Delete => HistoryMethod::Delete,
+        };
+        st.record(&path_buf, history_method, freed_bytes, result.is_ok());
+        CleanResult {
+            path: path.into(),
+            ok: result.is_ok(),
+            freed_bytes,
+            error: result.err().map(|e| e.to_string()),
+        }
+    }
+
+    /// Runs the official clean command of the rule of the candidate at `path`.
+    pub fn run_clean_command(&self, path: &str) -> Result<CommandOutput, AppError> {
+        let path_buf = expand_home(path);
+        let candidate = self
+            .lock()
+            .find(&path_buf)
+            .ok_or_else(|| AppError::new("not a candidate of the last scan or cache list"))?;
+        let rule = self
+            .rule_book()?
+            .into_iter()
+            .find(|r| r.id == candidate.rule_id)
+            .ok_or_else(|| AppError::new(format!("no rule {}", candidate.rule_id)))?;
+        let output = run_clean_cmd(&candidate, &rule)?;
+        let left = if path_buf.exists() {
+            scan(&path_buf).map_or(0, |t| t.nodes[0].size)
+        } else {
+            0
+        };
+        let freed_bytes = candidate.size.saturating_sub(left);
+        let mut st = self.lock();
+        if !path_buf.exists() {
+            st.forget(&path_buf);
+        }
+        st.record(
+            &path_buf,
+            HistoryMethod::Command,
+            freed_bytes,
+            output.status.success(),
+        );
+        Ok(CommandOutput {
+            command: rule.clean_cmd.unwrap_or_default(),
+            status: output.status.code(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+
+    /// Adds `path` to `protected` or `ignored` in config.toml and drops the candidates it excludes.
+    pub fn exclude_path(&self, path: &str, kind: ExcludeKind) -> Result<(), AppError> {
+        let mut st = self.lock();
+        let mut config = st.config.clone();
+        let list = match kind {
+            ExcludeKind::Protect => &mut config.protected,
+            ExcludeKind::Ignore => &mut config.ignored,
+        };
+        if !list.iter().any(|p| p == path) {
+            list.push(path.into());
+        }
+        config.save_to(&self.0.dir)?;
+        st.found.retain(|c| !config.is_excluded(&c.path));
+        st.caches.retain(|c| !config.is_excluded(&c.path));
+        st.config = config;
+        st.update_summary();
+        Ok(())
+    }
+
+    /// Switches a rule on or off through `[rules] disabled` in config.toml. Switching a rule off
+    /// drops its candidates; a rule switched on finds candidates at the next scan.
+    pub fn set_rule_enabled(&self, id: &str, enabled: bool) -> Result<(), AppError> {
+        let rule = self
+            .rule_book()?
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| AppError::new(format!("no rule with the id {id}")))?;
+        // ponytail: a rule file with `enabled = false` (an MCP proposal) stays a manual edit, so a
+        // person reads the rule before it runs. Rewrite the file here if the UI must enable it.
+        if enabled && !rule.enabled {
+            return Err(AppError::new(format!(
+                "the rule {id} is off in its file in rules.d: set enabled = true there"
+            )));
+        }
+        let mut st = self.lock();
+        let mut config = st.config.clone();
+        config.rules.disabled.retain(|d| d != id);
+        if !enabled {
+            config.rules.disabled.push(id.into());
+        }
+        config.save_to(&self.0.dir)?;
+        if !enabled {
+            st.found.retain(|c| c.rule_id != id);
+            st.caches.retain(|c| c.rule_id != id);
+        }
+        st.config = config;
+        st.update_summary();
+        Ok(())
+    }
+
+    pub fn get_config(&self) -> ConfigView {
+        ConfigView {
+            dir: self.0.dir.display().to_string(),
+            config: self.lock().config.clone(),
+        }
+    }
+
+    /// Total, used, and free bytes of the volume of the root, from `df`.
+    pub fn disk_usage(&self) -> Result<DiskUsage, AppError> {
+        let root = self.lock().root.clone();
+        let output = Command::new("df").arg("-kP").arg(&root).output()?;
+        if !output.status.success() {
+            return Err(AppError::new(format!(
+                "df {}: {}",
+                root.display(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        parse_df(&String::from_utf8_lossy(&output.stdout))
+            .ok_or_else(|| AppError::new("cannot read the output of df"))
+    }
+
+    /// The cleanups of this session, newest first.
+    pub fn history(&self) -> Vec<HistoryEntry> {
+        self.lock().history.iter().rev().cloned().collect()
+    }
+}
+
+fn view(c: &Found, rules: &[Rule]) -> Candidate {
+    let rule = rules.iter().find(|r| r.id == c.rule_id);
+    Candidate {
+        path: c.path.display().to_string(),
+        size: c.size,
+        rule_id: c.rule_id.clone(),
+        rule_name: rule.map(|r| r.name.clone()).unwrap_or_default(),
+        ecosystem: rule.map(|r| r.ecosystem.clone()).unwrap_or_default(),
+        safety: c.safety,
+        marker: c.marker.clone(),
+        clean_cmd: rule.and_then(|r| r.clean_cmd.clone()),
+        restore: rule.map(|r| r.restore.clone()).unwrap_or_default(),
+        project: c.node.and(c.path.parent()).map(|p| p.display().to_string()),
+    }
+}
+
+/// Parses the POSIX output of `df -kP`: a header line, then one line in 1024-byte blocks.
+fn parse_df(text: &str) -> Option<DiskUsage> {
+    let line = text.lines().nth(1)?;
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    let kib = |i: usize| fields.get(i)?.parse::<u64>().ok().map(|v| v * 1024);
+    Some(DiskUsage {
+        total_bytes: kib(1)?,
+        used_bytes: kib(2)?,
+        free_bytes: kib(3)?,
+        mount: fields.get(5..).filter(|m| !m.is_empty())?.join(" "),
+    })
+}
+
+/// Formats a time as RFC 3339 in UTC, for example "2026-12-07T10:00:00Z".
+fn rfc3339(time: SystemTime) -> String {
+    let secs = time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Days to a civil date: http://howardhinnant.github.io/date_algorithms.html#civil_from_days
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn rfc3339_formats_utc() {
+        assert_eq!(rfc3339(UNIX_EPOCH), "1970-01-01T00:00:00Z");
+        let t = UNIX_EPOCH + Duration::from_secs(1_709_210_096); // a leap day
+        assert_eq!(rfc3339(t), "2024-02-29T12:34:56Z");
+    }
+
+    #[test]
+    fn parse_df_reads_posix_output() {
+        let out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                   /dev/disk3s1 100 40 60 40% /System/Volumes/My Data\n";
+        let usage = parse_df(out).unwrap();
+        assert_eq!(usage.total_bytes, 102_400);
+        assert_eq!(usage.free_bytes, 61_440);
+        assert_eq!(usage.mount, "/System/Volumes/My Data");
+    }
+
+    #[test]
+    fn scan_lists_candidates_children_and_refuses_other_paths() {
+        let dir = std::env::temp_dir().join(format!("dclean-app-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/package.json"), "{}").unwrap();
+        std::fs::write(dir.join("web/node_modules/dep/a.js"), vec![1u8; 8192]).unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let Event::ScanFinished(state) = e {
+                tx.lock().unwrap().send(state).unwrap();
+            }
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        app.start_scan(Some(dir.display().to_string())).unwrap();
+        let state = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+        let candidates = app.list_candidates().unwrap();
+        let children = app.list_children(0).unwrap();
+        let web = children.iter().find(|e| e.name == "web").unwrap();
+        let crumbs = app.node_path(web.node).unwrap();
+        let refused = app.clean(&[dir.join("web").display().to_string()], Method::Delete);
+        app.exclude_path(&candidates[0].path, ExcludeKind::Ignore)
+            .unwrap();
+        let after_exclude = app.list_candidates().unwrap();
+        app.set_rule_enabled("node", false).unwrap();
+        let node_off = app.list_rules().unwrap();
+        let unknown = app.set_rule_enabled("no-such-rule", false);
+        app.set_rule_enabled("node", true).unwrap();
+        let node_on = app.list_rules().unwrap();
+        let kept = dir.join("web/node_modules").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!state.scanning && state.error.is_none());
+        assert_eq!(state.summary.unwrap().candidates, 1);
+        assert_eq!(candidates[0].rule_id, "node");
+        assert_eq!(candidates[0].marker.as_deref(), Some("package.json"));
+        assert!(candidates[0].project.as_deref().unwrap().ends_with("web"));
+        assert_eq!(web.cleanable_bytes, candidates[0].size);
+        assert_eq!(crumbs.len(), 2);
+        assert!(!refused[0].ok && kept);
+        assert!(after_exclude.is_empty());
+        let node_enabled = |rules: &[RuleView]| rules.iter().any(|r| r.id == "node" && r.enabled);
+        assert!(!node_enabled(&node_off) && node_enabled(&node_on));
+        assert!(unknown.is_err());
+    }
+}

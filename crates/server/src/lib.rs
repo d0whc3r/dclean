@@ -1,0 +1,395 @@
+//! The HTTP transport of docs/api.md for `dclean web`: `POST /api/<command>`, Server-Sent
+//! Events on `GET /api/events`, and the built UI at `/`. It listens on 127.0.0.1 only and
+//! needs the session token on every API request.
+
+use std::convert::Infallible;
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{Path, Request, State};
+use axum::http::{StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::sse::{self, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use dclean_app::{App, AppError, Event, ExcludeKind};
+use dclean_core::ipc::GuiState;
+use dclean_core::{Config, Method};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use tokio::sync::broadcast;
+use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "$DCLEAN_UI_DIR"]
+struct Ui;
+
+#[derive(Clone)]
+struct Shared {
+    app: App,
+    events: broadcast::Sender<Event>,
+    token: Arc<str>,
+    port: u16,
+}
+
+/// Serves dclean on `127.0.0.1:port` (0 lets the OS pick) until the process ends.
+/// `on_ready` gets the URL with the session token once the port is bound.
+pub fn run(
+    config: Config,
+    dir: PathBuf,
+    port: u16,
+    on_ready: impl FnOnce(&str),
+) -> std::io::Result<()> {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+        let port = listener.local_addr()?.port();
+        let token = new_token()?;
+        let (events, _) = broadcast::channel(256);
+        let sender = events.clone();
+        let app = App::new(
+            config,
+            dir,
+            Arc::new(move |event| {
+                // No open event stream is not an error.
+                let _ = sender.send(event);
+            }),
+        );
+        // ponytail: Ctrl-C ends the process without the drop, so the socket file stays; the next start removes it.
+        let _link = app.serve_gui_link().unwrap_or_else(|e| {
+            eprintln!(
+                "dclean web: the GUI link of the MCP tools is off: {}",
+                e.message
+            );
+            None
+        });
+        on_ready(&format!("http://127.0.0.1:{port}/?token={token}"));
+        axum::serve(listener, router(app, events, &token, port)).await
+    })
+}
+
+/// A random session token of 32 hex digits.
+fn new_token() -> std::io::Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn router(app: App, events: broadcast::Sender<Event>, token: &str, port: u16) -> Router {
+    let shared = Shared {
+        app,
+        events,
+        token: token.into(),
+        port,
+    };
+    let api = Router::new()
+        .route("/api/events", get(stream_events))
+        .route("/api/{command}", post(call))
+        .route_layer(middleware::from_fn_with_state(
+            shared.clone(),
+            require_token,
+        ));
+    Router::new()
+        .merge(api)
+        .fallback(asset)
+        .layer(middleware::from_fn_with_state(shared.clone(), require_host))
+        .with_state(shared)
+}
+
+/// Refuses a Host header other than this server, against DNS rebinding.
+async fn require_host(State(s): State<Shared>, req: Request, next: Next) -> Response {
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default();
+    let port = s.port.to_string();
+    let ok = ["127.0.0.1", "localhost"]
+        .iter()
+        .any(|name| host.strip_prefix(name).and_then(|r| r.strip_prefix(':')) == Some(&port));
+    if ok {
+        next.run(req).await
+    } else {
+        failure(StatusCode::FORBIDDEN, "wrong Host header")
+    }
+}
+
+/// Needs `Authorization: Bearer <token>`, or `?token=<token>` for the event stream.
+async fn require_token(State(s): State<Shared>, req: Request, next: Next) -> Response {
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "));
+    let query = req
+        .uri()
+        .query()
+        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("token=")));
+    if bearer.or(query).is_some_and(|t| same(t, &s.token)) {
+        next.run(req).await
+    } else {
+        failure(StatusCode::UNAUTHORIZED, "missing or wrong session token")
+    }
+}
+
+/// Compares in constant time, so the answer time does not leak the token.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+fn failure(status: StatusCode, message: impl Into<String>) -> Response {
+    (status, Json(AppError::new(message))).into_response()
+}
+
+async fn stream_events(
+    State(s): State<Shared>,
+) -> Sse<impl Stream<Item = Result<sse::Event, Infallible>>> {
+    // A client that lags behind drops the missed events; the next progress event catches up.
+    let stream = BroadcastStream::new(s.events.subscribe())
+        .filter_map(Result::ok)
+        .filter_map(|event| {
+            let data = match &event {
+                Event::ScanProgress(p) => serde_json::to_string(p),
+                Event::ScanFinished(state) => serde_json::to_string(state),
+                Event::GuiCommand(req) => serde_json::to_string(req),
+            };
+            data.ok()
+                .map(|data| Ok(sse::Event::default().event(event.name()).data(data)))
+        });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// The failure of an operation: 400 for bad arguments, 404 for an unknown command, 500 otherwise.
+struct Failure(StatusCode, AppError);
+
+impl From<AppError> for Failure {
+    fn from(e: AppError) -> Self {
+        Self(StatusCode::INTERNAL_SERVER_ERROR, e)
+    }
+}
+
+async fn call(State(s): State<Shared>, Path(command): Path<String>, body: Bytes) -> Response {
+    let args = if body.is_empty() {
+        Ok(Value::Object(serde_json::Map::new()))
+    } else {
+        serde_json::from_slice(&body)
+    };
+    let args = match args {
+        Ok(args) => args,
+        Err(e) => return failure(StatusCode::BAD_REQUEST, format!("bad JSON body: {e}")),
+    };
+    let app = s.app.clone();
+    match tokio::task::spawn_blocking(move || dispatch(&app, &command, args)).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(Failure(status, e))) => (status, Json(e)).into_response(),
+        Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct RootArgs {
+    root: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NodeArgs {
+    node: u32,
+}
+
+#[derive(Deserialize)]
+struct CleanArgs {
+    paths: Vec<String>,
+    method: Method,
+}
+
+#[derive(Deserialize)]
+struct UiStateArgs {
+    state: GuiState,
+}
+
+#[derive(Deserialize)]
+struct PathArgs {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct ExcludeArgs {
+    path: String,
+    kind: ExcludeKind,
+}
+
+#[derive(Deserialize)]
+struct RuleEnabledArgs {
+    id: String,
+    enabled: bool,
+}
+
+fn args<T: DeserializeOwned>(value: Value) -> Result<T, Failure> {
+    serde_json::from_value(value).map_err(|e| {
+        Failure(
+            StatusCode::BAD_REQUEST,
+            AppError::new(format!("bad arguments: {e}")),
+        )
+    })
+}
+
+fn reply(value: impl serde::Serialize) -> Result<Value, Failure> {
+    Ok(serde_json::to_value(value).map_err(AppError::from)?)
+}
+
+/// Runs one operation of docs/api.md by its command name.
+fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
+    match command {
+        "get_state" => reply(app.get_state()),
+        "start_scan" => reply(app.start_scan(args::<RootArgs>(value)?.root)?),
+        "cancel_scan" => {
+            app.cancel_scan();
+            reply(())
+        }
+        "list_children" => reply(app.list_children(args::<NodeArgs>(value)?.node)?),
+        "node_path" => reply(app.node_path(args::<NodeArgs>(value)?.node)?),
+        "list_candidates" => reply(app.list_candidates()?),
+        "list_caches" => reply(app.list_caches()?),
+        "list_rules" => reply(app.list_rules()?),
+        "clean" => {
+            let a: CleanArgs = args(value)?;
+            reply(app.clean(&a.paths, a.method))
+        }
+        "run_clean_command" => reply(app.run_clean_command(&args::<PathArgs>(value)?.path)?),
+        "exclude_path" => {
+            let a: ExcludeArgs = args(value)?;
+            reply(app.exclude_path(&a.path, a.kind)?)
+        }
+        "set_rule_enabled" => {
+            let a: RuleEnabledArgs = args(value)?;
+            reply(app.set_rule_enabled(&a.id, a.enabled)?)
+        }
+        "get_config" => reply(app.get_config()),
+        "disk_usage" => reply(app.disk_usage()?),
+        "history" => reply(app.history()),
+        "report_ui_state" => {
+            app.report_ui_state(args::<UiStateArgs>(value)?.state);
+            reply(())
+        }
+        _ => Err(Failure(
+            StatusCode::NOT_FOUND,
+            AppError::new(format!("unknown command {command}")),
+        )),
+    }
+}
+
+/// Serves a file of the built UI, and `index.html` for any other path.
+async fn asset(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let file = Ui::get(path)
+        .filter(|_| !path.is_empty())
+        .or_else(|| Ui::get("index.html"));
+    match file {
+        Some(file) => (
+            [(header::CONTENT_TYPE, file.metadata.mimetype().to_owned())],
+            file.data,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    const TOKEN: &str = "t0ken";
+
+    fn test_router() -> Router {
+        let dir = std::env::temp_dir().join(format!("dclean-server-{}", std::process::id()));
+        let (events, _) = broadcast::channel(4);
+        let app = App::new(Config::default(), dir, Arc::new(|_| {}));
+        router(app, events, TOKEN, 4321)
+    }
+
+    fn post(command: &str, host: &str, token: Option<&str>, body: &str) -> Request {
+        let mut req = Request::post(format!("/api/{command}")).header(header::HOST, host);
+        if let Some(t) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        req.body(Body::from(body.to_owned())).unwrap()
+    }
+
+    async fn status(req: Request) -> StatusCode {
+        test_router().oneshot(req).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn a_request_without_the_token_gets_401() {
+        assert_eq!(
+            status(post("get_state", "127.0.0.1:4321", None, "")).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status(post("get_state", "127.0.0.1:4321", Some("wrong"), "")).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn a_foreign_host_is_refused() {
+        assert_eq!(
+            status(post("get_state", "evil.example:4321", Some(TOKEN), "")).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            status(post("get_state", "localhost:9999", Some(TOKEN), "")).await,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn get_state_round_trips_and_bad_args_get_400() {
+        let res = test_router()
+            .oneshot(post("get_state", "localhost:4321", Some(TOKEN), ""))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let state: dclean_app::AppState = serde_json::from_slice(&body).unwrap();
+        assert!(!state.scanning);
+
+        assert_eq!(
+            status(post(
+                "node_path",
+                "localhost:4321",
+                Some(TOKEN),
+                r#"{"node":"x"}"#
+            ))
+            .await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn the_ui_is_served_without_a_token() {
+        let req = Request::get("/")
+            .header(header::HOST, "127.0.0.1:4321")
+            .body(Body::empty())
+            .unwrap();
+        let res = test_router().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(
+            res.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+    }
+}

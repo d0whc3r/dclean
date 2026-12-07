@@ -11,8 +11,10 @@ pub use config::{
     CleanConfig, Config, EXAMPLE as CONFIG_EXAMPLE, McpConfig, Method, RulesConfig, ScanConfig,
     config_dir, init as init_config,
 };
-pub use rules::{Match, Rule, RuleFile, Safety, builtin_rules, find_artifacts, load_rules};
-pub use tree::{NO_PARENT, Node, Tree, scan};
+pub use rules::{
+    Match, Rule, RuleFile, Safety, all_rules, builtin_rules, find_artifacts, load_rules,
+};
+pub use tree::{NO_PARENT, Node, Progress, REPORT_EVERY_MS, Tree, scan, scan_with};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

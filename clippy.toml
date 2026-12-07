@@ -1,0 +1,8 @@
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true
+# Clippy counts module and impl scopes, so nesting needs its own limit.
+excessive-nesting-threshold = 6
+too-many-arguments-threshold = 7
+too-many-lines-threshold = 100
