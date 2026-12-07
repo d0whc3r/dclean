@@ -1,6 +1,6 @@
 // The pure logic of the cleanup jobs (docs/api.md, `start_jobs` and `job_updated`): the state of a
 // row, the text of the toast of a job, and the queries that a job changes when it ends.
-import type { Job, JobState } from '@dclean/api'
+import type { Job, JobAction, JobState } from '@dclean/api'
 import type { QueryKey } from '@tanstack/react-query'
 
 import { formatBytes } from './format.ts'
@@ -52,7 +52,12 @@ export interface RowJob {
   detail: string | null
 }
 
-const ACTION_LABEL = { trash: 'Trashing', delete: 'Deleting', command: 'Running' } as const
+const ACTION_LABEL: Record<JobAction, string> = {
+  trash: 'Trashing',
+  delete: 'Deleting',
+  command: 'Running',
+  uninstall: 'Uninstalling',
+}
 
 /** The decoration of a row for its newest job, or null for a row without a job. */
 export function rowJob(job: Job | undefined): RowJob | null {
@@ -66,7 +71,7 @@ export function rowJob(job: Job | undefined): RowJob | null {
       return { label: ACTION_LABEL[job.action], tone: 'busy', detail: null }
     case 'done':
       return {
-        label: job.action === 'trash' ? 'In the Trash' : 'Cleaned',
+        label: job.action === 'trash' || job.action === 'uninstall' ? 'In the Trash' : 'Cleaned',
         tone: 'done',
         detail: null,
       }
