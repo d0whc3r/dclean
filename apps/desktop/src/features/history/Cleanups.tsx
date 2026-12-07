@@ -1,17 +1,11 @@
 import type { HistoryEntry } from '@dclean/api'
 import { buttonVariants } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@dclean/ui/components/table'
 import { Link } from '@tanstack/react-router'
 
 import { PathText } from '@/components/data'
+import type { DataColumn } from '@/components/data-table/columns'
+import { DataTable } from '@/components/data-table/DataTable'
 import { formatBytes } from '@/lib/format'
 
 const METHOD: Record<HistoryEntry['method'], string> = {
@@ -21,6 +15,47 @@ const METHOD: Record<HistoryEntry['method'], string> = {
 }
 
 const TIME = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+const COLUMNS: DataColumn<HistoryEntry>[] = [
+  {
+    id: 'when',
+    header: 'When',
+    width: '11rem',
+    minWidth: 176,
+    className: 'text-muted-foreground',
+    sortValue: (entry) => Date.parse(entry.at),
+    cell: (entry) => TIME.format(new Date(entry.at)),
+  },
+  {
+    id: 'path',
+    header: 'Path',
+    width: 'minmax(10rem,1fr)',
+    minWidth: 160,
+    cell: (entry) => <PathText path={entry.path} />,
+  },
+  {
+    id: 'action',
+    header: 'Action',
+    width: 'minmax(8rem,12rem)',
+    minWidth: 128,
+    priority: 1,
+    cell: (entry) =>
+      entry.ok ? (
+        METHOD[entry.method]
+      ) : (
+        <span className="text-destructive">{METHOD[entry.method]}, failed</span>
+      ),
+  },
+  {
+    id: 'freed',
+    header: 'Freed',
+    width: '6rem',
+    minWidth: 96,
+    className: 'flex justify-end measured',
+    sortValue: (entry) => entry.freed_bytes,
+    cell: (entry) => formatBytes(entry.freed_bytes),
+  },
+]
 
 /** The table of the cleanups of this session, or a link to Cleanup when there is none. */
 export function Cleanups({ entries }: { entries: HistoryEntry[] }) {
@@ -39,38 +74,13 @@ export function Cleanups({ entries }: { entries: HistoryEntry[] }) {
   }
   return (
     <Card className="p-4">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>When</TableHead>
-            <TableHead>Path</TableHead>
-            <TableHead>Action</TableHead>
-            <TableHead className="text-right">Freed</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {entries.map((entry) => (
-            <TableRow key={`${entry.at} ${entry.path}`}>
-              <TableCell className="text-muted-foreground">
-                {TIME.format(new Date(entry.at))}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <PathText path={entry.path} />
-              </TableCell>
-              <TableCell>
-                {entry.ok ? (
-                  METHOD[entry.method]
-                ) : (
-                  <span className="text-destructive">{METHOD[entry.method]}, failed</span>
-                )}
-              </TableCell>
-              <TableCell className="text-right measured">
-                {formatBytes(entry.freed_bytes)}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <DataTable
+        label="Cleanups"
+        rows={entries}
+        columns={COLUMNS}
+        getRowId={(entry) => `${entry.at} ${entry.path}`}
+        rowHeight={44}
+      />
     </Card>
   )
 }

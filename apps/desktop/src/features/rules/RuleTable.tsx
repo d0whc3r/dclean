@@ -1,16 +1,10 @@
 import type { RuleView } from '@dclean/api'
 import { Switch } from '@dclean/ui/components/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@dclean/ui/components/table'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
 import { RuleCell } from '@/components/data'
+import type { DataColumn } from '@/components/data-table/columns'
+import { DataTable } from '@/components/data-table/DataTable'
 import { formatBytes, formatCount } from '@/lib/format'
 
 import { useSetRuleEnabled } from './rule-actions'
@@ -18,11 +12,13 @@ import { useSetRuleEnabled } from './rule-actions'
 function Matches({ rule }: { rule: RuleView }) {
   if (rule.kind === 'cache') {
     return (
-      <span className="font-mono text-[0.9em] text-foreground/80">{rule.paths.join(', ')}</span>
+      <span className="font-mono text-[0.9em] wrap-anywhere text-foreground/80">
+        {rule.paths.join(', ')}
+      </span>
     )
   }
   return (
-    <span className="font-mono text-[0.9em] text-foreground/80">
+    <span className="font-mono text-[0.9em] wrap-anywhere text-foreground/80">
       {rule.dirs.join(', ')} <span className="font-sans text-muted-foreground">next to</span>{' '}
       {rule.markers.join(', ')}
     </span>
@@ -42,56 +38,83 @@ function Found({ rule }: { rule: RuleView }) {
   )
 }
 
+function ruleColumns(onEnabled: (id: string, enabled: boolean) => void): DataColumn<RuleView>[] {
+  return [
+    {
+      id: 'enabled',
+      header: <span className="sr-only">Enabled</span>,
+      width: '3rem',
+      minWidth: 48,
+      cell: (rule) => (
+        <Switch
+          checked={rule.enabled}
+          onCheckedChange={(enabled) => onEnabled(rule.id, enabled)}
+          aria-label={`Use the rule ${rule.name}`}
+        />
+      ),
+    },
+    {
+      id: 'rule',
+      header: 'Rule',
+      width: 'minmax(10rem,1fr)',
+      minWidth: 160,
+      cell: (rule) => <RuleCell ecosystem={rule.ecosystem}>{rule.name}</RuleCell>,
+    },
+    {
+      id: 'matches',
+      header: 'Matches',
+      width: 'minmax(10rem,1.5fr)',
+      minWidth: 160,
+      priority: 1,
+      cell: (rule) => <Matches rule={rule} />,
+    },
+    {
+      id: 'safety',
+      header: 'Safety',
+      width: '7rem',
+      minWidth: 112,
+      priority: 2,
+      cell: (rule) => <SafetyBadge safety={rule.safety} />,
+    },
+    {
+      id: 'clean',
+      header: 'Clean with',
+      width: 'minmax(7rem,1fr)',
+      minWidth: 112,
+      priority: 3,
+      cell: (rule) =>
+        rule.clean_cmd === null ? (
+          <span className="text-muted-foreground">Trash</span>
+        ) : (
+          <span className="measured wrap-anywhere">{rule.clean_cmd}</span>
+        ),
+    },
+    {
+      id: 'found',
+      header: 'Found now',
+      width: '10rem',
+      minWidth: 160,
+      className: 'flex justify-end measured',
+      sortValue: (rule) => rule.found_bytes,
+      cell: (rule) => (
+        <span className="text-right">
+          <Found rule={rule} />
+        </span>
+      ),
+    },
+  ]
+}
+
 /** The table of rules, with a switch that turns each rule on or off. */
 export function RuleTable({ rules }: { rules: RuleView[] }) {
   const setEnabled = useSetRuleEnabled()
-
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-8">
-            <span className="sr-only">Enabled</span>
-          </TableHead>
-          <TableHead>Rule</TableHead>
-          <TableHead>Matches</TableHead>
-          <TableHead>Safety</TableHead>
-          <TableHead>Clean with</TableHead>
-          <TableHead className="text-right">Found now</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rules.map((rule) => (
-          <TableRow key={rule.id}>
-            <TableCell>
-              <Switch
-                checked={rule.enabled}
-                onCheckedChange={(enabled) => setEnabled.mutate({ id: rule.id, enabled })}
-                aria-label={`Use the rule ${rule.name}`}
-              />
-            </TableCell>
-            <TableCell>
-              <RuleCell ecosystem={rule.ecosystem}>{rule.name}</RuleCell>
-            </TableCell>
-            <TableCell className="whitespace-normal">
-              <Matches rule={rule} />
-            </TableCell>
-            <TableCell>
-              <SafetyBadge safety={rule.safety} />
-            </TableCell>
-            <TableCell>
-              {rule.clean_cmd === null ? (
-                <span className="text-muted-foreground">Trash</span>
-              ) : (
-                <span className="measured">{rule.clean_cmd}</span>
-              )}
-            </TableCell>
-            <TableCell className="text-right measured">
-              <Found rule={rule} />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <DataTable
+      label="Rules"
+      rows={rules}
+      columns={ruleColumns((id, enabled) => setEnabled.mutate({ id, enabled }))}
+      getRowId={(rule) => rule.id}
+      rowHeight={44}
+    />
   )
 }
