@@ -40,7 +40,7 @@ rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 
 ratatui = "=0.30.2"
 # The version that crossterm 0.29 uses, so the tree has one copy.
-signal-hook = "0.3"
+signal-hook = "0.4"
 insta = "=1.49.0"
 
 [workspace.lints.rust]
