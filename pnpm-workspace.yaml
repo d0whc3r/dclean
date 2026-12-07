@@ -12,6 +12,4 @@ catalog:
   'typescript': '7.0.2'
   'vitest': '5.1.2'
 
-minimumReleaseAgeExclude:
-  - '@fontsource/atkinson-hyperlegible-mono@5.3.1'
-  - '@fontsource/host-grotesk@5.3.1'
+minimumReleaseAge: 0
