@@ -1,17 +1,18 @@
+import { functionalUpdate, type RowSelectionState, type Updater } from '@tanstack/react-table'
 import { useSyncExternalStore } from 'react'
 
-import { DEFAULT_FILTERS, type Filters } from './filters'
+import { DEFAULT_FILTERS, type CleanupFilters } from './filters'
 
 /**
- * The filters and the selection of the cleanup section. They live outside the components, so the
- * GUI link of the MCP tools can read and change them from any tab.
+ * The filter and selection state of the cleanup table, in the shapes of TanStack Table. It lives
+ * outside the components, so the GUI link of the MCP tools can read and change it from any tab.
  */
 interface CleanupView {
-  filters: Filters
-  selected: ReadonlySet<string>
+  filters: CleanupFilters
+  rowSelection: RowSelectionState
 }
 
-let view: CleanupView = { filters: DEFAULT_FILTERS, selected: new Set() }
+let view: CleanupView = { filters: DEFAULT_FILTERS, rowSelection: {} }
 const listeners = new Set<() => void>()
 
 export function subscribe(listener: () => void): () => void {
@@ -28,26 +29,29 @@ function update(next: CleanupView) {
   }
 }
 
-export function getFilters(): Filters {
+export function getFilters(): CleanupFilters {
   return view.filters
 }
 
-export function setFilters(filters: Filters): void {
-  update({ ...view, filters })
+export function setFilters(updater: Updater<CleanupFilters>): void {
+  update({ ...view, filters: functionalUpdate(updater, view.filters) })
 }
 
-export function getSelected(): ReadonlySet<string> {
-  return view.selected
+export function getRowSelection(): RowSelectionState {
+  return view.rowSelection
 }
 
-export function setSelected(change: (prev: ReadonlySet<string>) => ReadonlySet<string>): void {
-  update({ ...view, selected: change(view.selected) })
+export function setRowSelection(updater: Updater<RowSelectionState>): void {
+  update({ ...view, rowSelection: functionalUpdate(updater, view.rowSelection) })
 }
 
-export function useFilters(): Filters {
-  return useSyncExternalStore(subscribe, () => view.filters)
+export function useCleanupView(): CleanupView {
+  return useSyncExternalStore(subscribe, () => view)
 }
 
-export function useSelected(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribe, () => view.selected)
+/** Takes `paths` out of the selection, such as the paths that a cleanup removed. */
+export function deselect(paths: string[]): void {
+  setRowSelection((prev) =>
+    Object.fromEntries(Object.entries(prev).filter(([path]) => !paths.includes(path))),
+  )
 }

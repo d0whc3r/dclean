@@ -1,94 +1,56 @@
-import type { Candidate, CommandOutput, Method } from '@dclean/api'
-import { Card } from '@dclean/ui/components/card'
-import { useState } from 'react'
-
-import { sumSizes } from '@/lib/format'
+import type { Candidate, CommandOutput } from '@dclean/api'
+import { type ReactNode, useCallback, useState } from 'react'
 
 import { CandidateTable } from './CandidateTable'
-import { useClean, useExclude, useRunCommand } from './clean-actions'
-import { Empty, NoCurrent } from './CleanupStates'
+import { useCleanItems, useExclude, useRunCommand } from './clean-actions'
+import { CleanupFilters } from './CleanupFilters'
+import { NoCurrent } from './CleanupStates'
 import { DeleteDialog } from './DeleteDialog'
 import { Inspector } from './Inspector'
 import { SelectionBar } from './SelectionBar'
-
-function without(set: ReadonlySet<string>, paths: string[]): ReadonlySet<string> {
-  const next = new Set(set)
-  for (const path of paths) {
-    next.delete(path)
-  }
-  return next
-}
+import { useCandidateTable } from './use-candidate-table'
 
 interface WorkspaceProps {
   candidates: Candidate[]
-  rows: Candidate[]
   linked: string | null
-  selected: ReadonlySet<string>
-  onSelect: (change: (prev: ReadonlySet<string>) => ReadonlySet<string>) => void
+  /** A notice between the filters and the list, such as a scan error. */
+  notice: ReactNode
   onClearFilters: () => void
 }
 
-/** The list, the inspector of the current row, the selection bar, and the delete confirmation. */
-export function Workspace({
-  candidates,
-  rows,
-  linked,
-  selected,
-  onSelect,
-  onClearFilters,
-}: WorkspaceProps) {
+/** The filters, the list, the inspector of the current row, the selection bar, and the delete confirmation. */
+export function Workspace({ candidates, linked, notice, onClearFilters }: WorkspaceProps) {
+  // The table changes in place, so React Compiler memoization would keep stale rows.
+  'use no memo'
   const [current, setCurrent] = useState<string | null>(linked)
   const [deleting, setDeleting] = useState<Candidate[]>([])
   const [output, setOutput] = useState<CommandOutput | null>(null)
-  const clean = useClean()
+  const onCurrent = useCallback((path: string) => {
+    setCurrent(path)
+    setOutput(null)
+  }, [])
+  const model = useCandidateTable(candidates, onCurrent)
+  const { table } = model
+  const { cleanItems, cleaning } = useCleanItems()
   const exclude = useExclude()
   const run = useRunCommand()
 
-  const item = candidates.find((candidate) => candidate.path === current) ?? rows[0]
-  const picked = candidates.filter((candidate) => selected.has(candidate.path))
-  const busy = clean.isPending || exclude.isPending || run.isPending
-
-  function cleanItems(items: Candidate[], method: Method) {
-    clean.mutate(
-      { paths: items.map((candidate) => candidate.path), method },
-      {
-        onSuccess: (results) => {
-          const done = results.filter((result) => result.ok).map((result) => result.path)
-          onSelect((prev) => without(prev, done))
-        },
-      },
-    )
-  }
-  function toggle(paths: string[], on: boolean) {
-    onSelect((prev) => (on ? new Set([...prev, ...paths]) : without(prev, paths)))
-  }
+  const rows = table.getRowModel().rows
+  const item = candidates.find((candidate) => candidate.path === current) ?? rows[0]?.original
+  const picked = table.getSelectedRowModel().rows.map((row) => row.original)
+  const busy = cleaning || exclude.isPending || run.isPending
 
   return (
     <>
+      <CleanupFilters model={model} />
+      {notice}
       <div className="grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-4 max-xl:grid-cols-1">
-        <Card className="overflow-hidden p-0">
-          {rows.length === 0 ? (
-            <Empty filtered={candidates.length > 0} onClear={onClearFilters} />
-          ) : (
-            <CandidateTable
-              rows={rows}
-              largest={candidates[0]?.size ?? 1}
-              selected={selected}
-              current={item?.path ?? null}
-              onToggle={(path, on) => toggle([path], on)}
-              onToggleAll={(on) =>
-                toggle(
-                  rows.map((row) => row.path),
-                  on,
-                )
-              }
-              onCurrent={(path) => {
-                setCurrent(path)
-                setOutput(null)
-              }}
-            />
-          )}
-        </Card>
+        <CandidateTable
+          model={model}
+          current={item?.path ?? null}
+          found={candidates.length > 0}
+          onClearFilters={onClearFilters}
+        />
         {item === undefined ? (
           <NoCurrent />
         ) : (
@@ -106,18 +68,16 @@ export function Workspace({
       </div>
       {picked.length > 0 && (
         <SelectionBar
-          count={picked.length}
-          bytes={sumSizes(picked)}
+          items={picked}
           busy={busy}
-          onClear={() => onSelect(() => new Set())}
+          onClear={() => table.resetRowSelection(true)}
           onDelete={() => setDeleting(picked)}
           onTrash={() => cleanItems(picked, 'trash')}
         />
       )}
       <DeleteDialog
         open={deleting.length > 0}
-        count={deleting.length}
-        bytes={sumSizes(deleting)}
+        items={deleting}
         onClose={() => setDeleting([])}
         onTrash={() => cleanItems(deleting, 'trash')}
         onDelete={() => cleanItems(deleting, 'delete')}

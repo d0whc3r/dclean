@@ -1,0 +1,35 @@
+import type { Candidate } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
+import { SquareTerminal, Trash2 } from 'lucide-react'
+
+import type { CacheActions } from './cache-columns'
+
+/** Run for the official clean command of a cache, or else Trash. */
+export function CacheAction({ cache, busy, onTrash, onRun }: { cache: Candidate } & CacheActions) {
+  if (cache.clean_cmd === null) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        aria-label={`Move ${cache.path} to the Trash`}
+        onClick={() => onTrash(cache.path)}
+      >
+        <Trash2 aria-hidden="true" />
+        Trash
+      </Button>
+    )
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={busy}
+      aria-label={`Run ${cache.clean_cmd}`}
+      onClick={() => onRun(cache.path)}
+    >
+      <SquareTerminal aria-hidden="true" />
+      Run
+    </Button>
+  )
+}

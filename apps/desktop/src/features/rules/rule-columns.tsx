@@ -1,0 +1,102 @@
+import type { RuleView } from '@dclean/api'
+import { Switch } from '@dclean/ui/components/switch'
+import { SafetyBadge } from '@dclean/ui/patterns/safety'
+
+import { RuleCell } from '@/components/data'
+import type { DataColumn } from '@/components/data-table/features'
+import { sortBySafety } from '@/lib/safety'
+
+import { Found, Matches } from './RuleCells'
+
+export function ruleColumns(
+  onEnabled: (id: string, enabled: boolean) => void,
+): DataColumn<RuleView>[] {
+  return [
+    {
+      id: 'enabled',
+      header: () => <span className="sr-only">Enabled</span>,
+      meta: { label: 'Enabled' },
+      size: 48,
+      enableResizing: false,
+      enableHiding: false,
+      accessorFn: (rule) => Number(rule.enabled),
+      sortFn: 'basic',
+      cell: ({ row }) => (
+        <Switch
+          checked={row.original.enabled}
+          onCheckedChange={(enabled) => onEnabled(row.original.id, enabled)}
+          aria-label={`Use the rule ${row.original.name}`}
+        />
+      ),
+    },
+    {
+      id: 'rule',
+      header: 'Rule',
+      meta: { label: 'Rule' },
+      size: 200,
+      minSize: 120,
+      maxSize: 400,
+      accessorFn: (rule) => rule.name,
+      sortFn: 'text',
+      enableGlobalFilter: true,
+      cell: ({ row }) => (
+        <RuleCell ecosystem={row.original.ecosystem}>{row.original.name}</RuleCell>
+      ),
+    },
+    {
+      id: 'matches',
+      header: 'Matches',
+      meta: { label: 'Matches', priority: 1, grow: true },
+      size: 160,
+      enableResizing: false,
+      enableSorting: false,
+      accessorFn: (rule) => [...rule.paths, ...rule.dirs, ...rule.markers].join(' '),
+      enableGlobalFilter: true,
+      cell: ({ row }) => <Matches rule={row.original} />,
+    },
+    {
+      id: 'safety',
+      header: 'Safety',
+      meta: { label: 'Safety', priority: 2 },
+      size: 112,
+      minSize: 96,
+      maxSize: 200,
+      accessorFn: (rule) => rule.safety,
+      sortFn: sortBySafety,
+      cell: ({ row }) => <SafetyBadge safety={row.original.safety} />,
+    },
+    {
+      id: 'clean',
+      header: 'Clean with',
+      meta: { label: 'Clean with', priority: 3 },
+      size: 160,
+      minSize: 96,
+      maxSize: 400,
+      accessorFn: (rule) => rule.clean_cmd ?? '',
+      sortFn: 'text',
+      enableGlobalFilter: true,
+      cell: ({ row }) =>
+        row.original.clean_cmd === null ? (
+          <span className="text-muted-foreground">Trash</span>
+        ) : (
+          <span className="measured wrap-anywhere">{row.original.clean_cmd}</span>
+        ),
+    },
+    {
+      id: 'found',
+      header: 'Found now',
+      meta: { label: 'Found now', className: 'flex justify-end measured' },
+      size: 160,
+      minSize: 128,
+      maxSize: 320,
+      accessorFn: (rule) => rule.found_bytes,
+      sortFn: 'basic',
+      sortDescFirst: true,
+      cell: ({ row }) => (
+        <span className="text-right">
+          <Found rule={row.original} />
+        </span>
+      ),
+    },
+  ]
+}

@@ -1,134 +1,41 @@
 import type { Candidate } from '@dclean/api'
-import { Button } from '@dclean/ui/components/button'
 import { Skeleton } from '@dclean/ui/components/skeleton'
-import { SafetyBadge } from '@dclean/ui/patterns/safety'
-import { SquareTerminal, Trash2 } from 'lucide-react'
+import { useMemo } from 'react'
 
-import { PathText, RuleCell, StateBlock } from '@/components/data'
-import type { DataColumn } from '@/components/data-table/columns'
+import { StateBlock } from '@/components/data'
 import { DataTable } from '@/components/data-table/DataTable'
+import { TableToolbar } from '@/components/data-table/TableToolbar'
+import { useDataTable } from '@/components/data-table/useDataTable'
 import { Boundary } from '@/components/Failure'
-import { formatBytes } from '@/lib/format'
+
+import { cacheColumns, type CacheActions } from './cache-columns'
 
 const SORT_BY_SIZE = [{ id: 'size', desc: true }]
 
-interface CacheTableProps {
+interface CacheTableProps extends CacheActions {
   caches: Candidate[]
-  busy: boolean
-  onTrash: (path: string) => void
-  onRun: (path: string) => void
 }
 
-/** Run for the official clean command of a cache, or else Trash. */
-function CacheAction({
-  cache,
-  busy,
-  onTrash,
-  onRun,
-}: { cache: Candidate } & Omit<CacheTableProps, 'caches'>) {
-  if (cache.clean_cmd === null) {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={busy}
-        aria-label={`Move ${cache.path} to the Trash`}
-        onClick={() => onTrash(cache.path)}
-      >
-        <Trash2 aria-hidden="true" />
-        Trash
-      </Button>
-    )
-  }
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={busy}
-      aria-label={`Run ${cache.clean_cmd}`}
-      onClick={() => onRun(cache.path)}
-    >
-      <SquareTerminal aria-hidden="true" />
-      Run
-    </Button>
-  )
-}
+const PINNING = { start: [], end: ['action'] }
 
-function cacheColumns(actions: Omit<CacheTableProps, 'caches'>): DataColumn<Candidate>[] {
-  return [
-    {
-      id: 'cache',
-      header: 'Cache',
-      width: 'minmax(10rem,1fr)',
-      minWidth: 160,
-      cell: (cache) => (
-        <>
-          <RuleCell ecosystem={cache.ecosystem}>{cache.rule_name}</RuleCell>
-          <span className="block text-xs text-muted-foreground">{cache.restore}</span>
-        </>
-      ),
-    },
-    {
-      id: 'size',
-      header: 'Size',
-      width: '6rem',
-      minWidth: 96,
-      className: 'flex justify-end measured',
-      sortValue: (cache) => cache.size,
-      cell: (cache) => formatBytes(cache.size),
-    },
-    {
-      id: 'safety',
-      header: 'Safety',
-      width: '7rem',
-      minWidth: 112,
-      priority: 2,
-      cell: (cache) => <SafetyBadge safety={cache.safety} />,
-    },
-    {
-      id: 'path',
-      header: 'Path',
-      width: 'minmax(10rem,1.5fr)',
-      minWidth: 160,
-      priority: 1,
-      cell: (cache) => <PathText path={cache.path} />,
-    },
-    {
-      id: 'clean',
-      header: 'Clean with',
-      width: 'minmax(8rem,1fr)',
-      minWidth: 128,
-      priority: 3,
-      cell: (cache) =>
-        cache.clean_cmd === null ? (
-          <span className="text-muted-foreground">Move to Trash</span>
-        ) : (
-          <span className="measured wrap-anywhere">{cache.clean_cmd}</span>
-        ),
-    },
-    {
-      id: 'action',
-      header: <span className="sr-only">Action</span>,
-      width: '6rem',
-      minWidth: 96,
-      className: 'flex justify-end',
-      cell: (cache) => <CacheAction cache={cache} {...actions} />,
-    },
-  ]
-}
-
-/** The tool caches that exist on this machine, largest first, in a boundary so a failure stays in this panel. */
-export function CacheTable({ caches, ...actions }: CacheTableProps) {
+/** The tool caches that exist on this machine, largest first, with a search and a column menu. */
+export function CacheTable({ caches, busy, onTrash, onRun }: CacheTableProps) {
+  'use no memo'
+  const columns = useMemo(() => cacheColumns({ busy, onTrash, onRun }), [busy, onTrash, onRun])
+  const model = useDataTable({
+    id: 'caches',
+    rows: caches,
+    columns,
+    getRowId: (cache) => cache.path,
+    initialSort: SORT_BY_SIZE,
+    pinning: PINNING,
+  })
   return (
     <Boundary>
-      <DataTable
-        label="Tool caches"
-        rows={caches}
-        columns={cacheColumns(actions)}
-        getRowId={(cache) => cache.path}
-        rowHeight={56}
-        initialSort={SORT_BY_SIZE}
-      />
+      <div className="grid gap-3">
+        <TableToolbar model={model} label="Filter by cache, path, or command" />
+        <DataTable label="Tool caches" model={model} rowHeight={56} />
+      </div>
     </Boundary>
   )
 }

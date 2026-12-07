@@ -10,33 +10,40 @@ import {
 import { SafetyToggle, type Safety } from '@dclean/ui/patterns/safety'
 import { Search } from 'lucide-react'
 
+import { ColumnsMenu } from '@/components/data-table/ColumnsMenu'
+import type { DataTableModel } from '@/components/data-table/useDataTable'
 import { ecoName } from '@/lib/ecosystems'
 import { formatCount } from '@/lib/format'
 
-import { MIN_SIZES, type Filters } from './filters'
+import { FILTER_COLUMN, MIN_SIZES } from './filters'
 
 const LEVELS: readonly Safety[] = ['safe', 'caution', 'dangerous']
 
-/** The filters of the cleanup list: text, safety, ecosystem, and minimum size. */
-export function CleanupFilters({
-  candidates,
-  filters,
-  onChange,
-}: {
-  candidates: Candidate[]
-  filters: Filters
-  onChange: (filters: Filters) => void
-}) {
-  const ecosystems = [...new Set(candidates.map((candidate) => candidate.ecosystem))].toSorted()
+/**
+ * The filters of the cleanup table: the search is its global filter; safety, ecosystem, and
+ * minimum size are column filters. The counts and the ecosystems come from the column facets.
+ */
+export function CleanupFilters({ model }: { model: DataTableModel<Candidate> }) {
+  'use no memo'
+  const { table } = model
+  const safety = table.getColumn(FILTER_COLUMN.safety)
+  const ecosystem = table.getColumn(FILTER_COLUMN.ecosystem)
+  const minBytes = table.getColumn(FILTER_COLUMN.minBytes)
+  const chosen = safety?.getFilterValue()
+  const levels: readonly Safety[] = Array.isArray(chosen)
+    ? LEVELS.filter((level) => chosen.includes(level))
+    : LEVELS
+  const counts = safety?.getFacetedUniqueValues() ?? new Map<unknown, number>()
+  const ecosystems = [...(ecosystem?.getFacetedUniqueValues().keys() ?? [])]
+    .filter((value): value is string => typeof value === 'string')
+    .toSorted()
+  const ecosystemValue = ecosystem?.getFilterValue()
+  const minValue = minBytes?.getFilterValue()
 
-  function toggle(safety: Safety) {
-    const next = new Set(filters.safety)
-    if (next.has(safety)) {
-      next.delete(safety)
-    } else {
-      next.add(safety)
-    }
-    onChange({ ...filters, safety: next })
+  function toggle(level: Safety) {
+    safety?.setFilterValue(
+      levels.includes(level) ? levels.filter((item) => item !== level) : [...levels, level],
+    )
   }
 
   return (
@@ -48,51 +55,51 @@ export function CleanupFilters({
         </InputGroupAddon>
         <InputGroupInput
           type="search"
-          value={filters.q}
-          onChange={(event) => onChange({ ...filters, q: event.target.value })}
+          value={typeof table.state.globalFilter === 'string' ? table.state.globalFilter : ''}
+          onChange={(event) => table.setGlobalFilter(event.target.value)}
           placeholder="Filter by path or project"
           aria-label="Filter by path or project"
           autoComplete="off"
         />
       </InputGroup>
       <div role="group" aria-label="Safety" className="inline-flex flex-wrap gap-2">
-        {LEVELS.map((safety) => (
+        {LEVELS.map((level) => (
           <SafetyToggle
-            key={safety}
-            safety={safety}
-            pressed={filters.safety.has(safety)}
-            onPressedChange={() => toggle(safety)}
+            key={level}
+            safety={level}
+            pressed={levels.includes(level)}
+            onPressedChange={() => toggle(level)}
           >
-            <span className="measured">
-              {formatCount(candidates.filter((c) => c.safety === safety).length)}
-            </span>
+            <span className="measured">{formatCount(counts.get(level) ?? 0)}</span>
           </SafetyToggle>
         ))}
       </div>
       <Select
         items={[
           { value: '', label: 'All ecosystems' },
-          ...ecosystems.map((ecosystem) => ({ value: ecosystem, label: ecoName(ecosystem) })),
+          ...ecosystems.map((value) => ({ value, label: ecoName(value) })),
         ]}
-        value={filters.ecosystem}
-        onValueChange={(ecosystem) => onChange({ ...filters, ecosystem: ecosystem ?? '' })}
+        value={typeof ecosystemValue === 'string' ? ecosystemValue : ''}
+        onValueChange={(value) => ecosystem?.setFilterValue(value ?? '')}
       >
         <SelectTrigger aria-label="Ecosystem">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="">All ecosystems</SelectItem>
-          {ecosystems.map((ecosystem) => (
-            <SelectItem key={ecosystem} value={ecosystem}>
-              {ecoName(ecosystem)}
+          {ecosystems.map((value) => (
+            <SelectItem key={value} value={value}>
+              {ecoName(value)}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
       <Select
         items={MIN_SIZES.map((size) => ({ value: size.bytes, label: size.label }))}
-        value={filters.minBytes}
-        onValueChange={(minBytes) => onChange({ ...filters, minBytes: minBytes ?? 0 })}
+        value={typeof minValue === 'number' ? minValue : 0}
+        onValueChange={(value) =>
+          minBytes?.setFilterValue(value === null || value === 0 ? undefined : value)
+        }
       >
         <SelectTrigger aria-label="Minimum size">
           <SelectValue />
@@ -105,6 +112,9 @@ export function CleanupFilters({
           ))}
         </SelectContent>
       </Select>
+      <div className="ms-auto">
+        <ColumnsMenu model={model} />
+      </div>
     </div>
   )
 }

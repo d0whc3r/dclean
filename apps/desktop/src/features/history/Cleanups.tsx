@@ -4,8 +4,10 @@ import { Card } from '@dclean/ui/components/card'
 import { Link } from '@tanstack/react-router'
 
 import { PathText } from '@/components/data'
-import type { DataColumn } from '@/components/data-table/columns'
 import { DataTable } from '@/components/data-table/DataTable'
+import type { DataColumn } from '@/components/data-table/features'
+import { TableToolbar } from '@/components/data-table/TableToolbar'
+import { useDataTable } from '@/components/data-table/useDataTable'
 import { formatBytes } from '@/lib/format'
 
 const METHOD: Record<HistoryEntry['method'], string> = {
@@ -20,42 +22,75 @@ const COLUMNS: DataColumn<HistoryEntry>[] = [
   {
     id: 'when',
     header: 'When',
-    width: '11rem',
-    minWidth: 176,
-    className: 'text-muted-foreground',
-    sortValue: (entry) => Date.parse(entry.at),
-    cell: (entry) => TIME.format(new Date(entry.at)),
+    meta: { label: 'When', className: 'text-muted-foreground' },
+    size: 176,
+    minSize: 128,
+    maxSize: 320,
+    accessorFn: (entry) => Date.parse(entry.at),
+    sortFn: 'basic',
+    sortDescFirst: true,
+    cell: ({ row }) => TIME.format(new Date(row.original.at)),
   },
   {
     id: 'path',
     header: 'Path',
-    width: 'minmax(10rem,1fr)',
-    minWidth: 160,
-    cell: (entry) => <PathText path={entry.path} />,
+    meta: { label: 'Path', grow: true },
+    size: 160,
+    accessorFn: (entry) => entry.path,
+    sortFn: 'text',
+    enableGlobalFilter: true,
+    enableResizing: false,
+    cell: ({ row }) => <PathText path={row.original.path} />,
   },
   {
     id: 'action',
     header: 'Action',
-    width: 'minmax(8rem,12rem)',
-    minWidth: 128,
-    priority: 1,
-    cell: (entry) =>
-      entry.ok ? (
-        METHOD[entry.method]
+    meta: { label: 'Action', priority: 1 },
+    size: 176,
+    minSize: 128,
+    maxSize: 320,
+    accessorFn: (entry) => METHOD[entry.method],
+    sortFn: 'text',
+    enableGlobalFilter: true,
+    cell: ({ row }) =>
+      row.original.ok ? (
+        METHOD[row.original.method]
       ) : (
-        <span className="text-destructive">{METHOD[entry.method]}, failed</span>
+        <span className="text-destructive">{METHOD[row.original.method]}, failed</span>
       ),
   },
   {
     id: 'freed',
     header: 'Freed',
-    width: '6rem',
-    minWidth: 96,
-    className: 'flex justify-end measured',
-    sortValue: (entry) => entry.freed_bytes,
-    cell: (entry) => formatBytes(entry.freed_bytes),
+    meta: { label: 'Freed', className: 'flex justify-end measured' },
+    size: 96,
+    minSize: 80,
+    maxSize: 200,
+    accessorFn: (entry) => entry.freed_bytes,
+    sortFn: 'basic',
+    sortDescFirst: true,
+    cell: ({ row }) => formatBytes(row.original.freed_bytes),
   },
 ]
+
+const SORT_BY_TIME = [{ id: 'when', desc: true }]
+
+function CleanupsTable({ entries }: { entries: HistoryEntry[] }) {
+  'use no memo'
+  const model = useDataTable({
+    id: 'history',
+    rows: entries,
+    columns: COLUMNS,
+    getRowId: (entry) => `${entry.at} ${entry.path}`,
+    initialSort: SORT_BY_TIME,
+  })
+  return (
+    <Card className="grid gap-3 p-4">
+      <TableToolbar model={model} label="Filter by path or action" />
+      <DataTable label="Cleanups" model={model} rowHeight={44} />
+    </Card>
+  )
+}
 
 /** The table of the recorded cleanups, or a link to Cleanup when there is none. */
 export function Cleanups({ entries }: { entries: HistoryEntry[] }) {
@@ -72,15 +107,5 @@ export function Cleanups({ entries }: { entries: HistoryEntry[] }) {
       </Card>
     )
   }
-  return (
-    <Card className="p-4">
-      <DataTable
-        label="Cleanups"
-        rows={entries}
-        columns={COLUMNS}
-        getRowId={(entry) => `${entry.at} ${entry.path}`}
-        rowHeight={44}
-      />
-    </Card>
-  )
+  return <CleanupsTable entries={entries} />
 }

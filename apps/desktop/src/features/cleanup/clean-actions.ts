@@ -1,8 +1,10 @@
-import { api, type CleanResult, type ExcludeKind, type Method } from '@dclean/api'
+import { api, type Candidate, type CleanResult, type ExcludeKind, type Method } from '@dclean/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { formatBytes, splitPath } from '@/lib/format'
+
+import { deselect } from './view'
 
 export function cleanMessage(results: CleanResult[], method: Method): string {
   const done = results.filter((result) => result.ok)
@@ -36,6 +38,21 @@ export function useClean() {
     onError: (error) => toast(`Nothing was cleaned: ${error.message}`),
     onSettled: () => queryClient.invalidateQueries(),
   })
+}
+
+/** Cleans items with `useClean`, then takes the cleaned paths out of the selection. */
+export function useCleanItems() {
+  const clean = useClean()
+  function cleanItems(items: Candidate[], method: Method) {
+    clean.mutate(
+      { paths: items.map((candidate) => candidate.path), method },
+      {
+        onSuccess: (results) =>
+          deselect(results.filter((result) => result.ok).map((result) => result.path)),
+      },
+    )
+  }
+  return { cleanItems, cleaning: clean.isPending }
 }
 
 /** Adds a path to `ignored` or `protected` in config.toml. */

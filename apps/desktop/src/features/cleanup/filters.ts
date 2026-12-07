@@ -1,19 +1,24 @@
 import type { Candidate, Filter } from '@dclean/api'
 import type { Safety } from '@dclean/ui/patterns/safety'
+import type { ColumnFiltersState, FilterFn } from '@tanstack/react-table'
 
-export interface Filters {
-  q: string
-  safety: ReadonlySet<Safety>
-  ecosystem: string
-  minBytes: number
+import type { Features } from '@/components/data-table/features'
+
+/** The filters of the cleanup table: the search is the global filter, the rest are column filters. */
+export interface CleanupFilters {
+  globalFilter: string
+  columnFilters: ColumnFiltersState
 }
 
+/** The column of each field of the GUI link `Filter`. The Rule column filters by ecosystem. */
+export const FILTER_COLUMN = { safety: 'safety', ecosystem: 'rule', minBytes: 'size' } as const
+
+const LEVELS: readonly Safety[] = ['safe', 'caution', 'dangerous']
+
 /** Dangerous items stay hidden until the user shows them. */
-export const DEFAULT_FILTERS: Filters = {
-  q: '',
-  safety: new Set<Safety>(['safe', 'caution']),
-  ecosystem: '',
-  minBytes: 0,
+export const DEFAULT_FILTERS: CleanupFilters = {
+  globalFilter: '',
+  columnFilters: [{ id: FILTER_COLUMN.safety, value: ['safe', 'caution'] }],
 }
 
 const MIB = 1024 ** 2
@@ -25,7 +30,9 @@ export const MIN_SIZES = [
   { bytes: 1024 * MIB, label: '1 GiB or more' },
 ] as const
 
-function matchesText(candidate: Candidate, q: string): boolean {
+/** Whether the path or the project of `candidate` contains the search, without case. */
+export function matchesQuery(candidate: Candidate, query: unknown): boolean {
+  const q = typeof query === 'string' ? query.trim().toLowerCase() : ''
   return (
     q === '' ||
     candidate.path.toLowerCase().includes(q) ||
@@ -33,39 +40,75 @@ function matchesText(candidate: Candidate, q: string): boolean {
   )
 }
 
-function matchesLists(candidate: Candidate, filters: Filters): boolean {
-  return (
-    filters.safety.has(candidate.safety) &&
-    (filters.ecosystem === '' || candidate.ecosystem === filters.ecosystem)
-  )
-}
-
-export function applyFilters(candidates: Candidate[], filters: Filters): Candidate[] {
-  const q = filters.q.trim().toLowerCase()
-  return candidates.filter(
-    (candidate) =>
-      matchesLists(candidate, filters) &&
-      candidate.size >= filters.minBytes &&
-      matchesText(candidate, q),
-  )
-}
-
-/** The filters after a `set_filter` command of the GUI link: a null field keeps its filter. */
-export function mergeFilter(filters: Filters, filter: Filter): Filters {
-  return {
-    q: filter.query ?? filters.q,
-    safety: filter.safety === null ? filters.safety : new Set(filter.safety),
-    ecosystem: filter.ecosystem ?? filters.ecosystem,
-    minBytes: filter.min_bytes ?? filters.minBytes,
+/** Whether `candidate` passes the filter `value` of the column `id`. */
+export function matchesColumn(candidate: Candidate, id: string, value: unknown): boolean {
+  switch (id) {
+    case FILTER_COLUMN.safety:
+      return Array.isArray(value) && value.includes(candidate.safety)
+    case FILTER_COLUMN.ecosystem:
+      return candidate.ecosystem === value
+    case FILTER_COLUMN.minBytes:
+      return typeof value === 'number' && candidate.size >= value
+    default:
+      return true
   }
 }
 
-/** The filters as the GUI link reports them. An empty ecosystem means all ecosystems. */
-export function toFilter(filters: Filters): Filter {
+/** The `filterFn` of the filtered columns of the cleanup table. */
+export const columnFilter: FilterFn<Features, Candidate> = (row, id, value) =>
+  matchesColumn(row.original, id, value)
+
+/** The `globalFilterFn` of the cleanup table. */
+export const queryFilter: FilterFn<Features, Candidate> = (row, _id, value) =>
+  matchesQuery(row.original, value)
+
+/** The number of candidates that the table shows with `filters`, for the GUI link report. */
+export function countShown(candidates: Candidate[], filters: CleanupFilters): number {
+  return candidates.filter(
+    (candidate) =>
+      matchesQuery(candidate, filters.globalFilter) &&
+      filters.columnFilters.every((filter) => matchesColumn(candidate, filter.id, filter.value)),
+  ).length
+}
+
+/** The value of the filter of the column `id`, or undefined when the column is not filtered. */
+export function filterValue(filters: CleanupFilters, id: string): unknown {
+  return filters.columnFilters.find((filter) => filter.id === id)?.value
+}
+
+/** `filters` with the filter of the column `id` set to `value`. An undefined value removes it. */
+export function withFilter(filters: CleanupFilters, id: string, value?: unknown): CleanupFilters {
+  const others = filters.columnFilters.filter((filter) => filter.id !== id)
   return {
-    query: filters.q,
-    safety: [...filters.safety],
-    ecosystem: filters.ecosystem,
-    min_bytes: filters.minBytes,
+    ...filters,
+    columnFilters: value === undefined ? others : [...others, { id, value }],
+  }
+}
+
+/** The filters after a `set_filter` command of the GUI link: a null field keeps its filter. */
+export function mergeFilter(filters: CleanupFilters, filter: Filter): CleanupFilters {
+  let next: CleanupFilters = { ...filters, globalFilter: filter.query ?? filters.globalFilter }
+  if (filter.safety !== null) {
+    next = withFilter(next, FILTER_COLUMN.safety, filter.safety)
+  }
+  if (filter.ecosystem !== null) {
+    next = withFilter(next, FILTER_COLUMN.ecosystem, filter.ecosystem || undefined)
+  }
+  if (filter.min_bytes !== null) {
+    next = withFilter(next, FILTER_COLUMN.minBytes, filter.min_bytes || undefined)
+  }
+  return next
+}
+
+/** The filters as the GUI link reports them. An empty ecosystem means all ecosystems. */
+export function toFilter(filters: CleanupFilters): Filter {
+  const safety = filterValue(filters, FILTER_COLUMN.safety)
+  const ecosystem = filterValue(filters, FILTER_COLUMN.ecosystem)
+  const minBytes = filterValue(filters, FILTER_COLUMN.minBytes)
+  return {
+    query: filters.globalFilter,
+    safety: Array.isArray(safety) ? LEVELS.filter((level) => safety.includes(level)) : [...LEVELS],
+    ecosystem: typeof ecosystem === 'string' ? ecosystem : '',
+    min_bytes: typeof minBytes === 'number' ? minBytes : 0,
   }
 }

@@ -1,7 +1,7 @@
 import type { Candidate } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
-import { applyFilters, DEFAULT_FILTERS, mergeFilter, toFilter } from './filters.ts'
+import { countShown, DEFAULT_FILTERS, mergeFilter, toFilter, withFilter } from './filters.ts'
 
 function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
   return {
@@ -19,7 +19,7 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
   }
 }
 
-describe('applyFilters', () => {
+describe('countShown', () => {
   const items = [
     candidate('/p/web/node_modules'),
     candidate('/p/api/target', { ecosystem: 'rust', size: 10 }),
@@ -27,28 +27,76 @@ describe('applyFilters', () => {
   ]
 
   it('hides dangerous items by default', () => {
-    expect(applyFilters(items, DEFAULT_FILTERS).map((item) => item.path)).toEqual([
-      '/p/web/node_modules',
-      '/p/api/target',
-    ])
+    expect(countShown(items, DEFAULT_FILTERS)).toBe(2)
   })
 
-  it('combines the text, ecosystem, and size filters', () => {
-    expect(applyFilters(items, { ...DEFAULT_FILTERS, q: ' API ' })).toHaveLength(1)
-    expect(applyFilters(items, { ...DEFAULT_FILTERS, ecosystem: 'js' })).toHaveLength(1)
-    expect(applyFilters(items, { ...DEFAULT_FILTERS, minBytes: 100 })).toHaveLength(1)
+  it('combines the search with the ecosystem and size column filters', () => {
+    expect(countShown(items, { ...DEFAULT_FILTERS, globalFilter: ' API ' })).toBe(1)
+    expect(countShown(items, withFilter(DEFAULT_FILTERS, 'rule', 'js'))).toBe(1)
+    expect(countShown(items, withFilter(DEFAULT_FILTERS, 'size', 100))).toBe(1)
+  })
+
+  it('shows nothing when no safety level is chosen, and everything without a safety filter', () => {
+    expect(countShown(items, withFilter(DEFAULT_FILTERS, 'safety', []))).toBe(0)
+    expect(countShown(items, withFilter(DEFAULT_FILTERS, 'safety'))).toBe(3)
   })
 })
 
-describe('mergeFilter', () => {
-  it('changes only the fields that the command sets, and round-trips through toFilter', () => {
+describe('the GUI link Filter and the table filter state', () => {
+  it('maps each Filter field onto the global filter or a column filter', () => {
+    const merged = mergeFilter(DEFAULT_FILTERS, {
+      query: 'api',
+      safety: ['dangerous'],
+      ecosystem: 'rust',
+      min_bytes: 100,
+    })
+    expect(merged.globalFilter).toBe('api')
+    expect(merged.columnFilters).toEqual(
+      expect.arrayContaining([
+        { id: 'safety', value: ['dangerous'] },
+        { id: 'rule', value: 'rust' },
+        { id: 'size', value: 100 },
+      ]),
+    )
+  })
+
+  it('keeps a filter for a null field, and removes it for an empty ecosystem or a zero size', () => {
+    const narrowed = mergeFilter(DEFAULT_FILTERS, {
+      query: null,
+      safety: null,
+      ecosystem: 'js',
+      min_bytes: 100,
+    })
+    const cleared = mergeFilter(narrowed, {
+      query: null,
+      safety: null,
+      ecosystem: '',
+      min_bytes: 0,
+    })
+    expect(cleared).toEqual(DEFAULT_FILTERS)
+  })
+
+  it('round-trips through toFilter', () => {
     const merged = mergeFilter(DEFAULT_FILTERS, {
       query: 'api',
       safety: null,
       ecosystem: null,
       min_bytes: 100,
     })
-    expect(merged).toEqual({ ...DEFAULT_FILTERS, q: 'api', minBytes: 100 })
+    expect(toFilter(merged)).toEqual({
+      query: 'api',
+      safety: ['safe', 'caution'],
+      ecosystem: '',
+      min_bytes: 100,
+    })
     expect(mergeFilter(DEFAULT_FILTERS, toFilter(merged))).toEqual(merged)
+  })
+
+  it('reports every safety level when the table has no safety filter', () => {
+    expect(toFilter({ globalFilter: '', columnFilters: [] }).safety).toEqual([
+      'safe',
+      'caution',
+      'dangerous',
+    ])
   })
 })

@@ -1,0 +1,98 @@
+import type { Candidate } from '@dclean/api'
+import { SafetyBadge } from '@dclean/ui/patterns/safety'
+
+import { PathText, RuleCell } from '@/components/data'
+import type { DataColumn } from '@/components/data-table/features'
+import { formatBytes } from '@/lib/format'
+import { sortBySafety } from '@/lib/safety'
+
+import { CacheAction } from './CacheAction'
+
+export interface CacheActions {
+  busy: boolean
+  onTrash: (path: string) => void
+  onRun: (path: string) => void
+}
+
+export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
+  return [
+    {
+      id: 'cache',
+      header: 'Cache',
+      meta: { label: 'Cache' },
+      size: 200,
+      minSize: 120,
+      maxSize: 400,
+      accessorFn: (cache) => cache.rule_name,
+      sortFn: 'text',
+      enableGlobalFilter: true,
+      cell: ({ row }) => (
+        <>
+          <RuleCell ecosystem={row.original.ecosystem}>{row.original.rule_name}</RuleCell>
+          <span className="block text-xs text-muted-foreground">{row.original.restore}</span>
+        </>
+      ),
+    },
+    {
+      id: 'size',
+      header: 'Size',
+      meta: { label: 'Size', className: 'flex justify-end measured' },
+      size: 96,
+      minSize: 80,
+      maxSize: 200,
+      accessorFn: (cache) => cache.size,
+      sortFn: 'basic',
+      sortDescFirst: true,
+      cell: ({ row }) => formatBytes(row.original.size),
+    },
+    {
+      id: 'safety',
+      header: 'Safety',
+      meta: { label: 'Safety', priority: 2 },
+      size: 112,
+      minSize: 96,
+      maxSize: 200,
+      accessorFn: (cache) => cache.safety,
+      sortFn: sortBySafety,
+      cell: ({ row }) => <SafetyBadge safety={row.original.safety} />,
+    },
+    {
+      id: 'path',
+      header: 'Path',
+      meta: { label: 'Path', priority: 1, grow: true },
+      size: 160,
+      enableResizing: false,
+      accessorFn: (cache) => cache.path,
+      sortFn: 'text',
+      enableGlobalFilter: true,
+      cell: ({ row }) => <PathText path={row.original.path} />,
+    },
+    {
+      id: 'clean',
+      header: 'Clean with',
+      meta: { label: 'Clean with', priority: 3 },
+      size: 160,
+      minSize: 96,
+      maxSize: 400,
+      accessorFn: (cache) => cache.clean_cmd ?? '',
+      sortFn: 'text',
+      enableGlobalFilter: true,
+      cell: ({ row }) =>
+        row.original.clean_cmd === null ? (
+          <span className="text-muted-foreground">Move to Trash</span>
+        ) : (
+          <span className="measured wrap-anywhere">{row.original.clean_cmd}</span>
+        ),
+    },
+    {
+      id: 'action',
+      header: () => <span className="sr-only">Action</span>,
+      meta: { label: 'Action', className: 'flex justify-end' },
+      size: 96,
+      enableResizing: false,
+      enableHiding: false,
+      enableSorting: false,
+      cell: ({ row }) => <CacheAction cache={row.original} {...actions} />,
+    },
+  ]
+}
