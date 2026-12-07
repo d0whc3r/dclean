@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AnalysisRouteImport } from './routes/analysis'
 import { Route as CachesRouteImport } from './routes/caches'
 import { Route as CleanupRouteImport } from './routes/cleanup'
 import { Route as ExplorerRouteImport } from './routes/explorer'
@@ -19,6 +20,11 @@ import { Route as RulesRouteImport } from './routes/rules'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnalysisRoute = AnalysisRouteImport.update({
+  id: '/analysis',
+  path: '/analysis',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CachesRoute = CachesRouteImport.update({
@@ -49,6 +55,7 @@ const RulesRoute = RulesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/analysis': typeof AnalysisRoute
   '/caches': typeof CachesRoute
   '/cleanup': typeof CleanupRoute
   '/explorer': typeof ExplorerRoute
@@ -57,6 +64,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/analysis': typeof AnalysisRoute
   '/caches': typeof CachesRoute
   '/cleanup': typeof CleanupRoute
   '/explorer': typeof ExplorerRoute
@@ -66,6 +74,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/analysis': typeof AnalysisRoute
   '/caches': typeof CachesRoute
   '/cleanup': typeof CleanupRoute
   '/explorer': typeof ExplorerRoute
@@ -74,12 +83,27 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/caches' | '/cleanup' | '/explorer' | '/history' | '/rules'
+  fullPaths:
+    | '/'
+    | '/analysis'
+    | '/caches'
+    | '/cleanup'
+    | '/explorer'
+    | '/history'
+    | '/rules'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/caches' | '/cleanup' | '/explorer' | '/history' | '/rules'
+  to:
+    | '/'
+    | '/analysis'
+    | '/caches'
+    | '/cleanup'
+    | '/explorer'
+    | '/history'
+    | '/rules'
   id:
     | '__root__'
     | '/'
+    | '/analysis'
     | '/caches'
     | '/cleanup'
     | '/explorer'
@@ -89,6 +113,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AnalysisRoute: typeof AnalysisRoute
   CachesRoute: typeof CachesRoute
   CleanupRoute: typeof CleanupRoute
   ExplorerRoute: typeof ExplorerRoute
@@ -103,6 +128,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/analysis': {
+      id: '/analysis'
+      path: '/analysis'
+      fullPath: '/analysis'
+      preLoaderRoute: typeof AnalysisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/caches': {
@@ -145,6 +177,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AnalysisRoute: AnalysisRoute,
   CachesRoute: CachesRoute,
   CleanupRoute: CleanupRoute,
   ExplorerRoute: ExplorerRoute,

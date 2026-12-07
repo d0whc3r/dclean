@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+import type { Analysis as Data } from '@dclean/api'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import { Analysis } from './Analysis'
+
+// React reads this flag to support act() outside a test renderer.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const MIB = 1024 * 1024
+
+const DATA: Data = {
+  freed_bytes: 700 * MIB,
+  cleanups: 3,
+  failures: 1,
+  by_day: [
+    { day: '2026-11-27', freed_bytes: 500 * MIB, cleanups: 1 },
+    { day: '2026-11-29', freed_bytes: 200 * MIB, cleanups: 1 },
+  ],
+  by_ecosystem: [{ key: 'js', freed_bytes: 700 * MIB, cleanups: 3, failures: 1 }],
+  by_project: [{ key: '/src/web', freed_bytes: 700 * MIB, cleanups: 3, failures: 1 }],
+  failing_rules: [
+    { rule_id: 'node', failures: 1, cleanups: 3, last_error: 'busy', last_path: '/src/web/x' },
+  ],
+  regrowth: [
+    {
+      project: '/src/web',
+      cleaned_at: '2026-11-29T00:00:00Z',
+      freed_bytes: 700 * MIB,
+      scanned_at: '2026-12-01T00:00:00Z',
+      cleanable_bytes: 300 * MIB,
+    },
+  ],
+  stale: [{ project: '/src/old', cleanable_bytes: 400 * MIB, days_unchanged: 90 }],
+  recommendations: [
+    { kind: 'regrowing', subject: '/src/web', bytes: 300 * MIB, count: 0 },
+    { kind: 'stale', subject: '/src/old', bytes: 400 * MIB, count: 90 },
+  ],
+  ecosystems: ['js'],
+  rule_ids: ['node'],
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20)
+    })
+  })
+}
+
+it('shows each metric with a text equivalent and sends the filters', async () => {
+  const bodies: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((_url, init) => {
+      bodies.push(typeof init?.body === 'string' ? init.body : '')
+      return Promise.resolve(new Response(JSON.stringify(DATA)))
+    }),
+  )
+  const errors = vi.spyOn(console, 'error')
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  act(() => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Analysis />
+      </QueryClientProvider>,
+    )
+  })
+  await settle()
+
+  const text = host.textContent
+  expect(text).toContain('700.0 MiB freed by 3 cleanups')
+  expect(text).toContain('The most space, 500.0 MiB, was freed on 2026-11-27.')
+  expect(text).toContain('Freed by ecosystem: JavaScript 700.0 MiB.')
+  expect(text).toContain('regrew 300.0 MiB after its last clean')
+  expect(text).toContain('did not change for 90 days')
+  expect(host.querySelectorAll('table caption')).toHaveLength(6)
+  expect(host.querySelector('svg')).not.toBeNull()
+
+  act(() => {
+    const select = [...host.querySelectorAll('select')].find((s) =>
+      s.textContent.includes('All results'),
+    )
+    if (select === undefined) {
+      throw new Error('no result filter')
+    }
+    select.value = 'failed'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await settle()
+
+  expect(bodies.at(-1)).toContain('"ok":false')
+  expect(errors).not.toHaveBeenCalled()
+  act(() => root.unmount())
+})

@@ -5,6 +5,8 @@ import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 
 import type {
+  Analysis,
+  AnalysisFilter,
   AppState,
   Candidate,
   CleanResult,
@@ -245,6 +247,7 @@ export const api = {
   getConfig: () => call<ConfigView>('get_config'),
   diskUsage: (path: string | null = null) => call<DiskUsage>('disk_usage', { path }),
   history: (filter: HistoryFilter = {}) => call<HistoryEntry[]>('history', { filter }),
+  analysis: (filter: AnalysisFilter = {}) => call<Analysis>('analysis', { filter }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
   pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),

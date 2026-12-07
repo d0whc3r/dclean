@@ -9,10 +9,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
 
+mod analysis;
+
 use crate::{HistoryEntry, HistoryFilter, HistoryMethod, rfc3339};
 
 /// Each entry migrates the schema from version `index` to `index + 1`. Append, never edit.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE events (
         id INTEGER PRIMARY KEY,
         at INTEGER NOT NULL,
@@ -36,7 +39,11 @@ const MIGRATIONS: &[&str] = &["
         ecosystems TEXT NOT NULL
     );
     CREATE INDEX scan_snapshots_root_at ON scan_snapshots (root, at);
-"];
+",
+    "
+    ALTER TABLE scan_snapshots ADD COLUMN projects TEXT NOT NULL DEFAULT '{}';
+",
+];
 
 /// One cleanup to record.
 pub(crate) struct Cleanup<'a> {
@@ -57,7 +64,14 @@ pub(crate) struct Snapshot<'a> {
     pub candidates: u64,
     /// Cleanable bytes by ecosystem.
     pub ecosystems: BTreeMap<String, u64>,
+    /// By project folder: the cleanable bytes and the newest mtime (Unix seconds) of the
+    /// folder and its marker.
+    pub projects: Projects,
 }
+
+/// By project folder: the cleanable bytes and the newest mtime (Unix seconds) of the folder and
+/// its markers.
+pub(crate) type Projects = BTreeMap<String, (u64, u64)>;
 
 pub(crate) struct Store {
     /// `None` only when SQLite cannot open even in memory; then nothing is recorded.
@@ -116,11 +130,12 @@ impl Store {
     pub fn snapshot(&self, s: &Snapshot<'_>) {
         let Some(db) = &self.db else { return };
         let result = serde_json::to_string(&s.ecosystems)
+            .and_then(|e| Ok((e, serde_json::to_string(&s.projects)?)))
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))
-            .and_then(|ecosystems| {
+            .and_then(|(ecosystems, projects)| {
                 db.execute(
-                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         now(),
                         s.root.display().to_string(),
@@ -128,6 +143,7 @@ impl Store {
                         s.cleanable_bytes,
                         s.candidates,
                         ecosystems,
+                        projects,
                     ],
                 )
             });
@@ -180,6 +196,17 @@ impl Store {
             },
         )?;
         rows.collect()
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    pub fn open_memory() -> Self {
+        Self {
+            db: Connection::open_in_memory()
+                .and_then(|c| prepare(c, false))
+                .ok(),
+        }
     }
 }
 
@@ -315,6 +342,7 @@ mod tests {
             cleanable_bytes: 40,
             candidates: 2,
             ecosystems: BTreeMap::from([("Rust".into(), 30), ("JavaScript".into(), 10)]),
+            projects: BTreeMap::new(),
         });
         let row: (String, u64, String) = store
             .db

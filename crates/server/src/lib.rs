@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
-use dclean_app::{App, AppError, Event, ExcludeKind, HistoryFilter, JobRequest};
+use dclean_app::{AnalysisFilter, App, AppError, Event, ExcludeKind, HistoryFilter, JobRequest};
 use dclean_core::{Config, Method};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -245,6 +245,12 @@ struct HistoryArgs {
 }
 
 #[derive(Deserialize)]
+struct AnalysisArgs {
+    #[serde(default)]
+    filter: Option<AnalysisFilter>,
+}
+
+#[derive(Deserialize)]
 struct RuleEnabledArgs {
     id: String,
     enabled: bool,
@@ -313,6 +319,9 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage(args::<DiskArgs>(value)?.path.as_deref())?),
         "history" => reply(app.history(&args::<HistoryArgs>(value)?.filter.unwrap_or_default())?),
+        "analysis" => {
+            reply(app.analysis(&args::<AnalysisArgs>(value)?.filter.unwrap_or_default())?)
+        }
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
         )?),
@@ -417,6 +426,24 @@ mod tests {
             .await,
             StatusCode::BAD_REQUEST
         );
+    }
+
+    #[tokio::test]
+    async fn analysis_accepts_no_filter_and_a_filter() {
+        for (body, code) in [
+            ("", StatusCode::OK),
+            (
+                r#"{"filter":{"ecosystem":"Rust","since":0,"ok":false}}"#,
+                StatusCode::OK,
+            ),
+            (r#"{"filter":{"method":"burn"}}"#, StatusCode::BAD_REQUEST),
+        ] {
+            assert_eq!(
+                status(post("analysis", "localhost:4321", Some(TOKEN), body)).await,
+                code,
+                "{body}"
+            );
+        }
     }
 
     #[tokio::test]

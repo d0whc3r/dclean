@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use dclean_app::ipc::GuiState;
 use dclean_app::{
-    App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
-    Event, ExcludeKind, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job,
-    JobRequest, PathCrumb, Plan, RuleView, TreeEntry,
+    Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult, CommandOutput,
+    ConfigView, DiskUsage, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
+    HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleView, TreeEntry,
 };
 use dclean_core::Method;
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,15 @@ async fn history(
 
 #[tauri::command]
 #[specta::specta]
+async fn analysis(
+    app: State<'_, App>,
+    filter: Option<AnalysisFilter>,
+) -> Result<Analysis, AppError> {
+    blocking(&app, move |a| a.analysis(&filter.unwrap_or_default())).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<FolderList, AppError> {
     blocking(&app, move |_| dclean_app::list_folders(path.as_deref())).await
 }
@@ -209,6 +218,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_config,
             disk_usage,
             history,
+            analysis,
             list_folders,
             report_ui_state,
         ])

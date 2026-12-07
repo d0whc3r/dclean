@@ -26,6 +26,7 @@ export const commands = {
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (path: string | null, options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", { path }, options)),
 	history: (filter: HistoryFilter | null, options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", { filter }, options)),
+	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };
@@ -36,6 +37,37 @@ export const events = {
 };
 
 /* Types */
+/**  The result of `analysis`. `docs/api.md` defines each metric. */
+export type Analysis = {
+	freed_bytes: number,
+	cleanups: number,
+	failures: number,
+	by_day: DayFreed[],
+	by_ecosystem: GroupTotal[],
+	by_project: GroupTotal[],
+	failing_rules: RuleFailures[],
+	regrowth: Regrowth[],
+	stale: StaleProject[],
+	recommendations: Recommendation[],
+	/**  The values for the filters, from all the cleanups. */
+	ecosystems: string[],
+	rule_ids: string[],
+};
+
+/**  The filters of `analysis`. A missing or null field does not filter. */
+export type AnalysisFilter = {
+	/**  Only the cleanups at or after this Unix time, in seconds. */
+	since?: number | null,
+	/**  Only the cleanups before this Unix time, in seconds. */
+	until?: number | null,
+	method?: HistoryMethod | null,
+	ecosystem?: string | null,
+	rule_id?: string | null,
+	ok?: boolean | null,
+	/**  Only the projects whose folder contains this text. */
+	project?: string | null,
+};
+
 /**  The error of every operation. */
 export type AppError = {
 	message: string,
@@ -101,6 +133,14 @@ export type ConfigView = {
 	config: Config,
 };
 
+/**  The bytes freed on one day (UTC). */
+export type DayFreed = {
+	/**  "YYYY-MM-DD". */
+	day: string,
+	freed_bytes: number,
+	cleanups: number,
+};
+
 export type DiskUsage = {
 	total_bytes: number,
 	used_bytes: number,
@@ -145,6 +185,14 @@ export type FolderList = {
 	/**  `None` at `/`. */
 	parent: string | null,
 	folders: Folder[],
+};
+
+/**  The cleanups of one ecosystem or one project. */
+export type GroupTotal = {
+	key: string,
+	freed_bytes: number,
+	cleanups: number,
+	failures: number,
 };
 
 export type GuiRequest = { cmd: "state" } | 
@@ -265,6 +313,45 @@ export type PlanItem = {
 	ino: number,
 };
 
+export type Recommendation = {
+	kind: RecommendationKind,
+	/**  The project folder or the rule id. */
+	subject: string,
+	bytes: number,
+	/**  Failures for `failing`, days unchanged for `stale`, 0 for `regrowing`. */
+	count: number,
+};
+
+export type RecommendationKind = 
+/**  Clean the project on a schedule, or exclude it if the artifacts are needed. */
+"regrowing" | 
+/**  Check the rule: its cleanups fail often. */
+"failing" | 
+/**  Clean the project: nobody changed it for a long time. */
+"stale";
+
+/**  A project that holds artifacts again after a clean. */
+export type Regrowth = {
+	project: string,
+	/**  RFC 3339, UTC: the last successful clean of the project. */
+	cleaned_at: string,
+	/**  The bytes that the cleans of the project freed. */
+	freed_bytes: number,
+	/**  RFC 3339, UTC: the newest scan after `cleaned_at` that found the project. */
+	scanned_at: string,
+	/**  The cleanable bytes of the project in that scan. */
+	cleanable_bytes: number,
+};
+
+/**  The failed cleanups of one rule. */
+export type RuleFailures = {
+	rule_id: string,
+	failures: number,
+	cleanups: number,
+	last_error: string | null,
+	last_path: string,
+};
+
 export type RuleKind = "project" | "cache";
 
 export type RuleView = {
@@ -314,6 +401,13 @@ export type Source =
 "bundle" | 
 /**  A `*.desktop` file of a system package or of the user. */
 "desktop" | "flatpak" | "snap";
+
+/**  A project with artifacts and no change for a long time. */
+export type StaleProject = {
+	project: string,
+	cleanable_bytes: number,
+	days_unchanged: number,
+};
 
 export type TreeEntry = {
 	node: number,

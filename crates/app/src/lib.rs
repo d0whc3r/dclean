@@ -376,7 +376,8 @@ impl App {
         })
         .map(|tree| {
             let found = project_candidates(&tree, &rules, &config);
-            (tree, found)
+            let projects = project_times(&found);
+            (tree, found, projects)
         });
         let mut snapshot = None;
         let finished = {
@@ -386,7 +387,7 @@ impl App {
             }
             st.scanning = false;
             match result {
-                Ok((tree, found)) => {
+                Ok((tree, found, projects)) => {
                     st.summary = Some(ScanSummary {
                         total_bytes: tree.nodes[0].size,
                         entries: tree.nodes.len() as u64,
@@ -399,7 +400,7 @@ impl App {
                     st.tree = Some(tree);
                     st.found = found;
                     st.update_summary();
-                    snapshot = Some(snapshot_of(&st, &rules, &root));
+                    snapshot = Some(snapshot_of(&st, &rules, &root, projects));
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {
                     st.error = Some("scan cancelled".into());
@@ -723,6 +724,14 @@ impl App {
         disk_usage_of(&path)
     }
 
+    /// The metrics of the Analysis section for `filter`, from `history.db`.
+    pub fn analysis(&self, filter: &AnalysisFilter) -> Result<Analysis, AppError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        Ok(self.history_store().analysis(filter, now)?)
+    }
+
     /// The cleanups that match `filter`, newest first, from `history.db`.
     pub fn history(&self, filter: &HistoryFilter) -> Result<Vec<HistoryEntry>, AppError> {
         Ok(self.history_store().list(filter)?)
@@ -752,7 +761,12 @@ pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
 }
 
 /// The totals of the last scan of `root`, for `scan_snapshots`.
-fn snapshot_of<'a>(st: &State, rules: &[Rule], root: &'a Path) -> history::Snapshot<'a> {
+fn snapshot_of<'a>(
+    st: &State,
+    rules: &[Rule],
+    root: &'a Path,
+    projects: history::Projects,
+) -> history::Snapshot<'a> {
     let mut ecosystems = BTreeMap::new();
     for c in &st.found {
         let ecosystem = rules
@@ -768,7 +782,32 @@ fn snapshot_of<'a>(st: &State, rules: &[Rule], root: &'a Path) -> history::Snaps
         cleanable_bytes: summary.map_or(0, |s| s.cleanable_bytes),
         candidates: summary.map_or(0, |s| s.candidates),
         ecosystems,
+        projects,
     }
+}
+
+/// By project folder: the cleanable bytes of its candidates, and the newest mtime of the
+/// folder and of their markers, in Unix seconds (0 when unknown). For stale projects.
+fn project_times(found: &[Found]) -> history::Projects {
+    let mtime = |p: &Path| {
+        std::fs::symlink_metadata(p)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs())
+    };
+    let mut projects: history::Projects = BTreeMap::new();
+    for c in found {
+        let (Some(marker), Some(project)) = (&c.marker, c.path.parent()) else {
+            continue;
+        };
+        let entry = projects
+            .entry(project.display().to_string())
+            .or_insert((0, mtime(project)));
+        entry.0 += c.size;
+        entry.1 = entry.1.max(mtime(&project.join(marker)));
+    }
+    projects
 }
 
 fn view(c: &Found, rules: &[Rule]) -> Candidate {

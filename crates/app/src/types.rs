@@ -183,6 +183,111 @@ pub struct HistoryFilter {
     pub limit: Option<u32>,
 }
 
+/// The filters of `analysis`. A missing or null field does not filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct AnalysisFilter {
+    /// Only the cleanups at or after this Unix time, in seconds.
+    pub since: Option<u64>,
+    /// Only the cleanups before this Unix time, in seconds.
+    pub until: Option<u64>,
+    pub method: Option<HistoryMethod>,
+    pub ecosystem: Option<String>,
+    pub rule_id: Option<String>,
+    pub ok: Option<bool>,
+    /// Only the projects whose folder contains this text.
+    pub project: Option<String>,
+}
+
+/// The bytes freed on one day (UTC).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct DayFreed {
+    /// "YYYY-MM-DD".
+    pub day: String,
+    pub freed_bytes: u64,
+    pub cleanups: u32,
+}
+
+/// The cleanups of one ecosystem or one project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct GroupTotal {
+    pub key: String,
+    pub freed_bytes: u64,
+    pub cleanups: u32,
+    pub failures: u32,
+}
+
+/// The failed cleanups of one rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RuleFailures {
+    pub rule_id: String,
+    pub failures: u32,
+    pub cleanups: u32,
+    pub last_error: Option<String>,
+    pub last_path: String,
+}
+
+/// A project that holds artifacts again after a clean.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Regrowth {
+    pub project: String,
+    /// RFC 3339, UTC: the last successful clean of the project.
+    pub cleaned_at: String,
+    /// The bytes that the cleans of the project freed.
+    pub freed_bytes: u64,
+    /// RFC 3339, UTC: the newest scan after `cleaned_at` that found the project.
+    pub scanned_at: String,
+    /// The cleanable bytes of the project in that scan.
+    pub cleanable_bytes: u64,
+}
+
+/// A project with artifacts and no change for a long time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct StaleProject {
+    pub project: String,
+    pub cleanable_bytes: u64,
+    pub days_unchanged: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RecommendationKind {
+    /// Clean the project on a schedule, or exclude it if the artifacts are needed.
+    Regrowing,
+    /// Check the rule: its cleanups fail often.
+    Failing,
+    /// Clean the project: nobody changed it for a long time.
+    Stale,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Recommendation {
+    pub kind: RecommendationKind,
+    /// The project folder or the rule id.
+    pub subject: String,
+    pub bytes: u64,
+    /// Failures for `failing`, days unchanged for `stale`, 0 for `regrowing`.
+    pub count: u32,
+}
+
+/// The result of `analysis`. `docs/api.md` defines each metric.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Analysis {
+    pub freed_bytes: u64,
+    pub cleanups: u32,
+    pub failures: u32,
+    pub by_day: Vec<DayFreed>,
+    pub by_ecosystem: Vec<GroupTotal>,
+    pub by_project: Vec<GroupTotal>,
+    pub failing_rules: Vec<RuleFailures>,
+    pub regrowth: Vec<Regrowth>,
+    pub stale: Vec<StaleProject>,
+    pub recommendations: Vec<Recommendation>,
+    /// The values for the filters, from all the cleanups.
+    pub ecosystems: Vec<String>,
+    pub rule_ids: Vec<String>,
+}
+
 /// What a job does with its candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]

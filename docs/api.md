@@ -42,6 +42,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `get_config` | none | `ConfigView` | The effective config and the config folder. |
 | `disk_usage` | `{ path: string \| null }` | `DiskUsage` | Total, used, and free bytes of the volume of the path (the root when `null`), from `statvfs`, and its mount point. |
 | `history` | `{ filter: HistoryFilter \| null }` | `HistoryEntry[]` | The cleanups that match the filter, newest first. The app, the CLI, and the MCP server record each cleanup in `history.db` in the config folder (see [History store](#history-store)). |
+| `analysis` | `{ filter: AnalysisFilter \| null }` | `Analysis` | The metrics of the Analysis section, computed from `history.db` (see [Analysis metrics](#analysis-metrics)). Each filter field narrows the cleanups: `since` and `until` (Unix seconds), `method`, `ecosystem`, `rule_id`, `ok`, and `project` (text that the project folder contains). |
 | `list_folders` | `{ path: string \| null }` | `FolderList` | The sub-folders of an absolute path (the home folder when `null`), sorted by name, for the folder browser of the web UI. It lists no files and does not follow symlinks: it skips a symlink to a folder and refuses a symlink as `path`. The desktop app picks a folder with the native dialog of `tauri-plugin-dialog` (`api.pickFolder`) and does not need it. |
 | `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
 
@@ -50,7 +51,20 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 `history.db` is an SQLite database in the config folder, in WAL mode, so the app, `dclean web`, the CLI, and the MCP server can write at the same time. `PRAGMA user_version` holds the schema version; `crates/app/src/history.rs` migrates an older file when it opens it. When the file cannot open, the app writes the error to stderr and keeps the history of that run in memory.
 
 - `events`: one row for each cleanup: `at` (Unix seconds), `path`, `method`, `freed_bytes`, `ok`, `error`, `rule_id`, `ecosystem`, and `project`.
-- `scan_snapshots`: one row for each finished scan: `at`, `root`, `total_bytes`, `cleanable_bytes`, `candidates`, and `ecosystems` (a JSON object of the cleanable bytes for each ecosystem).
+- `scan_snapshots`: one row for each finished scan: `at`, `root`, `total_bytes`, `cleanable_bytes`, `candidates`, and `ecosystems` (a JSON object of the cleanable bytes for each ecosystem), and `projects` (a JSON object that maps each project folder to `[cleanable bytes, newest mtime]`; the mtime is the newest of the project folder and its marker files, in Unix seconds).
+
+### Analysis metrics
+
+`analysis` computes each metric from the cleanups that match the filter, except where a metric says otherwise.
+
+- `freed_bytes`, `cleanups`, `failures`: the bytes that the successful cleanups freed, the number of cleanups, and the number of failed cleanups.
+- `by_day`: the bytes freed and the successful cleanups on each UTC day that has one, oldest first.
+- `by_ecosystem` and `by_project`: the bytes freed, the cleanups, and the failures of each ecosystem or project folder, largest first; `by_project` keeps the 20 largest.
+- `failing_rules`: each rule with a failed cleanup, with its failures, its cleanups, and the error and path of its last failure.
+- `regrowth`: the cleanable bytes of a project in the newest scan snapshot after its last successful clean, for each project that the snapshot of a root that contains it still lists.
+- `stale`: a project in the newest snapshot of each root whose folder and marker files did not change for 30 days, with its cleanable bytes. Only the `project` filter applies.
+- `recommendations`: at most three of each kind: `regrowing` for a regrowth of 100 MiB or more, `failing` for a rule with three failures or more, and `stale` for a stale project of 100 MiB or more.
+- `ecosystems` and `rule_ids`: the values of all the cleanups, for the filter menus.
 
 ## Events
 
