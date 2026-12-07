@@ -10,3 +10,17 @@ ignore = []
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+
+# cargo deny check licenses: the licenses of the dependency tree. Each one is permissive, except
+# MPL-2.0, a file-level copyleft that cssparser and selectors (through tauri) use.
+[licenses]
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "MIT",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
