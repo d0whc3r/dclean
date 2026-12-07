@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { Caches } from '@/features/caches/Caches'
 import { cachesQuery } from '@/features/caches/queries'
+import { cachesSearch } from '@/lib/links'
 
 export const Route = createFileRoute('/caches')({
   staticData: {
@@ -12,7 +13,6 @@ export const Route = createFileRoute('/caches')({
       count: cachesQuery,
     },
   },
-  validateSearch: (search: Record<string, unknown>): { path?: string } =>
-    typeof search.path === 'string' ? { path: search.path } : {},
+  validateSearch: cachesSearch,
   component: Caches,
 })

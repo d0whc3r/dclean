@@ -1,13 +1,20 @@
-import type { Candidate, DiskUsage } from '@dclean/api'
+import type { Candidate, DiskUsage, Safety } from '@dclean/api'
 
 import { SAFETY_COLOR } from '@/lib/ecosystems'
 import { sumSizes } from '@/lib/format'
+
+/** The id of the Empty Trash button, the target of the Trash part. */
+export const EMPTY_TRASH_ID = 'empty-trash'
+
+/** Where a click on a part goes: a filtered section, or the Empty Trash button. */
+export type PartTarget = Safety | 'artifacts' | 'caches' | 'trash'
 
 export interface StackPart {
   label: string
   note?: string
   bytes: number
   color: string
+  target?: PartTarget
 }
 
 /** The parts of the safety bar: the size of the items of each safety level. */
@@ -23,6 +30,7 @@ export function bySafety(items: Candidate[]): StackPart[] {
     note: notes[safety],
     bytes: sumSizes(items.filter((item) => item.safety === safety)),
     color: SAFETY_COLOR[safety],
+    target: safety,
   }))
 }
 
@@ -34,9 +42,14 @@ export function diskParts(
   trashBytes: number,
 ): StackPart[] {
   return [
-    { label: 'Build artifacts', bytes: artifactBytes, color: 'var(--color-primary)' },
-    { label: 'Tool caches', bytes: cacheBytes, color: 'var(--color-info)' },
-    { label: 'Trash', bytes: trashBytes, color: 'var(--color-mark-trash)' },
+    {
+      label: 'Build artifacts',
+      bytes: artifactBytes,
+      color: 'var(--color-primary)',
+      target: 'artifacts',
+    },
+    { label: 'Tool caches', bytes: cacheBytes, color: 'var(--color-info)', target: 'caches' },
+    { label: 'Trash', bytes: trashBytes, color: 'var(--color-mark-trash)', target: 'trash' },
     {
       label: 'Other used',
       bytes: Math.max(0, disk.used_bytes - artifactBytes - cacheBytes - trashBytes),

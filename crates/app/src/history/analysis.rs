@@ -54,15 +54,18 @@ impl Store {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         let by_day = db
-            .prepare(&q(
-                "SELECT date(at, 'unixepoch') AS d, SUM(freed_bytes), COUNT(*)
-                 FROM events {WHERE} AND ok GROUP BY d ORDER BY d",
-            ))?
+            .prepare(&q("SELECT date(at, 'unixepoch') AS d,
+                     COALESCE(SUM(CASE WHEN ok THEN freed_bytes END), 0),
+                     COALESCE(SUM(CASE WHEN ok AND method = 'trash' THEN freed_bytes END), 0),
+                     SUM(ok), SUM(NOT ok)
+                 FROM events {WHERE} GROUP BY d ORDER BY d"))?
             .query_map(params_from_iter(p), |r| {
                 Ok(DayFreed {
                     day: r.get(0)?,
                     freed_bytes: r.get(1)?,
-                    cleanups: r.get(2)?,
+                    trashed_bytes: r.get(2)?,
+                    cleanups: r.get(3)?,
+                    failures: r.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -336,15 +339,19 @@ mod tests {
         let a = fixture().analysis(&AnalysisFilter::default(), NOW).unwrap();
 
         assert_eq!((a.freed_bytes, a.cleanups, a.failures), (700 * MB, 6, 4));
-        assert_eq!(a.by_day.len(), 2, "only days with a successful cleanup");
+        assert_eq!(a.by_day.len(), 3, "a day with failures only counts too");
         assert_eq!(
             a.by_day[0],
             DayFreed {
                 day: "2026-11-27".into(),
                 freed_bytes: 500 * MB,
-                cleanups: 1
+                trashed_bytes: 500 * MB,
+                cleanups: 1,
+                failures: 0,
             }
         );
+        assert_eq!((a.by_day[1].cleanups, a.by_day[1].failures), (1, 1));
+        assert_eq!((a.by_day[2].freed_bytes, a.by_day[2].failures), (0, 3));
         assert_eq!(a.by_ecosystem[0].key, "JavaScript");
         assert_eq!(
             (a.by_ecosystem[1].key.as_str(), a.by_ecosystem[1].failures),

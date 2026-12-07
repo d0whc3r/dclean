@@ -28,6 +28,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `cancel_scan` | none | `null` | Stops the running scan. |
 | `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. |
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
+| `entry_at` | `{ path: string }` | `TreeEntry` | The entry of a path in the last scan (`~` expands). A path outside the last scan is an error. The Explorer opens `/explorer?path=` with it. |
 | `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. A folder with a valid `CACHEDIR.TAG` that no other rule matches has the rule `cachedir-tag`, named "Tagged cache, no rule". A prunable worktree entry has the rule `git-worktree-prunable`, and a folder whose `.git` file points to a missing worktree entry has the rule `git-worktree-orphan` (report only). |
 | `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on the first call after a scan, a rule switch, or an exclusion; later calls return the same result. |
 | `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with the origin and file of each one and how much each one found in the last scan. `origin` is `builtin`, `override` (a file in `rules.d` replaces the built-in rule with the same id), `custom` (a file in `rules.d` adds the rule), or `proposed` (a `proposed-*.toml` file that the MCP server wrote). |
@@ -71,7 +72,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 `analysis` computes each metric from the cleanups that match the filter, except where a metric says otherwise.
 
 - `freed_bytes`, `cleanups`, `failures`: the bytes that the successful cleanups freed, the number of cleanups, and the number of failed cleanups.
-- `by_day`: the bytes freed and the successful cleanups on each UTC day that has one, oldest first.
+- `by_day`: for each UTC day with a cleanup, oldest first: the bytes freed, the part of them moved to the Trash (`trashed_bytes`), the successful cleanups, and the failures.
 - `by_ecosystem` and `by_project`: the bytes freed, the cleanups, and the failures of each ecosystem or project folder, largest first; `by_project` keeps the 20 largest.
 - `failing_rules`: each rule with a failed cleanup, with its failures, its cleanups, and the error and path of its last failure.
 - `regrowth`: the cleanable bytes of a project in the newest scan snapshot after its last successful clean, for each project that the snapshot of a root that contains it still lists.

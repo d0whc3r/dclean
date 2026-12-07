@@ -236,6 +236,7 @@ export const api = {
   cancelScan: () => call<null>('cancel_scan'),
   listChildren: (node: number) => call<TreeEntry[]>('list_children', { node }),
   nodePath: (node: number) => call<PathCrumb[]>('node_path', { node }),
+  entryAt: (path: string) => call<TreeEntry>('entry_at', { path }),
   listCandidates: () => call<Candidate[]>('list_candidates'),
   listCaches: () => call<Candidate[]>('list_caches'),
   listRules: () => call<RuleView[]>('list_rules'),

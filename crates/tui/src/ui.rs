@@ -1,6 +1,6 @@
 //! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
 
-use dclean_app::{Candidate, JobAction, JobState};
+use dclean_app::{Candidate, JobAction, JobState, Recommendation, RecommendationKind};
 use dclean_apps::{Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, format_size};
 use ratatui::Frame;
@@ -12,6 +12,7 @@ use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::apps::{scope_word, size_text};
 use crate::model::{CleanupRow, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
+use crate::overview::{OverviewRow, sparkline};
 use crate::rules::origin_word;
 
 /// The width from which the details pane shows next to the list.
@@ -232,7 +233,9 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
     } else {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
-            Tab::Overview => "1-7 tab  r rescan  E empty Trash  J jobs  ? help  q quit",
+            Tab::Overview => {
+                "j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit"
+            }
             Tab::Explorer => {
                 "1-7 tab  j/k move  Enter open  h back  s sort  / filter  ? help  q quit"
             }
@@ -282,6 +285,89 @@ fn render_main(frame: &mut Frame, m: &mut Model, area: Rect) {
         area
     };
     render_list(frame, m, list);
+}
+
+/// The space freed by day, then the ecosystems and the recommendations that `j`, `k`, and
+/// Enter select and open.
+fn overview_rows(m: &Model) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if let Some(a) = m.analysis.as_ref().filter(|a| !a.by_day.is_empty()) {
+        let freed: Vec<u64> = a.by_day.iter().map(|d| d.freed_bytes).collect();
+        lines.push(Line::from(format!(
+            "History:     {}  {} freed on {} cleanup days, the last on {}",
+            sparkline(&freed, m.ascii),
+            format_size(a.freed_bytes),
+            a.by_day.len(),
+            a.by_day.last().map_or("", |d| d.day.as_str())
+        )));
+    }
+    let rows = m.overview_rows();
+    let max = rows
+        .iter()
+        .map(|r| match r {
+            OverviewRow::Ecosystem {
+                artifacts, caches, ..
+            } => artifacts + caches,
+            OverviewRow::Advice(_) => 0,
+        })
+        .max()
+        .unwrap_or(0);
+    let mut heading = None;
+    for (i, row) in rows.iter().enumerate() {
+        let (title, text) = match row {
+            OverviewRow::Ecosystem {
+                key,
+                artifacts,
+                caches,
+            } => (
+                "By ecosystem (Enter opens Cleanup):",
+                format!(
+                    "  {:<10} {} {:>10}",
+                    clean(key),
+                    m.bar(artifacts + caches, max, 16),
+                    format_size(artifacts + caches)
+                ),
+            ),
+            OverviewRow::Advice(n) => (
+                "Recommendations (Enter opens the filtered tab):",
+                m.analysis
+                    .as_ref()
+                    .and_then(|a| a.recommendations.get(*n))
+                    .map_or_else(String::new, |r| format!("  {}", advice(m, r))),
+            ),
+        };
+        if heading != Some(title) {
+            lines.push(Line::from(""));
+            lines.push(Line::from(title).bold());
+            heading = Some(title);
+        }
+        let line = Line::from(text);
+        lines.push(if i == m.sel() { line.reversed() } else { line });
+    }
+    lines
+}
+
+fn advice(m: &Model, r: &Recommendation) -> String {
+    match r.kind {
+        RecommendationKind::Regrowing => format!(
+            "regrowing  {} regrew {} after its last clean",
+            m.path(&r.subject),
+            format_size(r.bytes)
+        ),
+        RecommendationKind::Failing => {
+            format!(
+                "failing    rule {} failed {} times",
+                clean(&r.subject),
+                r.count
+            )
+        }
+        RecommendationKind::Stale => format!(
+            "stale      {} holds {}, unchanged for {} days",
+            m.path(&r.subject),
+            format_size(r.bytes),
+            r.count
+        ),
+    }
 }
 
 fn overview(m: &Model) -> Text<'static> {
@@ -383,6 +469,7 @@ fn overview(m: &Model) -> Text<'static> {
         format!("Freed:       {} this session", format_size(freed))
     };
     lines.push(Line::from(session));
+    lines.extend(overview_rows(m));
     if !m.candidates.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from("Largest candidates:").bold());
@@ -1160,7 +1247,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
 const HELP: [(&str, &str); 21] = [
     ("1-7, Tab", "switch tab"),
     ("j/k, arrows", "move"),
-    ("Enter, l", "open folder, details, plan"),
+    ("Enter, l", "open folder, details, plan, or an Overview row"),
     ("h, Backspace", "back to the parent folder"),
     ("space", "mark, or switch a rule"),
     ("a", "mark all, or none"),
@@ -1168,7 +1255,7 @@ const HELP: [(&str, &str); 21] = [
     ("D", "delete, or remove a rule"),
     ("E", "empty the Trash"),
     ("x", "run the clean command"),
-    ("/", "filter"),
+    ("/", "filter; eco:js keeps one ecosystem"),
     ("s", "sort by size or name"),
     ("r", "scan again"),
     ("J, c", "focus the jobs, cancel a job"),

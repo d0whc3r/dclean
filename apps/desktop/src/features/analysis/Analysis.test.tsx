@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import type { Analysis as Data } from '@dclean/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -17,8 +23,8 @@ const DATA: Data = {
   cleanups: 3,
   failures: 1,
   by_day: [
-    { day: '2026-11-27', freed_bytes: 500 * MIB, cleanups: 1 },
-    { day: '2026-11-29', freed_bytes: 200 * MIB, cleanups: 1 },
+    { day: '2026-11-27', freed_bytes: 500 * MIB, trashed_bytes: 0, cleanups: 1, failures: 0 },
+    { day: '2026-11-29', freed_bytes: 200 * MIB, trashed_bytes: 0, cleanups: 1, failures: 0 },
   ],
   by_ecosystem: [{ key: 'js', freed_bytes: 700 * MIB, cleanups: 3, failures: 1 }],
   by_project: [{ key: '/src/web', freed_bytes: 700 * MIB, cleanups: 3, failures: 1 }],
@@ -66,12 +72,17 @@ it('shows each metric with a text equivalent and sends the filters', async () =>
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  act(() => {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Analysis }),
+    history: createMemoryHistory({ initialEntries: ['/analysis'] }),
+  })
+  await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <Analysis />
+        <RouterProvider router={router} />
       </QueryClientProvider>,
     )
+    await router.load()
   })
   await settle()
 
@@ -83,6 +94,11 @@ it('shows each metric with a text equivalent and sends the filters', async () =>
   expect(text).toContain('did not change for 90 days')
   expect(host.querySelectorAll('table caption')).toHaveLength(6)
   expect(host.querySelector('svg')).not.toBeNull()
+  const hrefs = [...host.querySelectorAll('a')].map((a) => a.getAttribute('href'))
+  expect(hrefs).toContain('/cleanup?project=%2Fsrc%2Fold')
+  expect(hrefs).toContain('/cleanup?ecosystem=js')
+  expect(hrefs).toContain('/rules?q=node')
+  expect(hrefs).toContain('/history?q=node&failed=true')
 
   act(() => {
     const select = [...host.querySelectorAll('select')].find((s) =>

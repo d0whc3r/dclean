@@ -11,6 +11,7 @@ export const commands = {
 	cancelScan: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_scan", undefined, options)),
 	listChildren: (node: number, options?: InvokeOptions) => typedError<TreeEntry[], AppError>(__TAURI_INVOKE("list_children", { node }, options)),
 	nodePath: (node: number, options?: InvokeOptions) => typedError<PathCrumb[], AppError>(__TAURI_INVOKE("node_path", { node }, options)),
+	entryAt: (path: string, options?: InvokeOptions) => typedError<TreeEntry, AppError>(__TAURI_INVOKE("entry_at", { path }, options)),
 	listCandidates: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_candidates", undefined, options)),
 	listCaches: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_caches", undefined, options)),
 	listRules: (options?: InvokeOptions) => typedError<RuleView[], AppError>(__TAURI_INVOKE("list_rules", undefined, options)),
@@ -157,8 +158,13 @@ export type ConfigView = {
 export type DayFreed = {
 	/**  "YYYY-MM-DD". */
 	day: string,
+	/**  The bytes of the successful cleanups, Trash moves included. */
 	freed_bytes: number,
+	/**  The part of `freed_bytes` moved to the Trash: it is free only when the Trash is emptied. */
+	trashed_bytes: number,
+	/**  The successful cleanups. */
 	cleanups: number,
+	failures: number,
 };
 
 export type DiskUsage = {

@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Cleanup } from '@/features/cleanup/Cleanup'
 import { cleanupGuiLink } from '@/features/cleanup/gui-link'
 import { candidatesQuery } from '@/features/cleanup/queries'
+import { cleanupSearch } from '@/lib/links'
 
 export const Route = createFileRoute('/cleanup')({
   staticData: {
@@ -14,7 +15,6 @@ export const Route = createFileRoute('/cleanup')({
       guiLink: cleanupGuiLink,
     },
   },
-  validateSearch: (search: Record<string, unknown>): { path?: string } =>
-    typeof search.path === 'string' ? { path: search.path } : {},
+  validateSearch: cleanupSearch,
   component: Cleanup,
 })

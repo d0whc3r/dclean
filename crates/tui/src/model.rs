@@ -7,8 +7,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use dclean_app::{
-    Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest, RuleTest,
-    RuleView, ScanProgress, ScanSummary, TreeEntry,
+    Analysis, Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest,
+    RuleTest, RuleView, ScanProgress, ScanSummary, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, TrashStatus};
@@ -16,6 +16,8 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::Rect;
+
+use crate::overview::ECO_FILTER;
 
 /// The word to type before a permanent delete.
 pub const DELETE_WORD: &str = "delete";
@@ -157,7 +159,7 @@ pub enum Loaded {
     History(Vec<HistoryEntry>),
     Disk(DiskUsage),
     Trash(TrashStatus),
-    Stale(BTreeMap<String, u64>),
+    Analysis(Box<Analysis>),
     Children(u32, Vec<TreeEntry>),
     RuleTest(String, RuleTest),
     Apps(Vec<InstalledApp>),
@@ -287,6 +289,8 @@ pub struct Model {
     /// Shows only the rules of this origin in the Rules tab.
     pub rule_origin: Option<RuleOrigin>,
     pub history: Option<Vec<HistoryEntry>>,
+    /// `None` until the history of the cleanups is read, after a scan.
+    pub analysis: Option<Box<Analysis>>,
     /// `None` until the apps are read.
     pub apps: Option<Vec<InstalledApp>>,
     /// `None` until the apps are measured.
@@ -358,6 +362,7 @@ impl Model {
             group_by: GroupBy::Flat,
             collapsed_groups: BTreeSet::new(),
             stale_projects: BTreeMap::new(),
+            analysis: None,
             command_only_rules: BTreeSet::new(),
             confirm: None,
             help: false,
@@ -389,11 +394,14 @@ impl Model {
         let keep = |texts: &[&str]| texts.iter().any(|t| self.matches(t));
         let pick = |n: usize, f: &dyn Fn(usize) -> bool| (0..n).filter(|&i| f(i)).collect();
         match self.tab {
-            Tab::Overview => Vec::new(),
+            Tab::Overview => (0..self.overview_rows().len()).collect(),
             Tab::Explorer => pick(self.entries.len(), &|i| keep(&[&self.entries[i].name])),
             Tab::Cleanup | Tab::Caches => {
                 let list = self.list();
-                pick(list.len(), &|i| keep(&[&list[i].path, &list[i].rule_name]))
+                match self.filter.strip_prefix(ECO_FILTER) {
+                    Some(eco) => pick(list.len(), &|i| list[i].ecosystem == eco),
+                    None => pick(list.len(), &|i| keep(&[&list[i].path, &list[i].rule_name])),
+                }
             }
             Tab::Rules => {
                 let rules = self.rules.as_deref().unwrap_or_default();
@@ -920,7 +928,7 @@ impl Model {
         Vec::new()
     }
 
-    fn switch(&mut self, tab: Tab) -> Vec<Effect> {
+    pub(crate) fn switch(&mut self, tab: Tab) -> Vec<Effect> {
         if tab != self.tab {
             self.filter.clear();
             self.details = false;
@@ -941,6 +949,9 @@ impl Model {
     }
 
     fn enter(&mut self) -> Vec<Effect> {
+        if self.tab == Tab::Overview {
+            return self.open_overview_row();
+        }
         if self.tab == Tab::Explorer
             && let Some(e) = self.current().map(|i| &self.entries[i])
             && e.is_dir
@@ -1383,7 +1394,14 @@ impl Model {
             Loaded::History(h) => self.history = Some(h),
             Loaded::Disk(d) => self.disk = Some(d),
             Loaded::Trash(t) => self.trash = Some(t),
-            Loaded::Stale(s) => self.stale_projects = s,
+            Loaded::Analysis(a) => {
+                self.stale_projects = a
+                    .stale
+                    .iter()
+                    .map(|s| (s.project.clone(), u64::from(s.days_unchanged)))
+                    .collect();
+                self.analysis = Some(a);
+            }
             // A late answer for a folder that is no longer open is dropped.
             Loaded::Children(node, entries)
                 if self.crumbs.last().is_some_and(|c| c.node == node) =>

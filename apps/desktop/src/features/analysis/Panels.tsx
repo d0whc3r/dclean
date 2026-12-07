@@ -2,9 +2,10 @@ import type { Analysis, Recommendation } from '@dclean/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@dclean/ui/components/card'
 import type { ReactNode } from 'react'
 
-import { PathText, RuleCell } from '@/components/data'
+import { PathText } from '@/components/data'
 import { formatBytes, formatCount } from '@/lib/format'
 
+import { EcosystemLink, ProjectLink, RuleLinks } from './AnalysisLinks'
 import { SimpleTable } from './SimpleTable'
 
 export function Panel({ title, children }: { title: string; children: ReactNode }) {
@@ -57,7 +58,11 @@ export function Recommendations({ items }: { items: Recommendation[] }) {
             {KIND_LABEL[r.kind]}
           </span>
           <span>
-            {r.kind === 'failing' ? <code>{r.subject}</code> : <PathText path={r.subject} />}{' '}
+            {r.kind === 'failing' ? (
+              <RuleLinks ruleId={r.subject} />
+            ) : (
+              <ProjectLink project={r.subject} />
+            )}{' '}
             {advice(r)}
           </span>
         </li>
@@ -75,7 +80,7 @@ export function ByProject({ data }: { data: Analysis }) {
       rows={data.by_project.map((g) => ({
         key: g.key,
         cells: [
-          <PathText key="p" path={g.key} />,
+          <ProjectLink key="p" project={g.key} />,
           formatBytes(g.freed_bytes),
           formatCount(g.cleanups),
           formatCount(g.failures),
@@ -95,7 +100,7 @@ export function ByEcosystem({ data }: { data: Analysis }) {
       rows={data.by_ecosystem.map((g) => ({
         key: g.key,
         cells: [
-          <RuleCell key="e" ecosystem={g.key} />,
+          <EcosystemLink key="e" ecosystem={g.key} />,
           formatBytes(g.freed_bytes),
           formatCount(g.cleanups),
           formatCount(g.failures),
@@ -114,7 +119,7 @@ export function RegrowthTable({ data }: { data: Analysis }) {
       rows={data.regrowth.map((r) => ({
         key: r.project,
         cells: [
-          <PathText key="p" path={r.project} />,
+          <ProjectLink key="p" project={r.project} />,
           formatBytes(r.freed_bytes),
           formatBytes(r.cleanable_bytes),
           r.scanned_at.slice(0, 10),
@@ -133,7 +138,7 @@ export function StaleTable({ data }: { data: Analysis }) {
       rows={data.stale.map((s) => ({
         key: s.project,
         cells: [
-          <PathText key="p" path={s.project} />,
+          <ProjectLink key="p" project={s.project} />,
           formatBytes(s.cleanable_bytes),
           formatCount(s.days_unchanged),
         ],
@@ -152,7 +157,7 @@ export function FailuresTable({ data }: { data: Analysis }) {
         key: f.rule_id,
         cells: [
           <span key="r" className="grid gap-1">
-            <code>{f.rule_id}</code>
+            <RuleLinks ruleId={f.rule_id} />
             <span className="text-xs text-muted-foreground">
               {f.last_error ?? 'No message'}: <PathText path={f.last_path} />
             </span>
@@ -170,11 +175,17 @@ export function DaysTable({ data }: { data: Analysis }) {
   return (
     <SimpleTable
       caption="Space freed by day"
-      head={['Day (UTC)', 'Freed', 'Cleanups']}
-      empty="No space freed in this range."
+      head={['Day (UTC)', 'Freed', 'In the Trash', 'Cleanups', 'Failures']}
+      empty="No cleanup in this range."
       rows={data.by_day.map((d) => ({
         key: d.day,
-        cells: [d.day, formatBytes(d.freed_bytes), formatCount(d.cleanups)],
+        cells: [
+          d.day,
+          formatBytes(d.freed_bytes),
+          formatBytes(d.trashed_bytes),
+          formatCount(d.cleanups),
+          formatCount(d.failures),
+        ],
       }))}
     />
   )

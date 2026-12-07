@@ -1,6 +1,7 @@
 import type { Candidate } from '@dclean/api'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@dclean/ui/components/card'
 import { Segmented } from '@dclean/ui/patterns/segmented'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { RuleCell } from '@/components/data'
@@ -67,7 +68,14 @@ export function EcosystemPanel({
               key={row.ecosystem}
               className="grid grid-cols-[9rem_minmax(0,1fr)_6.5rem_5rem] items-center gap-3 max-md:grid-cols-[7rem_minmax(0,1fr)_5.5rem]"
             >
-              <RuleCell ecosystem={row.ecosystem} />
+              <Link
+                to={row.art > 0 ? '/cleanup' : '/caches'}
+                search={{ ecosystem: row.ecosystem }}
+                className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2"
+                title={row.art > 0 ? 'Show its build artifacts' : 'Show its tool caches'}
+              >
+                <RuleCell ecosystem={row.ecosystem} />
+              </Link>
               <span aria-hidden="true" className="flex h-5 gap-px rounded-r-[2px] bg-muted">
                 {row.art > 0 && (
                   <span

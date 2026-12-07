@@ -3,6 +3,7 @@
 
 mod apps;
 mod model;
+mod overview;
 mod rules;
 mod ui;
 
@@ -327,14 +328,9 @@ fn load(app: &App, load: Load) -> Loaded {
         Load::History => app.history(&filter).map(Loaded::History),
         Load::Disk => app.disk_usage(None).map(Loaded::Disk),
         Load::Trash => Ok(Loaded::Trash(app.trash_status(false))),
-        Load::Analysis => app.analysis(&AnalysisFilter::default()).map(|a| {
-            Loaded::Stale(
-                a.stale
-                    .into_iter()
-                    .map(|s| (s.project, u64::from(s.days_unchanged)))
-                    .collect(),
-            )
-        }),
+        Load::Analysis => app
+            .analysis(&AnalysisFilter::default())
+            .map(|a| Loaded::Analysis(Box::new(a))),
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
         Load::Apps => Ok(Loaded::Apps(app.list_apps())),
         Load::AppSizes => Ok(Loaded::AppSizes(app.app_sizes())),

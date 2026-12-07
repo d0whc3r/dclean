@@ -1,12 +1,55 @@
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@dclean/ui/components/card'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@dclean/ui/components/tooltip'
+import { cn } from '@dclean/ui/lib/utils'
+import { useState } from 'react'
 import type * as React from 'react'
 
 import { Swatch } from '@/components/data'
 import { formatBytes, percent } from '@/lib/format'
 
+import { PartLink } from './PartLink'
 import type { StackPart } from './parts'
 
-/** One stacked bar with a legend row for each part. */
+const SEGMENT = 'min-w-0.5 transition-opacity duration-[120ms] focus-visible:outline-2'
+
+/** One part of the bar: a link with a tooltip when the part has a view, else a plain span. */
+function Segment({
+  part,
+  share,
+  dim,
+  onActive,
+}: {
+  part: StackPart
+  share: string
+  dim: boolean
+  onActive: (label: string | null) => void
+}) {
+  const label = `${part.label}: ${formatBytes(part.bytes)}, ${share}`
+  const style = { flex: part.bytes, background: part.color }
+  const events = {
+    onMouseEnter: () => onActive(part.label),
+    onMouseLeave: () => onActive(null),
+    onFocus: () => onActive(part.label),
+    onBlur: () => onActive(null),
+  }
+  const className = cn(SEGMENT, dim && 'opacity-55')
+  if (part.target === undefined) {
+    return <span title={label} style={style} className={className} {...events} />
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <PartLink target={part.target} aria-label={label} style={style} className={className} />
+        }
+        {...events}
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** One stacked bar with a legend row for each part. Hovering or focusing a part marks its row. */
 export function StackPanel({
   title,
   aside,
@@ -18,8 +61,8 @@ export function StackPanel({
   parts: StackPart[]
   withShare?: boolean
 }) {
+  const [active, setActive] = useState<string | null>(null)
   const total = parts.reduce((sum, part) => sum + part.bytes, 0)
-  const description = parts.map((part) => `${part.label} ${formatBytes(part.bytes)}`).join(', ')
 
   return (
     <Card>
@@ -28,27 +71,39 @@ export function StackPanel({
         <CardAction>{aside}</CardAction>
       </CardHeader>
       <CardContent>
-        <div
-          role="img"
-          aria-label={`${title}: ${description}`}
-          className="group flex h-7 gap-0.5 overflow-hidden rounded bg-muted"
-        >
+        <div role="group" aria-label={title} className="flex h-7 gap-0.5 rounded bg-muted">
           {parts
             .filter((part) => part.bytes > 0)
             .map((part) => (
-              <span
+              <Segment
                 key={part.label}
-                title={`${part.label}: ${formatBytes(part.bytes)}`}
-                style={{ flex: part.bytes, background: part.color }}
-                className="min-w-0.5 transition-opacity duration-[120ms] group-hover:opacity-55 hover:opacity-100!"
+                part={part}
+                share={percent(part.bytes, total)}
+                dim={active !== null && active !== part.label}
+                onActive={setActive}
               />
             ))}
         </div>
         <ul className="m-0 mt-4 grid list-none gap-2 p-0">
           {parts.map((part) => (
-            <li key={part.label} className="flex items-center gap-2 text-foreground/80">
+            <li
+              key={part.label}
+              className={cn(
+                '-mx-1.5 flex items-center gap-2 rounded px-1.5 text-foreground/80',
+                active === part.label && 'bg-muted text-foreground',
+              )}
+            >
               <Swatch color={part.color} />
-              {part.label}
+              {part.target !== undefined && part.bytes > 0 ? (
+                <PartLink
+                  target={part.target}
+                  className="underline-offset-4 hover:underline focus-visible:outline-2"
+                >
+                  {part.label}
+                </PartLink>
+              ) : (
+                part.label
+              )}
               {part.note !== undefined && (
                 <span className="text-muted-foreground">{part.note}</span>
               )}

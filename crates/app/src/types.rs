@@ -227,8 +227,13 @@ pub struct AnalysisFilter {
 pub struct DayFreed {
     /// "YYYY-MM-DD".
     pub day: String,
+    /// The bytes of the successful cleanups, Trash moves included.
     pub freed_bytes: u64,
+    /// The part of `freed_bytes` moved to the Trash: it is free only when the Trash is emptied.
+    pub trashed_bytes: u64,
+    /// The successful cleanups.
     pub cleanups: u32,
+    pub failures: u32,
 }
 
 /// The cleanups of one ecosystem or one project.

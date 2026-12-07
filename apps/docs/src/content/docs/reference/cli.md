@@ -15,19 +15,20 @@ Find and clean developer caches and build artifacts
 Usage: dclean <COMMAND>
 
 Commands:
-  scan     Scan a directory: show the biggest entries and the artifacts that can be cleaned
-  clean    Clean artifact folders, workspace roots, or global caches. The Trash is the default
-  caches   Show the size of the global tool caches that exist on this machine
-  rules    List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one
-  history  Show the cleanups of the app, the CLI, and the MCP server, newest first
-  df       Show the total, used, free, used %, and reclaimable space of the volume of a folder
-  mcp      Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
-  web      Serve the dclean UI on 127.0.0.1 and open it in the browser
-  tui      Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
-  config   Show or change the configuration
-  apps     Find installed apps and their leftovers, and move an app with its leftovers to the Trash
-  trash    Show the size of the Trash, and empty it
-  help     Print this message or the help of the given subcommand(s)
+  scan      Scan a directory: show the biggest entries and the artifacts that can be cleaned
+  clean     Clean artifact folders, workspace roots, or global caches. The Trash is the default
+  caches    Show the size of the global tool caches that exist on this machine
+  rules     List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one
+  history   Show the cleanups of the app, the CLI, and the MCP server, newest first
+  analysis  Show the space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations, from the history of the cleanups
+  df        Show the total, used, free, used %, and reclaimable space of the volume of a folder
+  mcp       Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
+  web       Serve the dclean UI on 127.0.0.1 and open it in the browser
+  tui       Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
+  config    Show or change the configuration
+  apps      Find installed apps and their leftovers, and move an app with its leftovers to the Trash
+  trash     Show the size of the Trash, and empty it
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help
@@ -337,6 +338,22 @@ Options:
       --limit <LIMIT>    Show at most this many cleanups
       --json
   -h, --help             Print help
+```
+
+### `dclean analysis`
+
+```text
+Show the space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations, from the history of the cleanups
+
+Usage: dclean analysis [OPTIONS]
+
+Options:
+      --since <SINCE>          Only the cleanups of this last period: a number and a unit, `s`, `m`, `h`, or `d`, for example `30d`
+      --ecosystem <ECOSYSTEM>  Only the cleanups of this ecosystem, for example `js`
+      --rule <RULE>            Only the cleanups of this rule id
+      --project <PROJECT>      Only the projects whose folder contains this text
+      --json
+  -h, --help                   Print help
 ```
 
 ### `dclean df`

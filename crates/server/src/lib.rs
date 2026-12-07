@@ -316,6 +316,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "list_children" => reply(app.list_children(args::<NodeArgs>(value)?.node)?),
         "node_path" => reply(app.node_path(args::<NodeArgs>(value)?.node)?),
+        "entry_at" => reply(app.entry_at(&args::<PathArgs>(value)?.path)?),
         "list_candidates" => reply(app.list_candidates()?),
         "list_caches" => reply(app.list_caches()?),
         "list_rules" => reply(app.list_rules()?),

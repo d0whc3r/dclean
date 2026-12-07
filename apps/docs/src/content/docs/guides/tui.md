@@ -27,13 +27,15 @@ The UI scans the folder first. Without a folder, it scans the first of `scan.roo
 
 | Key | Tab      | What it shows                                                                |
 | --- | -------- | ---------------------------------------------------------------------------- |
-| `1` | Overview | The scan totals, the free disk space, and the largest candidates.            |
+| `1` | Overview | The totals, the disk, the space freed, the ecosystems, and the advice.       |
 | `2` | Explorer | The folders of the scan, largest first, with a size bar for each folder.     |
 | `3` | Cleanup  | The build artifacts that you can clean.                                      |
 | `4` | Caches   | The global caches of your tools. The UI measures them when you open the tab. |
 | `5` | Rules    | The cleanup rules. Press `space` to switch a rule on or off.                 |
 | `6` | History  | The cleanups of the app, the CLI, and the MCP server, newest first.          |
 | `7` | Apps     | The installed apps with their size, leftovers, total, scope, and kind.       |
+
+In the Overview, `j` and `k` select an ecosystem or a recommendation. `Enter` opens Cleanup filtered to the ecosystem or to the project, or Rules filtered to the failing rule.
 
 The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel, and press `c` to cancel the selected job.
 
@@ -42,14 +44,14 @@ The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel,
 | Key              | Action                                            |
 | ---------------- | ------------------------------------------------- |
 | `j`, `k`, arrows | Move the selection.                               |
-| `Enter`          | Open a folder in the Explorer, or show details.   |
+| `Enter`          | Open a folder, the details, or an Overview row.   |
 | `h`, `Backspace` | Go back to the parent folder.                     |
 | `space`          | Mark a candidate.                                 |
 | `a`              | Mark all the candidates, or none.                 |
 | `d`              | Move the marked candidates to the Trash.          |
 | `D`              | Delete the marked candidates permanently.         |
 | `x`              | Run the clean command of the rule.                |
-| `/`              | Filter the list.                                  |
+| `/`              | Filter the list. `eco:js` keeps one ecosystem.    |
 | `s`              | Sort by size or by name.                          |
 | `r`              | Scan again.                                       |
 | `Esc`            | Close a dialog, clear the filter, or stop a scan. |

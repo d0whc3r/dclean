@@ -50,8 +50,8 @@ describe('toFilter', () => {
 describe('fillDays', () => {
   it('adds the missing days with zero bytes', () => {
     const days = fillDays([
-      { day: '2026-11-30', freed_bytes: 5, cleanups: 1 },
-      { day: '2026-12-02', freed_bytes: 7, cleanups: 2 },
+      { day: '2026-11-30', freed_bytes: 5, trashed_bytes: 0, cleanups: 1, failures: 0 },
+      { day: '2026-12-02', freed_bytes: 7, trashed_bytes: 0, cleanups: 2, failures: 0 },
     ])
 
     expect(days.map((d) => [d.day, d.freed_bytes])).toEqual([
@@ -70,8 +70,8 @@ describe('peakDay', () => {
   it('picks the day with the most bytes', () => {
     expect(
       peakDay([
-        { day: 'a', freed_bytes: 1, cleanups: 1 },
-        { day: 'b', freed_bytes: 9, cleanups: 1 },
+        { day: 'a', freed_bytes: 1, trashed_bytes: 0, cleanups: 1, failures: 0 },
+        { day: 'b', freed_bytes: 9, trashed_bytes: 0, cleanups: 1, failures: 0 },
       ])?.day,
     ).toBe('b')
     expect(peakDay([])).toBeUndefined()

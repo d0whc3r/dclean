@@ -72,6 +72,12 @@ async fn node_path(app: State<'_, App>, node: u32) -> Result<Vec<PathCrumb>, App
 
 #[tauri::command]
 #[specta::specta]
+async fn entry_at(app: State<'_, App>, path: String) -> Result<TreeEntry, AppError> {
+    blocking(&app, move |a| a.entry_at(&path)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn list_candidates(app: State<'_, App>) -> Result<Vec<Candidate>, AppError> {
     blocking(&app, App::list_candidates).await
 }
@@ -252,6 +258,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             cancel_scan,
             list_children,
             node_path,
+            entry_at,
             list_candidates,
             list_caches,
             list_rules,

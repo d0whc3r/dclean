@@ -58,7 +58,7 @@ export function fillDays(days: readonly DayFreed[]): DayFreed[] {
   const out: DayFreed[] = []
   for (let ms = Date.parse(first.day); ms <= Date.parse(last.day); ms += DAY_MS) {
     const day = new Date(ms).toISOString().slice(0, 10)
-    out.push(byDay.get(day) ?? { day, freed_bytes: 0, cleanups: 0 })
+    out.push(byDay.get(day) ?? { day, freed_bytes: 0, trashed_bytes: 0, cleanups: 0, failures: 0 })
   }
   return out
 }

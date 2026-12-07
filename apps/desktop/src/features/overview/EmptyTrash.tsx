@@ -15,6 +15,8 @@ import { buttonVariants } from '@dclean/ui/components/button'
 import { formatBytes, formatCount } from '@/lib/format'
 import { useStartJobs } from '@/lib/job-queries'
 
+import { EMPTY_TRASH_ID } from './parts'
+
 /**
  * The Empty Trash button, with a confirmation that names the size and the item count, or a note
  * when dclean cannot read the Trash.
@@ -34,7 +36,7 @@ export function EmptyTrash({ trash }: { trash: TrashStatus }) {
   const items = trash.items === 1 ? 'item' : 'items'
   return (
     <AlertDialog>
-      <AlertDialogTrigger className={buttonVariants({ variant: 'outline' })}>
+      <AlertDialogTrigger id={EMPTY_TRASH_ID} className={buttonVariants({ variant: 'outline' })}>
         Empty Trash
       </AlertDialogTrigger>
       <AlertDialogContent>

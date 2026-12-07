@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 
+import { LinkedFilter } from '@/components/LinkedFilter'
 import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
 import { throwWhenEmpty } from '@/lib/section-queries'
@@ -11,6 +13,8 @@ import { SafetyLevels } from './SafetyLevels'
 /** The rules that say when a folder is a cache or a build artifact, and their editor. */
 export function Rules() {
   const rules = useQuery({ ...rulesQuery, throwOnError: throwWhenEmpty }).data
+  const { q } = useSearch({ from: '/rules' })
+  const navigate = useNavigate({ from: '/rules' })
   if (rules === undefined) {
     return <SectionPending label="Reading the rules" />
   }
@@ -23,7 +27,16 @@ export function Rules() {
         <span className="measured">Cargo.toml</span>.
       </ViewHead>
       <SafetyLevels />
-      <RuleWorkspace rules={rules} />
+      {q !== undefined && (
+        <LinkedFilter onClear={() => void navigate({ search: {} })}>
+          The rule <span className="measured">{q}</span> only.
+        </LinkedFilter>
+      )}
+      {/* A new link opens the tab of its rule. */}
+      <RuleWorkspace
+        key={q}
+        rules={q === undefined ? rules : rules.filter((rule) => rule.id === q)}
+      />
       <p className="text-xs text-muted-foreground">
         Project rules come from kondo (MIT). Tool cache paths are not yet checked against each
         tool’s documentation.

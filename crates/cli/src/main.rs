@@ -1,3 +1,4 @@
+mod analysis;
 mod apps;
 mod cleanup;
 mod jobs;
@@ -120,6 +121,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show the space freed by day, ecosystem, and project, the regrowth, the stale projects,
+    /// the failing rules, and the recommendations, from the history of the cleanups.
+    Analysis(analysis::AnalysisArgs),
     /// Show the total, used, free, used %, and reclaimable space of the volume of a folder.
     Df {
         /// Defaults to the first of `scan.roots` in the config.
@@ -788,6 +792,7 @@ fn main() -> Result<()> {
                 );
             }
         }
+        Command::Analysis(args) => analysis::run(&app, args)?,
         Command::Df { path, json } => {
             let arg = path.map(|p| p.to_string_lossy().into_owned());
             let report = build_df_report(&app, arg.as_deref())?;

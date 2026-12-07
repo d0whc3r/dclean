@@ -1,7 +1,8 @@
-import type { TreeEntry } from '@dclean/api'
+import { api, type TreeEntry } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 
@@ -12,8 +13,21 @@ import { Treemap, type ColorBy } from './Treemap'
 
 /** The folder explorer: the path, a treemap, and the list of the children of one folder. */
 export function Explorer() {
-  const { node = 0 } = useSearch({ from: '/explorer' })
+  const { node = 0, path } = useSearch({ from: '/explorer' })
   const navigate = useNavigate({ from: '/explorer' })
+  // A link with a path opens the folder of that path in the last scan.
+  const linked = useQuery({
+    queryKey: ['entry-at', path],
+    queryFn: () => api.entryAt(path ?? ''),
+    enabled: path !== undefined,
+    retry: false,
+  })
+  const target = linked.data?.node
+  useEffect(() => {
+    if (target !== undefined) {
+      void navigate({ search: { node: target }, replace: true })
+    }
+  }, [target, navigate])
   const { summary, children, crumbs } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
@@ -54,6 +68,7 @@ export function Explorer() {
           onColorBy={setColorBy}
         />
       </div>
+      {linked.isError && <MissingFolder message={linked.error.message} />}
       {children.isError && <MissingFolder message={children.error.message} />}
       {children.isPending && <SectionPending label="Reading the folder" />}
       {children.isSuccess && (

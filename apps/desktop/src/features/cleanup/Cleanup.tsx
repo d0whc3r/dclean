@@ -6,13 +6,16 @@ import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
 import { ScanError } from './CleanupStates'
 import { DEFAULT_FILTERS } from './filters'
+import { useLinkedFilter } from './linked'
 import { candidatesQuery } from './queries'
 import { setFilters } from './view'
 import { Workspace } from './Workspace'
 
 /** The cleanup section: the filters over the list of candidates of the last scan. */
 export function Cleanup() {
-  const { path: linked } = useSearch({ from: '/cleanup' })
+  const search = useSearch({ from: '/cleanup' })
+  const linked = search.path
+  useLinkedFilter(search)
   const state = useQuery(stateQuery).data
   const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
 
