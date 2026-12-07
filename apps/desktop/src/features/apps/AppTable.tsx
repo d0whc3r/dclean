@@ -44,7 +44,7 @@ export function AppTable({
   const shown = model.table.getFilteredRowModel().rows
   const total = shown.reduce((sum, row) => sum + (row.original.total ?? 0), 0)
   return (
-    <Card className="grid gap-3 p-4">
+    <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
       <TableToolbar model={model} label="Filter by name, id, kind, or path" />
       <AppFilters filter={filter} onChange={onFilter} />
       <p role="status" className="text-muted-foreground">

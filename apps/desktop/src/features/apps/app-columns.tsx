@@ -1,9 +1,9 @@
 import { Badge } from '@dclean/ui/components/badge'
 
-import { PathText } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { formatBytes } from '@/lib/format'
 
+import { AppName, AppPath } from './AppCells'
 import { SCOPE_LABEL, SOURCE_LABEL, type AppRow } from './filters'
 
 const SCOPE_VARIANT = { user: 'outline', root: 'secondary', system: 'destructive' } as const
@@ -51,19 +51,7 @@ export function appColumns(onOpen: (app: AppRow) => void): DataColumn<AppRow>[] 
       accessorFn: (app) => app.name,
       sortFn: 'text',
       enableGlobalFilter: true,
-      cell: ({ row }) => (
-        <button
-          type="button"
-          onClick={() => onOpen(row.original)}
-          aria-label={`Show the uninstall plan of ${row.original.name}`}
-          className="cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
-        >
-          <span className="block text-foreground">{row.original.name}</span>
-          <span className="block measured text-xs text-muted-foreground">
-            {row.original.version ?? row.original.id}
-          </span>
-        </button>
-      ),
+      cell: ({ row }) => <AppName app={row.original} onOpen={onOpen} />,
     },
     {
       ...sizeColumn('total', 'Total', (row) => row.total),
@@ -87,28 +75,17 @@ export function appColumns(onOpen: (app: AppRow) => void): DataColumn<AppRow>[] 
       ),
     },
     {
-      id: 'source',
-      header: 'Kind',
-      meta: { label: 'Kind', priority: 3 },
-      size: 128,
-      minSize: 96,
-      maxSize: 200,
-      accessorFn: (app) => SOURCE_LABEL[app.source],
-      sortFn: 'text',
-      enableGlobalFilter: true,
-      cell: ({ row }) => SOURCE_LABEL[row.original.source],
-    },
-    {
       id: 'path',
       header: 'Path',
-      meta: { label: 'Path', priority: 4 },
+      meta: { label: 'Path', priority: 3 },
       size: 240,
       minSize: 120,
       maxSize: 600,
-      accessorFn: (app) => `${app.path} ${app.id}`,
+      // The search also finds the id and the kind, which the App cell shows.
+      accessorFn: (app) => `${app.path} ${app.id} ${SOURCE_LABEL[app.source]}`,
       sortFn: 'text',
       enableGlobalFilter: true,
-      cell: ({ row }) => <PathText path={row.original.path} />,
+      cell: ({ row }) => <AppPath path={row.original.path} />,
     },
   ]
 }
