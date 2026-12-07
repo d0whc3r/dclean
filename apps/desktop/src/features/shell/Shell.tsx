@@ -2,8 +2,8 @@ import { Button } from '@dclean/ui/components/button'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet } from '@tanstack/react-router'
 
-import { stateQuery } from '@/lib/queries'
 import { useScanEvents } from '@/lib/scan-events'
+import { stateQuery } from '@/lib/section-queries'
 
 import { useGuiLink } from './gui-link'
 import { Tabs } from './Tabs'

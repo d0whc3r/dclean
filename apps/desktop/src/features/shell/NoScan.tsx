@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { TriangleAlert } from 'lucide-react'
 
 import { StateBlock } from '@/components/data'
-import { stateQuery } from '@/lib/queries'
 import { useStartScan } from '@/lib/scan-actions'
+import { stateQuery } from '@/lib/section-queries'
 
 /** A section before the first scan ends: a running scan, a failed one, or none yet. */
 export function NoScan() {

@@ -14,7 +14,7 @@ interface CleanupView {
 let view: CleanupView = { filters: DEFAULT_FILTERS, selected: new Set() }
 const listeners = new Set<() => void>()
 
-function subscribe(listener: () => void): () => void {
+export function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

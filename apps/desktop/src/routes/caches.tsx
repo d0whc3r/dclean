@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Caches } from '@/features/caches/Caches'
-import { cachesQuery } from '@/lib/queries'
+import { cachesQuery } from '@/features/caches/queries'
 
 export const Route = createFileRoute('/caches')({
   staticData: {

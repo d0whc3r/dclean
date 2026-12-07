@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 
 import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
-import { rulesQuery, throwWhenEmpty } from '@/lib/queries'
+import { throwWhenEmpty } from '@/lib/section-queries'
 
+import { rulesQuery } from './queries'
 import { RuleTabs } from './RuleTabs'
 
 const LEVELS = [

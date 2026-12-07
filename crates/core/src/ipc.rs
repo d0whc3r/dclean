@@ -10,22 +10,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Safety};
+use crate::Error;
 
 pub fn socket_path(config_dir: &Path) -> PathBuf {
     config_dir.join("gui.sock")
 }
 
-/// The filters of the Cleanup tab. `None` in a request leaves that filter unchanged.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
-pub struct Filter {
-    pub query: Option<String>,
-    pub safety: Option<Vec<Safety>>,
-    pub ecosystem: Option<String>,
-    pub min_bytes: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum GuiRequest {
     State,
@@ -33,8 +24,9 @@ pub enum GuiRequest {
     Navigate {
         section: String,
     },
+    /// `filter` is the JSON of `dclean_app::Filter`. The link passes it to the UI as is.
     SetFilter {
-        filter: Filter,
+        filter: serde_json::Value,
     },
     Select {
         paths: Vec<PathBuf>,
@@ -45,7 +37,7 @@ pub enum GuiRequest {
 }
 
 /// What the app shows now.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, specta::Type)]
 pub struct GuiState {
     /// The id of the section on screen.
     pub section: String,
@@ -53,14 +45,15 @@ pub struct GuiState {
     pub sections: Vec<String>,
     pub root: PathBuf,
     pub scanning: bool,
-    pub filter: Filter,
+    /// The filters on screen, the JSON of `dclean_app::Filter`.
+    pub filter: serde_json::Value,
     /// Number of candidates that the filters show.
     pub shown: usize,
     pub selected: Vec<PathBuf>,
     pub selected_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum GuiResponse {
     Ok { state: GuiState },

@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use dclean_core::ipc::{self, GuiRequest, GuiResponse, GuiState};
 
-use crate::{App, AppError, Event};
+use serde::Deserialize;
+
+use crate::{App, AppError, Event, Filter};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_LINE: u64 = 64 * 1024;
@@ -134,6 +136,12 @@ impl App {
                 ));
             }
         }
+        // The UI reads the filter as a `Filter`, so the link refuses any other shape.
+        if let GuiRequest::SetFilter { filter } = &req
+            && let Err(e) = Filter::deserialize(filter)
+        {
+            return error(format!("bad filter: {e}"));
+        }
         if command {
             if let GuiRequest::Rescan { root } = &req {
                 let root = root.as_ref().map(|r| r.display().to_string());
@@ -217,6 +225,27 @@ mod tests {
         assert_eq!(
             reply,
             error(r#"no section "nope": the UI has overview, cleanup"#)
+        );
+        assert!(!sent, "a refused request must not reach the UI");
+    }
+
+    #[test]
+    fn a_filter_of_another_shape_is_refused() {
+        let dir = temp_dir("filter");
+        let (app, commands) = linked_app(&dir);
+        let _link = app.serve_gui_link().unwrap().unwrap();
+        app.report_ui_state(ui_with_sections());
+
+        let bad = GuiRequest::SetFilter {
+            filter: serde_json::json!({ "safety": ["risky"] }),
+        };
+        let reply = request(&dir, &bad).unwrap();
+        let sent = commands.try_recv().is_ok();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            matches!(&reply, GuiResponse::Error { message } if message.starts_with("bad filter")),
+            "{reply:?}"
         );
         assert!(!sent, "a refused request must not reach the UI");
     }

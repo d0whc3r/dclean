@@ -399,9 +399,8 @@ impl Server {
 
     #[tool(description = "Set the filters of the Cleanup tab in the dclean desktop app.")]
     async fn gui_set_filter(&self, Parameters(args): Parameters<FilterArgs>) -> ToolResult {
-        let filter = serde_json::to_value(&args)
-            .and_then(serde_json::from_value)
-            .map_err(|e| format!("bad filter: {e}"))?;
+        // The app checks the shape of the filter.
+        let filter = serde_json::to_value(&args).map_err(|e| format!("bad filter: {e}"))?;
         self.gui(GuiRequest::SetFilter { filter }).await
     }
 

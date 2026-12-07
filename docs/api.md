@@ -68,9 +68,9 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `ConfigView { dir: string, config: Config }`
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
-- `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems.
+- `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable, in `crates/app/src/types.rs`. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems. The GUI link carries it as JSON (`Value`), so `crates/core` does not know the shape.
 - `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', section: string } | { cmd: 'set_filter', filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
-- `GuiState { section: string, sections: string[], root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`
+- `GuiState { section: string, sections: string[], root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`. `filter` is `null` when no section reports it.
 
 Sizes are bytes as `number` (safe up to 2^53).
 
@@ -85,8 +85,8 @@ Sizes are bytes as `number` (safe up to 2^53).
 The MCP `gui_*` tools of `dclean mcp` drive the open UI. A section is a tab of the UI; a route declares it in `staticData.section` (`apps/desktop/src/features/shell/sections.ts`), and the UI reports the ids in `sections`. Set `[mcp] enabled = true` in config.toml; `gui_link = true` is the default. The Tauri app and `dclean web` then serve the Unix socket `<config dir>/gui.sock` (mode 0600). If another process already answers on it, the second app logs the reason to stderr and runs without the link.
 
 1. The MCP server sends one JSON line `GuiRequest` and reads one JSON line `GuiResponse`: `{ status: 'ok', state: GuiState }` or `{ status: 'error', message }`. The protocol is in `crates/core/src/ipc.rs`.
-2. The app refuses `navigate` to a section id that is not in the `sections` of the last report. It sends any other request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
-3. The UI applies the request: it opens the section, sets the Cleanup filters, or sets the Cleanup selection. Then it calls `report_ui_state`.
+2. The app refuses `navigate` to a section id that is not in the `sections` of the last report, and `set_filter` with a filter that is not a `Filter`. It sends any other request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
+3. The UI applies the request. The shell opens the section for `navigate`. A section applies its own commands, through the `guiLink` part in `staticData.section` of its route: the cleanup section sets its filters and its selection. Then the UI calls `report_ui_state`.
 4. The app waits up to 1 s for that report and answers with it. `root` and `scanning` come from the app.
 
 The UI also calls `report_ui_state` 150 ms after the section, the filters, or the selection change. Until a UI reports, the app answers `the dclean UI is not open`.

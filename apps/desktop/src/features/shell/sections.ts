@@ -1,4 +1,5 @@
-import type { QueryFunction } from '@tanstack/react-query'
+import type { GuiRequest, GuiState } from '@dclean/api'
+import type { QueryClient, QueryFunction } from '@tanstack/react-query'
 import type { AnyRouter } from '@tanstack/react-router'
 
 /** A tab of the app. A route declares it in `staticData.section`; nothing else lists the sections. */
@@ -10,6 +11,18 @@ export interface Section {
   order: number
   /** A query of a list: the tab shows its length. */
   count?: { queryKey: string[]; queryFn?: QueryFunction<readonly unknown[], string[]> }
+  /** The part of the section in the GUI link of the MCP tools (`gui-link.ts`). */
+  guiLink?: GuiLinkPart
+}
+
+/** What a section adds to the GUI link: the commands it applies and the fields it reports. */
+export interface GuiLinkPart {
+  /** Applies a command of the section, and ignores the commands of other parts. */
+  apply: (request: GuiRequest) => void
+  /** The fields of the report that the section owns, from what it shows now. */
+  report: (queryClient: QueryClient) => Partial<GuiState>
+  /** Calls `listener` when those fields change outside the query cache. Returns the unsubscribe. */
+  subscribe: (listener: () => void) => () => void
 }
 
 declare module '@tanstack/react-router' {

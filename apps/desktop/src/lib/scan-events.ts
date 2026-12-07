@@ -1,8 +1,13 @@
 import { api, type ScanProgress } from '@dclean/api'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { invalidateResults, stateQuery } from './queries.ts'
+import { stateQuery } from './section-queries.ts'
+
+/** Reads every query again except the state, after a scan ends. */
+function invalidateResults(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'state' })
+}
 
 /**
  * Follows the scan events. It returns the progress of the running scan, and it reads the results

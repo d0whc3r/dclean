@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query'
 import { PathText } from '@/components/data'
 import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
-import { configQuery, historyQuery, throwWhenEmpty } from '@/lib/queries'
+import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { Cleanups } from './Cleanups'
+import { configQuery, historyQuery } from './queries'
 
 function Excluded() {
   const config = useQuery({ ...configQuery, throwOnError: throwWhenEmpty }).data?.config

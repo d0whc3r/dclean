@@ -5,10 +5,11 @@ import { useState } from 'react'
 
 import { CommandConsole } from '@/components/CommandConsole'
 import { ViewHead } from '@/components/ViewHead'
-import { useClean, useRunCommand } from '@/lib/clean-actions'
-import { cachesQuery, throwWhenEmpty } from '@/lib/queries'
+import { useClean, useRunCommand } from '@/features/cleanup/clean-actions'
+import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { CacheTable, CachesPending, NoCaches } from './CacheTable'
+import { cachesQuery } from './queries'
 
 /** The global caches of package managers and build tools, outside the projects. */
 export function Caches() {

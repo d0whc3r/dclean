@@ -1,22 +1,18 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { formatBytes, sumSizes } from '@/lib/format'
-import { cachesQuery, candidatesQuery, diskQuery, stateQuery, throwWhenEmpty } from '@/lib/queries'
 
 import { EcosystemPanel } from './EcosystemPanel'
 import { LargestPanel } from './LargestPanel'
 import { bySafety, diskParts } from './parts'
+import { useOverview } from './queries'
 import { StackPanel } from './StackPanel'
 import { Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
 export function Overview() {
-  const state = useQuery(stateQuery).data
-  const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
-  const caches = useQuery({ ...cachesQuery, throwOnError: throwWhenEmpty }).data
-  const disk = useQuery({ ...diskQuery, throwOnError: throwWhenEmpty }).data
+  const { state, candidates, caches, disk } = useOverview()
 
   if (state?.summary == null) {
     return <NoScan />

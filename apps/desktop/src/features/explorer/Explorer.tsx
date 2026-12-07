@@ -1,29 +1,20 @@
-import { ApiError, type TreeEntry } from '@dclean/api'
+import type { TreeEntry } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
-import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
-import { childrenQuery, pathQuery, stateQuery, throwWhenEmpty } from '@/lib/queries'
 
 import { ExplorerList } from './ExplorerList'
 import { Crumbs, ExplorerOptions, Kbd, MissingFolder, TreemapKey } from './ExplorerParts'
+import { useFolder } from './queries'
 import { Treemap, type ColorBy } from './Treemap'
 
 /** The folder explorer: the path, a treemap, and the list of the children of one folder. */
 export function Explorer() {
   const { node = 0 } = useSearch({ from: '/explorer' })
   const navigate = useNavigate({ from: '/explorer' })
-  const summary = useQuery(stateQuery).data?.summary
-  const children = useQuery({
-    ...childrenQuery(node),
-    enabled: summary != null,
-    // The core refuses a node that the last scan does not have: the view shows MissingFolder.
-    throwOnError: (error, query) =>
-      throwWhenEmpty(error, query) && !(error instanceof ApiError && error.kind === 'server'),
-  })
-  const crumbs = useQuery({ ...pathQuery(node), enabled: summary != null }).data ?? []
+  const { summary, children, crumbs } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
   const [active, setActive] = useState(0)

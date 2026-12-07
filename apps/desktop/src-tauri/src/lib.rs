@@ -167,6 +167,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             report_ui_state,
         ])
         .events(tauri_specta::collect_events![AppEvent])
+        // The GUI link carries the filter as JSON; the UI reads it as this type.
+        .typ::<dclean_app::Filter>()
         // tauri-specta rc.29 throws by default; the client reads the status-tagged result.
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
         // Sizes stay below 2^53, so u64 becomes a TypeScript number.

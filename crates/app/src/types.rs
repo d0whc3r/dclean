@@ -165,9 +165,19 @@ pub struct HistoryEntry {
     pub ok: bool,
 }
 
+/// The filters of the Cleanup tab. `None` in a request leaves that filter unchanged. The GUI
+/// link carries them as JSON in `GuiRequest::SetFilter` and `GuiState::filter`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Filter {
+    pub query: Option<String>,
+    pub safety: Option<Vec<Safety>>,
+    pub ecosystem: Option<String>,
+    pub min_bytes: Option<u64>,
+}
+
 /// A push from the app to the UI. Both transports send its JSON as is:
 /// `{ "type": "scan_progress", "data": { ... } }`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Event {
     ScanProgress(ScanProgress),

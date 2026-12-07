@@ -2,10 +2,10 @@ import type { Candidate, CommandOutput, Method } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
 import { useState } from 'react'
 
-import { useClean, useExclude, useRunCommand } from '@/lib/clean-actions'
 import { sumSizes } from '@/lib/format'
 
 import { CandidateTable } from './CandidateTable'
+import { useClean, useExclude, useRunCommand } from './clean-actions'
 import { Empty, NoCurrent } from './CleanupStates'
 import { DeleteDialog } from './DeleteDialog'
 import { Inspector } from './Inspector'

@@ -2,7 +2,7 @@ import { api } from '@dclean/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { stateQuery } from './queries.ts'
+import { stateQuery } from './section-queries.ts'
 
 /** Starts a scan of a folder, or of the folder of the config when the root is null. */
 export function useStartScan() {

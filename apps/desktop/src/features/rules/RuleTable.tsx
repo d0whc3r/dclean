@@ -11,8 +11,9 @@ import {
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
 import { RuleCell } from '@/components/data'
-import { useSetRuleEnabled } from '@/lib/clean-actions'
 import { formatBytes, formatCount } from '@/lib/format'
+
+import { useSetRuleEnabled } from './rule-actions'
 
 function Matches({ rule }: { rule: RuleView }) {
   if (rule.kind === 'cache') {

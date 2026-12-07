@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
-import { candidatesQuery, stateQuery, throwWhenEmpty } from '@/lib/queries'
+import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
 import { CleanupFilters } from './CleanupFilters'
 import { ScanError } from './CleanupStates'
 import { applyFilters, DEFAULT_FILTERS } from './filters'
+import { candidatesQuery } from './queries'
 import { setFilters, setSelected, useFilters, useSelected } from './view'
 import { Workspace } from './Workspace'
 
