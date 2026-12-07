@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Error;
+use crate::{AppError, Filter};
 
 pub fn socket_path(config_dir: &Path) -> PathBuf {
     config_dir.join("gui.sock")
@@ -24,9 +24,8 @@ pub enum GuiRequest {
     Navigate {
         section: String,
     },
-    /// `filter` is the JSON of `dclean_app::Filter`. The link passes it to the UI as is.
     SetFilter {
-        filter: serde_json::Value,
+        filter: Filter,
     },
     Select {
         paths: Vec<PathBuf>,
@@ -45,8 +44,8 @@ pub struct GuiState {
     pub sections: Vec<String>,
     pub root: PathBuf,
     pub scanning: bool,
-    /// The filters on screen, the JSON of `dclean_app::Filter`.
-    pub filter: serde_json::Value,
+    /// The filters on screen; `None` when no section reports them.
+    pub filter: Option<Filter>,
     /// Number of candidates that the filters show.
     pub shown: usize,
     pub selected: Vec<PathBuf>,
@@ -61,20 +60,17 @@ pub enum GuiResponse {
 }
 
 /// Sends one request to the running app. Fails when the app is not open.
-pub fn request(config_dir: &Path, req: &GuiRequest) -> Result<GuiResponse, Error> {
+pub fn request(config_dir: &Path, req: &GuiRequest) -> Result<GuiResponse, AppError> {
     let path = socket_path(config_dir);
-    let stream = UnixStream::connect(&path).map_err(|e| Error::io(&path, e))?;
+    let at = |e: std::io::Error| AppError::new(format!("{}: {e}", path.display()));
+    let stream = UnixStream::connect(&path).map_err(at)?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    let mut line = serde_json::to_string(req).map_err(|e| Error::Other(e.to_string()))?;
+    let mut line = serde_json::to_string(req)?;
     line.push('\n');
-    (&stream)
-        .write_all(line.as_bytes())
-        .map_err(|e| Error::io(&path, e))?;
+    (&stream).write_all(line.as_bytes()).map_err(at)?;
     let mut reply = String::new();
-    BufReader::new(&stream)
-        .read_line(&mut reply)
-        .map_err(|e| Error::io(&path, e))?;
-    serde_json::from_str(&reply).map_err(|e| Error::Other(e.to_string()))
+    BufReader::new(&stream).read_line(&mut reply).map_err(at)?;
+    Ok(serde_json::from_str(&reply)?)
 }
 
 #[cfg(test)]

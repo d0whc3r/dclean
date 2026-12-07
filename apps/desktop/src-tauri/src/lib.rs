@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
+use dclean_app::ipc::GuiState;
 use dclean_app::{
     App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
     Event, ExcludeKind, GuiLink, HistoryEntry, PathCrumb, RuleView, TreeEntry,
 };
 use dclean_core::Method;
-use dclean_core::ipc::GuiState;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};

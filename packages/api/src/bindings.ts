@@ -105,7 +105,7 @@ export type ExcludeKind = "protect" | "ignore";
 
 /**
  *  The filters of the Cleanup tab. `None` in a request leaves that filter unchanged. The GUI
- *  link carries them as JSON in `GuiRequest::SetFilter` and `GuiState::filter`.
+ *  link carries them in `GuiRequest::SetFilter` and `GuiState::filter`.
  */
 export type Filter = {
 	query: string | null,
@@ -116,9 +116,7 @@ export type Filter = {
 
 export type GuiRequest = { cmd: "state" } | 
 /**  `section` is the id of a section of the UI, one of [`GuiState::sections`]. */
-{ cmd: "navigate"; section: string } | 
-/**  `filter` is the JSON of `dclean_app::Filter`. The link passes it to the UI as is. */
-{ cmd: "set_filter"; filter: Value } | { cmd: "select"; paths: string[] } | { cmd: "rescan"; root: string | null };
+{ cmd: "navigate"; section: string } | { cmd: "set_filter"; filter: Filter } | { cmd: "select"; paths: string[] } | { cmd: "rescan"; root: string | null };
 
 /**  What the app shows now. */
 export type GuiState = {
@@ -128,8 +126,8 @@ export type GuiState = {
 	sections: string[],
 	root: string,
 	scanning: boolean,
-	/**  The filters on screen, the JSON of `dclean_app::Filter`. */
-	filter: Value,
+	/**  The filters on screen; `None` when no section reports them. */
+	filter: Filter | null,
 	/**  Number of candidates that the filters show. */
 	shown: number,
 	selected: string[],
@@ -213,8 +211,6 @@ export type TreeEntry = {
 	/**  The ecosystem of the rule when this entry is a candidate. */
 	ecosystem: string | null,
 };
-
-export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

@@ -7,8 +7,8 @@
 - `crates/core` (`dclean-core`): the scanner, the disk usage tree, the cleanup rules, the config, and cleanup. It has no UI code.
   - `src/tree.rs`: a parallel scan that builds a flat arena of nodes in pre-order. The subtree of node `i` is `i..=i + descendants`.
   - `src/rules.rs` and `src/rules.toml`: the built-in rules. A project rule matches an artifact directory next to a marker file. A global rule names a cache path.
-  - `src/config.rs`, `src/clean.rs`, and `src/ipc.rs` (the socket protocol of the MCP `gui_*` tools).
-- `crates/app` (`dclean-app`): every operation of the UI, once. `docs/api.md` is the contract.
+  - `src/config.rs` and `src/clean.rs`.
+- `crates/app` (`dclean-app`): every operation of the UI, once, also used by the CLI and the MCP server. `docs/api.md` is the contract. `src/ipc.rs` is the socket protocol of the MCP `gui_*` tools.
 - `crates/server` (`dclean-server`): the HTTP transport of `dclean-app` for `dclean web`, with the built UI embedded.
 - `crates/cli` (`dclean` binary): `scan`, `caches`, `rules`, `config`, `web`, and `mcp`.
 - `crates/mcp` (`dclean-mcp`): the MCP stdio server that `dclean mcp` starts.

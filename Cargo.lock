@@ -700,6 +700,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dclean-app",
  "dclean-core",
  "dclean-mcp",
  "dclean-server",
@@ -722,7 +723,6 @@ version = "0.1.0"
 dependencies = [
  "rayon",
  "serde",
- "serde_json",
  "specta",
  "thiserror 2.0.21",
  "toml",
@@ -748,6 +748,7 @@ name = "dclean-mcp"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dclean-app",
  "dclean-core",
  "rmcp",
  "schemars 1.2.3",

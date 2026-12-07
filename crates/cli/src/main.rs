@@ -1,8 +1,11 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use dclean_core::{Config, cache_candidates, config_dir, format_size, project_candidates, scan};
+
+use dclean_app::App;
+use dclean_core::{Config, config_dir, format_size};
 
 /// Find and clean developer caches and build artifacts.
 #[derive(Parser)]
@@ -70,70 +73,74 @@ fn open_browser(url: &str) {
     }
 }
 
+/// An [`AppError`](dclean_app::AppError) as an `anyhow` error, for `?`.
+fn err(e: dclean_app::AppError) -> anyhow::Error {
+    anyhow::anyhow!(e.message)
+}
+
 fn main() -> Result<()> {
     let dir = config_dir();
     let config = Config::load_from(&dir)?;
+    let app = App::new(config.clone(), dir.clone(), Arc::new(|_| {}));
     match Cli::parse().command {
         Command::Scan { path, top } => {
-            let path = match path {
-                Some(p) => p,
-                None => {
-                    dclean_core::expand_home(config.scan.roots.first().map_or("~", String::as_str))
-                }
-            };
-            let tree = scan(&path.canonicalize()?)?;
-            let rules = config.rules_in(&dir)?;
+            let state = app
+                .scan(path.map(|p| p.display().to_string()))
+                .map_err(err)?;
+            let summary = state
+                .summary
+                .ok_or_else(|| anyhow::anyhow!("the scan has no summary"))?;
             println!(
                 "{}  {}  ({} entries, {} unreadable)",
-                format_size(tree.nodes[0].size),
-                tree.root.display(),
-                tree.nodes.len(),
-                tree.errors
+                format_size(summary.total_bytes),
+                state.root,
+                summary.entries,
+                summary.unreadable
             );
 
-            let mut children: Vec<u32> = tree.children(0).collect();
-            children.sort_by_key(|&i| std::cmp::Reverse(tree.nodes[i as usize].size));
             println!("\nBiggest entries:");
-            for i in children.into_iter().take(top) {
-                let n = &tree.nodes[i as usize];
+            for e in app.list_children(0).map_err(err)?.into_iter().take(top) {
                 println!(
                     "{:>10}  {}{}",
-                    format_size(n.size),
-                    n.name,
-                    if n.is_dir { "/" } else { "" }
+                    format_size(e.size),
+                    e.name,
+                    if e.is_dir { "/" } else { "" }
                 );
             }
 
-            let found = project_candidates(&tree, &rules, &config);
-            let total: u64 = found.iter().map(|c| c.size).sum();
             println!(
                 "\nCleanable artifacts: {} in {} directories",
-                format_size(total),
-                found.len()
+                format_size(summary.cleanable_bytes),
+                summary.candidates
             );
-            for c in found.iter().take(top) {
+            for c in app.list_candidates().map_err(err)?.into_iter().take(top) {
                 println!(
                     "{:>10}  {:<9} {:<14} {}",
                     format_size(c.size),
                     safety(c.safety),
                     c.rule_id,
-                    c.path.display()
+                    c.path
                 );
             }
         }
         Command::Caches => {
-            for c in cache_candidates(&config.rules_in(&dir)?, &config) {
+            for c in app.list_caches().map_err(err)? {
                 println!(
                     "{:>10}  {:<9} {:<22} {}",
                     format_size(c.size),
                     safety(c.safety),
                     c.rule_id,
-                    c.path.display()
+                    c.path
                 );
             }
         }
         Command::Rules => {
-            for r in config.rules_in(&dir)? {
+            for r in app
+                .list_rules()
+                .map_err(err)?
+                .into_iter()
+                .filter(|r| r.enabled)
+            {
                 let target = if r.paths.is_empty() {
                     r.dirs.join(", ")
                 } else {

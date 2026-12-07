@@ -1,4 +1,4 @@
-//! The GUI link: serves `gui.sock` (`dclean_core::ipc`) for the MCP `gui_*` tools. A request
+//! The GUI link: serves `gui.sock` ([`crate::ipc`]) for the MCP `gui_*` tools. A request
 //! goes to the UI as [`Event::GuiCommand`], and the answer is the state that the UI reports
 //! back with [`App::report_ui_state`].
 
@@ -10,11 +10,8 @@ use std::path::PathBuf;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use dclean_core::ipc::{self, GuiRequest, GuiResponse, GuiState};
-
-use serde::Deserialize;
-
-use crate::{App, AppError, Event, Filter};
+use crate::ipc::{self, GuiRequest, GuiResponse, GuiState};
+use crate::{App, AppError, Event};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_LINE: u64 = 64 * 1024;
@@ -136,12 +133,6 @@ impl App {
                 ));
             }
         }
-        // The UI reads the filter as a `Filter`, so the link refuses any other shape.
-        if let GuiRequest::SetFilter { filter } = &req
-            && let Err(e) = Filter::deserialize(filter)
-        {
-            return error(format!("bad filter: {e}"));
-        }
         if command {
             if let GuiRequest::Rescan { root } = &req {
                 let root = root.as_ref().map(|r| r.display().to_string());
@@ -172,7 +163,8 @@ mod tests {
     use std::sync::{Arc, Mutex, mpsc};
 
     use dclean_core::Config;
-    use dclean_core::ipc::request;
+
+    use crate::ipc::request;
 
     use super::*;
 
@@ -236,15 +228,18 @@ mod tests {
         let _link = app.serve_gui_link().unwrap().unwrap();
         app.report_ui_state(ui_with_sections());
 
-        let bad = GuiRequest::SetFilter {
-            filter: serde_json::json!({ "safety": ["risky"] }),
-        };
-        let reply = request(&dir, &bad).unwrap();
+        let mut stream = UnixStream::connect(ipc::socket_path(&dir)).unwrap();
+        stream
+            .write_all(b"{\"cmd\":\"set_filter\",\"filter\":{\"safety\":[\"risky\"]}}\n")
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        let reply: GuiResponse = serde_json::from_str(&line).unwrap();
         let sent = commands.try_recv().is_ok();
         fs::remove_dir_all(&dir).unwrap();
 
         assert!(
-            matches!(&reply, GuiResponse::Error { message } if message.starts_with("bad filter")),
+            matches!(&reply, GuiResponse::Error { message } if message.starts_with("bad request")),
             "{reply:?}"
         );
         assert!(!sent, "a refused request must not reach the UI");

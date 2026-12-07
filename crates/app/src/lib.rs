@@ -2,6 +2,7 @@
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
 mod gui_link;
+pub mod ipc;
 mod types;
 
 use std::io::ErrorKind;
@@ -11,13 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use dclean_core::ipc::GuiState;
 use dclean_core::{
     Candidate as Found, Config, Method, Rule, Tree, all_rules, cache_candidates, clean, config_dir,
     expand_home, project_candidates, run_clean_cmd, scan, scan_with,
 };
 
 pub use gui_link::GuiLink;
+use ipc::GuiState;
 pub use types::*;
 
 /// Receives the events of the app. Called from the scan thread.
@@ -36,6 +37,15 @@ struct Inner {
     config_write: Mutex<()>,
     /// Wakes the GUI link when the UI reports its state.
     ui_reported: Condvar,
+}
+
+/// What a scan needs, read from the state under one lock.
+struct ScanJob {
+    root: PathBuf,
+    config: Config,
+    rules: Vec<Rule>,
+    cancel: Arc<AtomicBool>,
+    generation: u64,
 }
 
 struct State {
@@ -126,6 +136,29 @@ impl State {
             .collect())
     }
 
+    /// The entry of node `i` of `tree`, which is `self.tree`.
+    fn entry(&self, tree: &Tree, rules: &[Rule], i: u32) -> TreeEntry {
+        let n = &tree.nodes[i as usize];
+        let marked = &self.marked;
+        let found = |m: &(u32, u32)| &self.found[m.1 as usize];
+        let from = marked.partition_point(|m| m.0 < i);
+        let to = marked.partition_point(|m| m.0 <= i + n.descendants);
+        let ecosystem = marked
+            .get(from)
+            .filter(|m| m.0 == i)
+            .and_then(|m| rules.iter().find(|r| r.id == found(m).rule_id))
+            .map(|r| r.ecosystem.clone());
+        TreeEntry {
+            node: i,
+            name: n.name.to_string(),
+            size: n.size,
+            is_dir: n.is_dir,
+            descendants: n.descendants,
+            cleanable_bytes: marked[from..to].iter().map(|m| found(m).size).sum(),
+            ecosystem,
+        }
+    }
+
     fn tree(&self) -> Result<&Tree, AppError> {
         self.tree
             .as_ref()
@@ -141,6 +174,15 @@ impl State {
             ok,
         });
     }
+}
+
+/// Finds the node of `path` in `tree` by walking its components from the root.
+fn find_node(tree: &Tree, path: &Path) -> Option<u32> {
+    let rest = path.strip_prefix(&tree.root).ok()?;
+    rest.components().try_fold(0, |i, part| {
+        tree.children(i)
+            .find(|&c| *tree.nodes[c as usize].name == *part.as_os_str().to_string_lossy())
+    })
 }
 
 fn node_exists(tree: &Tree, node: u32) -> Result<(), AppError> {
@@ -212,6 +254,26 @@ impl App {
     /// Starts a scan of `root` (the first configured root when `None`) on a thread.
     /// A running scan is cancelled. The result comes as [`Event::ScanFinished`].
     pub fn start_scan(&self, root: Option<String>) -> Result<(), AppError> {
+        let job = self.prepare_scan(root)?;
+        let app = self.clone();
+        std::thread::Builder::new()
+            .name("dclean-scan".into())
+            .spawn(move || app.run_scan(job))?;
+        Ok(())
+    }
+
+    /// Like [`App::start_scan`], but scans on the calling thread and returns the final state.
+    /// For the CLI and the MCP server.
+    pub fn scan(&self, root: Option<String>) -> Result<AppState, AppError> {
+        let job = self.prepare_scan(root)?;
+        let state = self.run_scan(job);
+        match &state.error {
+            Some(e) => Err(AppError::new(e.clone())),
+            None => Ok(state),
+        }
+    }
+
+    fn prepare_scan(&self, root: Option<String>) -> Result<ScanJob, AppError> {
         let root = match root {
             Some(r) => expand_home(&r),
             None => expand_home(
@@ -228,47 +290,42 @@ impl App {
             .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
         // A scan reads rules.d again, so a rule file edited by hand takes effect.
         let book = all_rules(&self.0.dir.join("rules.d"))?;
-        let (config, rules, cancel, generation) = {
-            let mut st = self.lock();
-            st.rules = Some(book);
-            let rules = st.enabled_rules(&self.0.dir)?;
-            st.cancel.store(true, Ordering::Relaxed);
-            st.cancel = Arc::default();
-            st.generation += 1;
-            st.root.clone_from(&root);
-            st.scanning = true;
-            st.error = None;
-            // The old tree goes first, so two trees never sit in memory together.
-            st.tree = None;
-            st.summary = None;
-            st.found.clear();
-            st.marked.clear();
-            st.cache_epoch += 1;
-            (
-                st.config.clone(),
-                rules,
-                Arc::clone(&st.cancel),
-                st.generation,
-            )
-        };
-        let app = self.clone();
-        std::thread::Builder::new()
-            .name("dclean-scan".into())
-            .spawn(move || app.run_scan(&root, &config, &rules, &cancel, generation))?;
-        Ok(())
+        let mut st = self.lock();
+        st.rules = Some(book);
+        let rules = st.enabled_rules(&self.0.dir)?;
+        st.cancel.store(true, Ordering::Relaxed);
+        st.cancel = Arc::default();
+        st.generation += 1;
+        st.root.clone_from(&root);
+        st.scanning = true;
+        st.error = None;
+        // The old tree goes first, so two trees never sit in memory together.
+        st.tree = None;
+        st.summary = None;
+        st.found.clear();
+        st.marked.clear();
+        st.cache_epoch += 1;
+        Ok(ScanJob {
+            root,
+            config: st.config.clone(),
+            rules,
+            cancel: Arc::clone(&st.cancel),
+            generation: st.generation,
+        })
     }
 
-    fn run_scan(
-        &self,
-        root: &Path,
-        config: &Config,
-        rules: &[Rule],
-        cancel: &AtomicBool,
-        generation: u64,
-    ) {
+    /// Returns the state after the scan, or the current state when a newer scan replaced it.
+    fn run_scan(&self, job: ScanJob) -> AppState {
+        let ScanJob {
+            root,
+            config,
+            rules,
+            cancel,
+            generation,
+        } = job;
         let started = Instant::now();
         let emit = &self.0.emit;
-        let result = scan_with(root, cancel, &|entries, bytes, current| {
+        let result = scan_with(&root, &cancel, &|entries, bytes, current| {
             emit(Event::ScanProgress(ScanProgress {
                 entries,
                 bytes,
@@ -276,13 +333,13 @@ impl App {
             }));
         })
         .map(|tree| {
-            let found = project_candidates(&tree, rules, config);
+            let found = project_candidates(&tree, &rules, &config);
             (tree, found)
         });
         let finished = {
             let mut st = self.lock();
             if st.generation != generation {
-                return; // A newer scan replaced this one.
+                return st.app_state(); // A newer scan replaced this one.
             }
             st.scanning = false;
             match result {
@@ -307,7 +364,8 @@ impl App {
             }
             st.app_state()
         };
-        emit(Event::ScanFinished(finished));
+        emit(Event::ScanFinished(finished.clone()));
+        finished
     }
 
     pub fn cancel_scan(&self) {
@@ -320,32 +378,37 @@ impl App {
         let st = self.lock();
         let tree = st.tree()?;
         node_exists(tree, node)?;
-        let marked = &st.marked;
-        let found = |m: &(u32, u32)| &st.found[m.1 as usize];
         let mut entries: Vec<TreeEntry> = tree
             .children(node)
-            .map(|i| {
-                let n = &tree.nodes[i as usize];
-                let from = marked.partition_point(|m| m.0 < i);
-                let to = marked.partition_point(|m| m.0 <= i + n.descendants);
-                let ecosystem = marked
-                    .get(from)
-                    .filter(|m| m.0 == i)
-                    .and_then(|m| rules.iter().find(|r| r.id == found(m).rule_id))
-                    .map(|r| r.ecosystem.clone());
-                TreeEntry {
-                    node: i,
-                    name: n.name.to_string(),
-                    size: n.size,
-                    is_dir: n.is_dir,
-                    descendants: n.descendants,
-                    cleanable_bytes: marked[from..to].iter().map(|m| found(m).size).sum(),
-                    ecosystem,
-                }
-            })
+            .map(|i| st.entry(tree, &rules, i))
             .collect();
         entries.sort_by_key(|e| std::cmp::Reverse(e.size));
         Ok(entries)
+    }
+
+    /// The entry of `path` in the last scan. For the CLI and the MCP server.
+    pub fn entry_at(&self, path: &str) -> Result<TreeEntry, AppError> {
+        let path = expand_home(path);
+        let rules = self.rule_book()?;
+        let st = self.lock();
+        let tree = st.tree()?;
+        let node = find_node(tree, &path)
+            .ok_or_else(|| AppError::new(format!("{} is not in the last scan", path.display())))?;
+        Ok(st.entry(tree, &rules, node))
+    }
+
+    /// The candidate of the last scan or cache list that holds `path`, if any.
+    /// For the MCP server.
+    pub fn candidate_holding(&self, path: &str) -> Result<Option<Candidate>, AppError> {
+        let path = expand_home(path);
+        let rules = self.rule_book()?;
+        let st = self.lock();
+        Ok(st
+            .found
+            .iter()
+            .chain(&st.caches)
+            .find(|c| path.starts_with(&c.path))
+            .map(|c| view(c, &rules)))
     }
 
     /// The crumbs from the root to `node`.

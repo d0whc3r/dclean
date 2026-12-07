@@ -5,7 +5,7 @@ The React UI (`apps/desktop`) talks to the Rust core through one set of operatio
 - **Desktop (Tauri):** a Tauri command per operation, called with `invoke`, and Tauri events for pushes.
 - **Web (`dclean web`):** an HTTP route per operation on a local server, and Server-Sent Events for pushes.
 
-The logic of each operation lives once, in the crate `dclean-app` (`crates/app`). The Tauri commands (`apps/desktop/src-tauri`) and the axum routes (`crates/server`) are thin wrappers that call it. The TypeScript types come from the Rust types through `specta`, in `packages/api/src/bindings.ts` (generated, never edited by hand). The UI uses the client in `packages/api/src/client.ts`, which picks the transport at run time (`'__TAURI_INTERNALS__' in window`).
+The logic of each operation lives once, in the crate `dclean-app` (`crates/app`). The CLI (`crates/cli`) and the MCP server (`crates/mcp`) call the same `App`, with an emitter that does nothing. They also use `App::scan` (a scan on the calling thread), `App::entry_at` (the entry of a path in the last scan), and `App::candidate_holding`, which have no command because the UI does not need them. The Tauri commands (`apps/desktop/src-tauri`) and the axum routes (`crates/server`) are thin wrappers that call it. The TypeScript types come from the Rust types through `specta`, in `packages/api/src/bindings.ts` (generated, never edited by hand). The UI uses the client in `packages/api/src/client.ts`, which picks the transport at run time (`'__TAURI_INTERNALS__' in window`).
 
 ## Contents
 
@@ -68,8 +68,8 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `ConfigView { dir: string, config: Config }`
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
-- `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable, in `crates/app/src/types.rs`. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems. The GUI link carries it as JSON (`Value`), so `crates/core` does not know the shape.
-- `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', section: string } | { cmd: 'set_filter', filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
+- `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable, in `crates/app/src/types.rs`. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems. The GUI link carries it typed, so the link refuses a filter of another shape.
+- `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', section: string } | { cmd: 'set_filter', filter: Filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
 - `GuiState { section: string, sections: string[], root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`. `filter` is `null` when no section reports it.
 
 Sizes are bytes as `number` (safe up to 2^53).
@@ -84,8 +84,8 @@ Sizes are bytes as `number` (safe up to 2^53).
 
 The MCP `gui_*` tools of `dclean mcp` drive the open UI. A section is a tab of the UI; a route declares it in `staticData.section` (`apps/desktop/src/features/shell/sections.ts`), and the UI reports the ids in `sections`. Set `[mcp] enabled = true` in config.toml; `gui_link = true` is the default. The Tauri app and `dclean web` then serve the Unix socket `<config dir>/gui.sock` (mode 0600). If another process already answers on it, the second app logs the reason to stderr and runs without the link.
 
-1. The MCP server sends one JSON line `GuiRequest` and reads one JSON line `GuiResponse`: `{ status: 'ok', state: GuiState }` or `{ status: 'error', message }`. The protocol is in `crates/core/src/ipc.rs`.
-2. The app refuses `navigate` to a section id that is not in the `sections` of the last report, and `set_filter` with a filter that is not a `Filter`. It sends any other request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
+1. The MCP server sends one JSON line `GuiRequest` and reads one JSON line `GuiResponse`: `{ status: 'ok', state: GuiState }` or `{ status: 'error', message }`. The protocol is in `crates/app/src/ipc.rs`.
+2. The app refuses `navigate` to a section id that is not in the `sections` of the last report, and a request that does not parse, such as `set_filter` with a filter that is not a `Filter` (`bad request: ...`). It sends any other request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
 3. The UI applies the request. The shell opens the section for `navigate`. A section applies its own commands, through the `guiLink` part in `staticData.section` of its route: the cleanup section sets its filters and its selection. Then the UI calls `report_ui_state`.
 4. The app waits up to 1 s for that report and answers with it. `root` and `scanning` come from the app.
 

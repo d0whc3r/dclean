@@ -1,6 +1,5 @@
 mod clean;
 mod config;
-pub mod ipc;
 mod rules;
 mod tree;
 mod worktree;

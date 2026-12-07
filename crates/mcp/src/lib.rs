@@ -2,17 +2,18 @@
 //! drive the desktop app, and move candidates to the Trash when the config allows it.
 //! It never deletes permanently and never runs a clean command.
 //!
+//! The tools call [`App`], the same operations as the UI and the CLI. The limits of an AI client
+//! live here, not in the app.
+//!
 //! Stdout is the MCP channel: nothing in this crate prints to stdout.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::PathBuf;
+use std::sync::Arc;
 
-use dclean_core::ipc::{self, GuiRequest, GuiResponse};
-use dclean_core::{
-    Candidate, Config, Method, Rule, RuleFile, Tree, cache_candidates, clean, expand_home,
-    format_size, project_candidates, scan,
-};
+use dclean_app::ipc::{self, GuiRequest, GuiResponse};
+use dclean_app::{App, AppError, Filter};
+use dclean_core::{Config, McpConfig, Method, Rule, RuleFile, expand_home, format_size};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
@@ -38,20 +39,12 @@ pub fn run(config: Config, dir: PathBuf) -> anyhow::Result<()> {
     })
 }
 
-/// What the last `scan` and `list_caches` calls found. `trash` accepts only these paths.
-#[derive(Default)]
-struct State {
-    tree: Option<Tree>,
-    found: Vec<Candidate>,
-    caches: Vec<Candidate>,
-}
-
 #[derive(Clone)]
 pub struct Server {
-    config: Config,
+    /// Holds the last scan and cache list: `trash` accepts only their candidates.
+    app: App,
+    mcp: McpConfig,
     dir: PathBuf,
-    // ponytail: one global lock; scans run outside it, so contention is only on short reads.
-    state: Arc<Mutex<State>>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -114,10 +107,6 @@ pub struct RescanArgs {
     pub root: Option<String>,
 }
 
-fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn to_json(value: &impl Serialize) -> ToolResult {
     serde_json::to_string_pretty(value).map_err(|e| e.to_string())
 }
@@ -127,138 +116,99 @@ fn parse<T: serde::de::DeserializeOwned>(what: &str, value: &str) -> Result<T, S
     serde_json::from_value(json!(value)).map_err(|_| format!("unknown {what} {value:?}"))
 }
 
+/// Runs blocking work (file IO, a scan) off the async runtime.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())
 }
 
-/// Finds the node of `path` in `tree` by walking its components from the root.
-fn find_node(tree: &Tree, path: &Path) -> Option<u32> {
-    let rest = path.strip_prefix(&tree.root).ok()?;
-    rest.components().try_fold(0, |i, part| {
-        tree.children(i)
-            .find(|&c| *tree.nodes[c as usize].name == *part.as_os_str().to_string_lossy())
-    })
-}
-
 #[tool_router]
 impl Server {
     pub fn new(config: Config, dir: PathBuf) -> Self {
         Self {
-            config,
+            mcp: config.mcp.clone(),
+            app: App::new(config, dir.clone(), Arc::new(|_| {})),
             dir,
-            state: Arc::default(),
             tool_router: Self::tool_router(),
         }
     }
 
-    fn rules(&self) -> Result<Vec<Rule>, String> {
-        self.config.rules_in(&self.dir).map_err(|e| e.to_string())
+    /// Calls the app on a blocking thread and returns the JSON of its result.
+    async fn call<T: Serialize + Send + 'static>(
+        &self,
+        f: impl FnOnce(&App) -> Result<T, AppError> + Send + 'static,
+    ) -> ToolResult {
+        let app = self.app.clone();
+        let value = blocking(move || f(&app)).await?.map_err(|e| e.message)?;
+        to_json(&value)
     }
 
     #[tool(
-        description = "Scan a folder. Returns its total size, entry count, unreadable count, the 20 biggest children, and the build artifacts that rules mark as cleanable (path, size in bytes, rule_id, safety)."
+        description = "Scan a folder. Returns the summary (total_bytes, entries, unreadable, cleanable_bytes, candidates), the 20 biggest children, and the build artifacts that rules mark as cleanable (path, size in bytes, rule_id, safety, restore)."
     )]
     async fn scan(&self, Parameters(args): Parameters<PathArgs>) -> ToolResult {
-        let root = expand_home(&args.path)
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", args.path))?;
-        let rules = self.rules()?;
-        let config = self.config.clone();
-        let (tree, found) = blocking(move || {
-            let tree = scan(&root)?;
-            let found = project_candidates(&tree, &rules, &config);
-            Ok::<_, std::io::Error>((tree, found))
+        self.call(move |app| {
+            let state = app.scan(Some(args.path))?;
+            let summary = state
+                .summary
+                .ok_or_else(|| AppError::new("the scan has no summary"))?;
+            let mut top = app.list_children(0)?;
+            top.truncate(20);
+            Ok(json!({
+                "root": state.root,
+                "total_human": format_size(summary.total_bytes),
+                "cleanable_human": format_size(summary.cleanable_bytes),
+                "summary": summary,
+                "top_children": top,
+                "candidates": app.list_candidates()?,
+            }))
         })
-        .await?
-        .map_err(|e| e.to_string())?;
-
-        let mut children: Vec<u32> = tree.children(0).collect();
-        children.sort_by_key(|&i| std::cmp::Reverse(tree.nodes[i as usize].size));
-        let top: Vec<_> = children
-            .into_iter()
-            .take(20)
-            .map(|i| {
-                let n = &tree.nodes[i as usize];
-                json!({ "name": n.name, "size": n.size, "is_dir": n.is_dir })
-            })
-            .collect();
-        let cleanable: u64 = found.iter().map(|c| c.size).sum();
-        let reply = json!({
-            "root": tree.root,
-            "total_size": tree.nodes[0].size,
-            "total_human": format_size(tree.nodes[0].size),
-            "entries": tree.nodes.len(),
-            "unreadable": tree.errors,
-            "top_children": top,
-            "cleanable_size": cleanable,
-            "cleanable_human": format_size(cleanable),
-            "candidates": found.iter().map(|c| json!({
-                "path": c.path, "size": c.size, "rule_id": c.rule_id, "safety": c.safety,
-            })).collect::<Vec<_>>(),
-        });
-        let mut state = lock(&self.state);
-        state.tree = Some(tree);
-        state.found = found;
-        to_json(&reply)
+        .await
     }
 
     #[tool(
-        description = "List the global tool caches that exist on this machine (path, size in bytes, rule_id, safety), largest first."
+        description = "List the global tool caches that exist on this machine (path, size in bytes, rule_id, safety, restore), largest first."
     )]
     async fn list_caches(&self) -> ToolResult {
-        let rules = self.rules()?;
-        let config = self.config.clone();
-        let caches = blocking(move || cache_candidates(&rules, &config)).await?;
-        let reply: Vec<_> = caches
-            .iter()
-            .map(|c| json!({ "path": c.path, "size": c.size, "rule_id": c.rule_id, "safety": c.safety }))
-            .collect();
-        lock(&self.state).caches = caches;
-        to_json(&reply)
+        self.call(App::list_caches).await
     }
 
     #[tool(
-        description = "List the enabled cleanup rules: id, name, ecosystem, safety, markers, dirs, paths, clean_cmd, restore."
+        description = "List the cleanup rules, also the disabled ones: id, name, ecosystem, safety, kind, markers, dirs, paths, clean_cmd, restore, enabled, and what the last scan found."
     )]
     async fn list_rules(&self) -> ToolResult {
-        to_json(&self.rules()?)
+        self.call(App::list_rules).await
     }
 
     #[tool(
         description = "Explain a path: the rule that matches it (from the last scan or the global cache rules), its safety and restore text, its size in the last scan, and whether the config protects or ignores it."
     )]
     async fn explain_path(&self, Parameters(args): Parameters<PathArgs>) -> ToolResult {
-        let path = expand_home(&args.path);
-        let path = path.canonicalize().unwrap_or(path);
-        let rules = self.rules()?;
-        let state = lock(&self.state);
-        let candidate = state
-            .found
-            .iter()
-            .chain(&state.caches)
-            .find(|c| path.starts_with(&c.path));
-        let rule = match candidate {
-            Some(c) => rules.iter().find(|r| r.id == c.rule_id),
-            None => rules
-                .iter()
-                .find(|r| r.paths.iter().any(|p| path.starts_with(expand_home(p)))),
-        };
-        let scanned_size = state
-            .tree
-            .as_ref()
-            .and_then(|t| find_node(t, &path).map(|i| t.nodes[i as usize].size));
-        to_json(&json!({
-            "path": path,
-            "rule": rule.map(|r| json!({
-                "id": r.id, "name": r.name, "safety": r.safety,
-                "restore": r.restore, "clean_cmd": r.clean_cmd,
-            })),
-            "inside_candidate": candidate.map(|c| &c.path),
-            "scanned_size": scanned_size,
-            "protected_or_ignored": self.config.is_excluded(&path),
-        }))
+        self.call(move |app| {
+            let path = expand_home(&args.path);
+            let path = path.canonicalize().unwrap_or(path);
+            let shown = path.display().to_string();
+            let candidate = app.candidate_holding(&shown)?;
+            let rules = app.list_rules()?;
+            let rule = match &candidate {
+                Some(c) => rules.iter().find(|r| r.id == c.rule_id),
+                None => rules
+                    .iter()
+                    .find(|r| r.paths.iter().any(|p| path.starts_with(expand_home(p)))),
+            };
+            Ok(json!({
+                "path": path,
+                "rule": rule.map(|r| json!({
+                    "id": r.id, "name": r.name, "safety": r.safety,
+                    "restore": r.restore, "clean_cmd": r.clean_cmd, "enabled": r.enabled,
+                })),
+                "inside_candidate": candidate.map(|c| c.path),
+                "scanned_size": app.entry_at(&shown).ok().map(|e| e.size),
+                "protected_or_ignored": app.get_config().config.is_excluded(&path),
+            }))
+        })
+        .await
     }
 
     #[tool(
@@ -295,15 +245,19 @@ impl Server {
         let file = rules_dir.join(format!("proposed-{}.toml", rule.id));
         let text =
             toml::to_string_pretty(&RuleFile { rule: vec![rule] }).map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&rules_dir)
-            .and_then(|()| {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&file)
-            })
-            .and_then(|mut f| f.write_all(text.as_bytes()))
-            .map_err(|e| format!("{}: {e}", file.display()))?;
+        let target = file.clone();
+        blocking(move || {
+            std::fs::create_dir_all(&rules_dir)
+                .and_then(|()| {
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&target)
+                })
+                .and_then(|mut f| f.write_all(text.as_bytes()))
+        })
+        .await?
+        .map_err(|e| format!("{}: {e}", file.display()))?;
         Ok(format!(
             "Wrote {}. The rule is off: ask the user to review the file and set enabled = true.",
             file.display()
@@ -314,65 +268,24 @@ impl Server {
         description = "Move cleanup candidates to the Trash. Each path must be a candidate from the last scan or list_caches result. Works only when the user set [mcp] allow_trash = true. Never deletes permanently. Returns the result for each path and the bytes freed."
     )]
     async fn trash(&self, Parameters(args): Parameters<PathsArgs>) -> ToolResult {
-        if !self.config.mcp.allow_trash {
+        if !self.mcp.allow_trash {
             return Err("moving to the Trash is off. The user can set `allow_trash = true` under [mcp] in config.toml".into());
         }
-        let picked: Vec<(String, Option<Candidate>)> = {
-            let state = lock(&self.state);
-            args.paths
-                .into_iter()
-                .map(|p| {
-                    let path = expand_home(&p);
-                    let c = state
-                        .found
-                        .iter()
-                        .chain(&state.caches)
-                        .find(|c| c.path == path);
-                    (p, c.cloned())
-                })
-                .collect()
-        };
-        let results = blocking(move || {
-            picked
-                .into_iter()
-                .map(|(path, c)| match c {
-                    None => (
-                        path,
-                        Err("not a candidate from the last scan or list_caches".to_string()),
-                        0,
-                    ),
-                    Some(c) => match clean(&c, Method::Trash) {
-                        Ok(()) => (path, Ok(()), c.size),
-                        Err(e) => (path, Err(e.to_string()), 0),
-                    },
-                })
-                .collect::<Vec<_>>()
+        // The app refuses a path that is not a candidate and records each cleanup in its history.
+        self.call(move |app| {
+            let results = app.clean(&args.paths, Method::Trash);
+            let freed: u64 = results.iter().map(|r| r.freed_bytes).sum();
+            Ok(json!({
+                "freed": freed,
+                "freed_human": format_size(freed),
+                "results": results,
+            }))
         })
-        .await?;
-        let freed: u64 = results.iter().map(|r| r.2).sum();
-        {
-            let mut state = lock(&self.state);
-            let state = &mut *state;
-            for (path, ok, _) in &results {
-                if ok.is_ok() {
-                    let path = expand_home(path);
-                    state.found.retain(|c| c.path != path);
-                    state.caches.retain(|c| c.path != path);
-                }
-            }
-        }
-        to_json(&json!({
-            "freed": freed,
-            "freed_human": format_size(freed),
-            "results": results.iter().map(|(path, r, size)| match r {
-                Ok(()) => json!({ "path": path, "ok": true, "size": size }),
-                Err(e) => json!({ "path": path, "ok": false, "error": e }),
-            }).collect::<Vec<_>>(),
-        }))
+        .await
     }
 
     async fn gui(&self, req: GuiRequest) -> ToolResult {
-        if !self.config.mcp.gui_link {
+        if !self.mcp.gui_link {
             return Err("the GUI link is off. The user can set `gui_link = true` under [mcp] in config.toml".into());
         }
         let dir = self.dir.clone();
@@ -380,7 +293,8 @@ impl Server {
             Ok(GuiResponse::Ok { state }) => to_json(&state),
             Ok(GuiResponse::Error { message }) => Err(message),
             Err(e) => Err(format!(
-                "no dclean app serves the GUI link ({e}). Open the dclean desktop app or run `dclean web`"
+                "no dclean app serves the GUI link ({}). Open the dclean desktop app or run `dclean web`",
+                e.message
             )),
         }
     }
@@ -402,8 +316,9 @@ impl Server {
 
     #[tool(description = "Set the filters of the Cleanup tab in the dclean desktop app.")]
     async fn gui_set_filter(&self, Parameters(args): Parameters<FilterArgs>) -> ToolResult {
-        // The app checks the shape of the filter.
-        let filter = serde_json::to_value(&args).map_err(|e| format!("bad filter: {e}"))?;
+        let filter: Filter = serde_json::to_value(&args)
+            .and_then(serde_json::from_value)
+            .map_err(|e| format!("bad filter: {e}"))?;
         self.gui(GuiRequest::SetFilter { filter }).await
     }
 
@@ -462,7 +377,7 @@ mod tests {
         server.propose_rule(rule_args("bazel")).await.unwrap();
         let text = std::fs::read_to_string(dir.join("rules.d/proposed-bazel.toml")).unwrap();
         let again = server.propose_rule(rule_args("bazel")).await;
-        let rules = server.rules().unwrap();
+        let rules = Config::default().rules_in(&dir).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
 
         let parsed: RuleFile = toml::from_str(&text).unwrap();
@@ -502,5 +417,39 @@ mod tests {
         assert!(reply.contains("not a candidate"));
         assert!(reply.contains(r#""freed": 0"#));
         assert!(still_there);
+    }
+
+    #[tokio::test]
+    async fn trash_records_history_through_the_app() {
+        let dir = temp_dir("history");
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/package.json"), "{}").unwrap();
+        let mut config = Config::default();
+        config.mcp.allow_trash = true;
+        let server = Server::new(config, dir.join("config"));
+
+        let scanned = server
+            .scan(Parameters(PathArgs {
+                path: dir.display().to_string(),
+            }))
+            .await
+            .unwrap();
+        let candidate = server.app.list_candidates().unwrap().remove(0).path;
+        // A folder gone since the scan fails the identity check, so nothing reaches the Trash.
+        std::fs::remove_dir_all(&candidate).unwrap();
+        let reply = server
+            .trash(Parameters(PathsArgs {
+                paths: vec![candidate.clone()],
+            }))
+            .await
+            .unwrap();
+        let history = server.app.history();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(scanned.contains(r#""rule_id": "node""#), "{scanned}");
+        assert!(reply.contains(r#""ok": false"#), "{reply}");
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].path, candidate);
+        assert_eq!(history[0].method, dclean_app::HistoryMethod::Trash);
     }
 }

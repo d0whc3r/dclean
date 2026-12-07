@@ -1,9 +1,10 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::ipc::GuiRequest;
 use dclean_core::{Config, Safety};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+
+use crate::ipc::GuiRequest;
 
 /// The error of every operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -166,7 +167,7 @@ pub struct HistoryEntry {
 }
 
 /// The filters of the Cleanup tab. `None` in a request leaves that filter unchanged. The GUI
-/// link carries them as JSON in `GuiRequest::SetFilter` and `GuiState::filter`.
+/// link carries them in `GuiRequest::SetFilter` and `GuiState::filter`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Filter {
     pub query: Option<String>,
