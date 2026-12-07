@@ -1,0 +1,572 @@
+//! The cleanup jobs. Each job runs on its own thread, at most [`MAX_RUNNING`] at once, and the
+//! rest wait in a queue. A job never starts on a path that is inside, or contains, the path of a
+//! queued or running job.
+//!
+//! Every [`Event::JobUpdated`] is sent under the jobs lock, so the events of a job come in the
+//! order of its changes. The emitter must not call the job operations.
+
+use std::io::{BufRead, BufReader};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use dclean_core::{Method, clean_cmd_command, expand_home};
+
+use crate::{App, AppError, Event, Job, JobAction, JobRequest, JobState};
+
+const MAX_RUNNING: usize = 4;
+// ponytail: a job keeps the last 200 lines of its command, and each event sends all of them.
+// Send only the new lines if a command prints a lot.
+const OUTPUT_LINES: usize = 200;
+// ponytail: the last 100 ended jobs stay in memory; the history keeps the results of the rest.
+const KEEP_ENDED: usize = 100;
+/// The time between SIGTERM and SIGKILL when a clean command is cancelled.
+const KILL_AFTER: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub(crate) struct Jobs {
+    next_id: u32,
+    /// Oldest first.
+    list: Vec<Entry>,
+}
+
+struct Entry {
+    job: Job,
+    /// The process group of a running clean command.
+    group: Option<u32>,
+    cancelled: bool,
+}
+
+impl Jobs {
+    fn get(&mut self, id: u32) -> Option<&mut Entry> {
+        self.list.iter_mut().find(|e| e.job.id == id)
+    }
+
+    fn count(&self, state: JobState) -> usize {
+        self.list.iter().filter(|e| e.job.state == state).count()
+    }
+
+    /// Why `path` cannot start: a queued or running job holds it, a path inside it, or a path
+    /// around it.
+    fn overlap(&self, path: &Path) -> Option<String> {
+        self.list
+            .iter()
+            .filter(|e| e.job.state.is_active())
+            .find_map(|e| {
+                let other = expand_home(&e.job.path);
+                (path.starts_with(&other) || other.starts_with(path)).then(|| {
+                    format!(
+                        "{} overlaps job {} on {}",
+                        path.display(),
+                        e.job.id,
+                        other.display()
+                    )
+                })
+            })
+    }
+
+    /// Drops the oldest ended jobs beyond [`KEEP_ENDED`].
+    fn prune(&mut self) {
+        let mut extra = self
+            .list
+            .iter()
+            .filter(|e| !e.job.state.is_active())
+            .count()
+            .saturating_sub(KEEP_ENDED);
+        self.list.retain(|e| {
+            let drop = extra > 0 && !e.job.state.is_active();
+            extra -= usize::from(drop);
+            !drop
+        });
+    }
+}
+
+/// The end of a job: its state, the freed bytes, and the error.
+type Outcome = (JobState, u64, Option<String>);
+
+impl App {
+    fn jobs(&self) -> MutexGuard<'_, Jobs> {
+        self.0.jobs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Changes job `id` and sends it. Call it with the jobs lock held.
+    fn set_job(&self, jobs: &mut Jobs, id: u32, change: impl FnOnce(&mut Job)) {
+        if let Some(entry) = jobs.get(id) {
+            change(&mut entry.job);
+            (self.0.emit)(Event::JobUpdated(entry.job.clone()));
+        }
+    }
+
+    /// Queues a job for each item, in order, and starts up to 4 of them. An item whose path
+    /// overlaps a job in progress, or that is not a candidate, becomes a failed job with the
+    /// reason in `error`. Returns the jobs as they were queued.
+    pub fn start_jobs(&self, items: Vec<JobRequest>) -> Vec<Job> {
+        let jobs = items.into_iter().map(|item| self.add_job(item)).collect();
+        self.pump();
+        jobs
+    }
+
+    fn add_job(&self, item: JobRequest) -> Job {
+        let path = expand_home(&item.path);
+        let is_candidate = self.lock().find(&path).is_some();
+        let mut jobs = self.jobs();
+        let error = jobs.overlap(&path).or_else(|| {
+            (!is_candidate).then(|| "not a candidate of the last scan or cache list".to_owned())
+        });
+        jobs.next_id += 1;
+        let job = Job {
+            id: jobs.next_id,
+            path: item.path,
+            action: item.action,
+            state: if error.is_some() {
+                JobState::Failed
+            } else {
+                JobState::Queued
+            },
+            freed_bytes: 0,
+            error,
+            output: Vec::new(),
+        };
+        (self.0.emit)(Event::JobUpdated(job.clone()));
+        jobs.list.push(Entry {
+            job: job.clone(),
+            group: None,
+            cancelled: false,
+        });
+        jobs.prune();
+        job
+    }
+
+    /// The jobs of this session, oldest first: the queued and running ones, and the last ended ones.
+    pub fn list_jobs(&self) -> Vec<Job> {
+        self.jobs().list.iter().map(|e| e.job.clone()).collect()
+    }
+
+    /// Cancels job `id`. A queued job leaves the queue. A running clean command gets SIGTERM on
+    /// its process group, then SIGKILL after 3 s, and ends as cancelled. A running trash or
+    /// delete cannot stop midway, so it is refused.
+    pub fn cancel_job(&self, id: u32) -> Result<(), AppError> {
+        let mut jobs = self.jobs();
+        let entry = jobs
+            .get(id)
+            .ok_or_else(|| AppError::new(format!("no job {id}")))?;
+        match (entry.job.state, entry.job.action) {
+            (JobState::Queued, _) => {
+                self.set_job(&mut jobs, id, |j| j.state = JobState::Cancelled);
+                Ok(())
+            }
+            (JobState::Running, JobAction::Command) => {
+                entry.cancelled = true;
+                // Without a group the command has not started, and it will not.
+                let Some(group) = entry.group else {
+                    return Ok(());
+                };
+                signal(group, "TERM")?;
+                let app = self.clone();
+                thread::Builder::new()
+                    .name("dclean-job-kill".into())
+                    .spawn(move || {
+                        thread::sleep(KILL_AFTER);
+                        // The runner clears the group under this lock when the command ends.
+                        let mut jobs = app.jobs();
+                        if jobs.get(id).is_some_and(|e| e.group == Some(group))
+                            && let Err(e) = signal(group, "KILL")
+                        {
+                            eprintln!("dclean: cannot kill job {id}: {}", e.message);
+                        }
+                    })?;
+                Ok(())
+            }
+            (JobState::Running, _) => Err(AppError::new(format!(
+                "job {id} is a running trash or delete: it cannot stop midway, and it ends by itself"
+            ))),
+            _ => Err(AppError::new(format!("job {id} has already ended"))),
+        }
+    }
+
+    /// Starts queued jobs while fewer than [`MAX_RUNNING`] run.
+    fn pump(&self) {
+        let mut jobs = self.jobs();
+        while jobs.count(JobState::Running) < MAX_RUNNING {
+            let Some(entry) = jobs
+                .list
+                .iter_mut()
+                .find(|e| e.job.state == JobState::Queued)
+            else {
+                break;
+            };
+            let id = entry.job.id;
+            self.set_job(&mut jobs, id, |j| j.state = JobState::Running);
+            let app = self.clone();
+            let spawned = thread::Builder::new()
+                .name("dclean-job".into())
+                .spawn(move || app.run_job(id));
+            if let Err(e) = spawned {
+                self.set_job(&mut jobs, id, |j| {
+                    j.state = JobState::Failed;
+                    j.error = Some(format!("cannot start a thread: {e}"));
+                });
+            }
+        }
+    }
+
+    fn run_job(&self, id: u32) {
+        let job = self.jobs().get(id).map(|e| e.job.clone());
+        let Some(job) = job else { return };
+        let (state, freed_bytes, error) = match job.action {
+            JobAction::Trash => self.clean_job(&job.path, Method::Trash),
+            JobAction::Delete => self.clean_job(&job.path, Method::Delete),
+            JobAction::Command => self
+                .command_job(id, &job.path)
+                .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
+        };
+        {
+            let mut jobs = self.jobs();
+            self.set_job(&mut jobs, id, |j| {
+                j.state = state;
+                j.freed_bytes = freed_bytes;
+                j.error = error;
+            });
+            jobs.prune();
+        }
+        self.pump();
+    }
+
+    /// A trash or delete through `clean_one`, which records the history.
+    fn clean_job(&self, path: &str, method: Method) -> Outcome {
+        let result = self.clean_one(path, method);
+        let state = if result.ok {
+            JobState::Done
+        } else {
+            JobState::Failed
+        };
+        (state, result.freed_bytes, result.error)
+    }
+
+    /// Runs the clean command in its own process group and streams its output into the job.
+    fn command_job(&self, id: u32, path: &str) -> Result<Outcome, AppError> {
+        let (candidate, rule) = self.command_target(&expand_home(path))?;
+        let mut command = clean_cmd_command(&candidate, &rule)?;
+        let (reader, writer) = std::io::pipe()?;
+        command
+            .stdin(Stdio::null())
+            .stdout(writer.try_clone()?)
+            .stderr(writer)
+            .process_group(0);
+        let mut child = {
+            let mut jobs = self.jobs();
+            let entry = jobs
+                .get(id)
+                .ok_or_else(|| AppError::new(format!("no job {id}")))?;
+            if entry.cancelled {
+                return Ok((JobState::Cancelled, 0, None));
+            }
+            let child = command.spawn()?;
+            entry.group = Some(child.id());
+            child
+        };
+        // The command holds the write ends of the pipe; the read ends when the last one closes.
+        drop(command);
+        // ponytail: the read waits for every process that keeps the pipe open, such as a daemon
+        // that the command starts; read in a thread and stop at the exit of the command if one does.
+        for line in BufReader::new(reader).split(b'\n').map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line).into_owned();
+            let mut jobs = self.jobs();
+            self.set_job(&mut jobs, id, |j| {
+                if j.output.len() == OUTPUT_LINES {
+                    j.output.remove(0);
+                }
+                j.output.push(line);
+            });
+        }
+        let status = child.wait()?;
+        let cancelled = self.jobs().get(id).is_some_and(|e| {
+            e.group = None;
+            e.cancelled
+        });
+        let freed_bytes = self.finish_command(&candidate, status.success() && !cancelled);
+        Ok(if cancelled {
+            (JobState::Cancelled, freed_bytes, None)
+        } else if status.success() {
+            (JobState::Done, freed_bytes, None)
+        } else {
+            (
+                JobState::Failed,
+                freed_bytes,
+                Some(format!("the clean command failed: {status}")),
+            )
+        })
+    }
+}
+
+/// Sends `name` (TERM or KILL) to the process group `group` through kill(1): the workspace
+/// forbids unsafe code, so there is no `libc::kill`. A group that already ended is no error.
+fn signal(group: u32, name: &str) -> Result<(), AppError> {
+    Command::new("kill")
+        .args(["-s", name, "--", &format!("-{group}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Emit, HistoryMethod};
+    use dclean_core::Config;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    struct Setup {
+        dir: PathBuf,
+        app: App,
+        events: Receiver<Job>,
+        /// The `art` folder of each project, as a candidate.
+        paths: Vec<String>,
+    }
+
+    /// `projects` projects with a `mark` file and an `art` folder, and the rule `slow` that
+    /// cleans `art` with `cmd`.
+    fn setup(name: &str, projects: usize, cmd: &str) -> Setup {
+        let dir = std::env::temp_dir().join(format!("dclean-jobs-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        fs::write(
+            dir.join("config/rules.d/slow.toml"),
+            format!(
+                "[[rule]]\nid = \"slow\"\nname = \"Slow\"\nsafety = \"safe\"\nmarkers = [\"mark\"]\n\
+                 dirs = [\"art\"]\nclean_cmd = \"{cmd}\"\n"
+            ),
+        )
+        .unwrap();
+        let (tx, events) = channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e| {
+            if let Event::JobUpdated(job) = e {
+                let _ = tx.lock().unwrap().send(job);
+            }
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        let paths = (0..projects)
+            .map(|i| {
+                let project = dir.join(format!("p{i}"));
+                fs::create_dir_all(project.join("art/sub")).unwrap();
+                fs::write(project.join("mark"), "").unwrap();
+                fs::write(project.join("art/sub/f"), vec![1u8; 8192]).unwrap();
+                let art = project.join("art").display().to_string();
+                app.add_candidate(&art).unwrap().path
+            })
+            .collect();
+        Setup {
+            dir,
+            app,
+            events,
+            paths,
+        }
+    }
+
+    fn item(path: &str, action: JobAction) -> JobRequest {
+        JobRequest {
+            path: path.into(),
+            action,
+        }
+    }
+
+    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "timed out: {what}"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Cancels every job until none is queued or running, then removes the test folder.
+    fn stop_all(s: &Setup) {
+        wait_until("every job ends", || {
+            let active: Vec<Job> = s
+                .app
+                .list_jobs()
+                .into_iter()
+                .filter(|j| j.state.is_active())
+                .collect();
+            for job in &active {
+                let _ = s.app.cancel_job(job.id);
+            }
+            active.is_empty()
+        });
+        fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    /// The events of job `id` until it ends.
+    fn events_of(events: &Receiver<Job>, id: u32) -> Vec<Job> {
+        let mut seen = Vec::new();
+        while seen.last().is_none_or(|j: &Job| j.state.is_active()) {
+            let job = events.recv_timeout(Duration::from_secs(10)).unwrap();
+            if job.id == id {
+                seen.push(job);
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn overlapping_paths_are_refused() {
+        let s = setup("overlap", 2, "sleep 30");
+        let parent = Path::new(&s.paths[0])
+            .parent()
+            .unwrap()
+            .display()
+            .to_string();
+
+        let first = s
+            .app
+            .start_jobs(vec![item(&s.paths[0], JobAction::Command)]);
+        let next = s.app.start_jobs(vec![
+            item(&format!("{}/sub", s.paths[0]), JobAction::Delete),
+            item(&parent, JobAction::Delete),
+            item(&s.paths[0], JobAction::Command),
+            item(&s.paths[1], JobAction::Command),
+        ]);
+        stop_all(&s);
+
+        assert_eq!(first[0].state, JobState::Queued);
+        for refused in &next[..3] {
+            assert_eq!(refused.state, JobState::Failed, "{refused:?}");
+            assert!(refused.error.as_deref().unwrap().contains("overlaps job"));
+        }
+        assert_eq!(next[3].state, JobState::Queued, "another path is free");
+    }
+
+    #[test]
+    fn at_most_four_jobs_run_at_once() {
+        let s = setup("queue", 6, "sleep 30");
+        let items = s.paths.iter().map(|p| item(p, JobAction::Command));
+
+        let jobs = s.app.start_jobs(items.collect());
+        wait_until("4 jobs run", || {
+            s.app
+                .list_jobs()
+                .iter()
+                .filter(|j| j.state == JobState::Running)
+                .count()
+                == 4
+        });
+        let listed = s.app.list_jobs();
+        let last = jobs[5].id;
+        s.app.cancel_job(last).unwrap();
+        stop_all(&s);
+        let events: Vec<Job> = s.events.try_iter().collect();
+
+        let count = |state| listed.iter().filter(|j| j.state == state).count();
+        assert_eq!((count(JobState::Running), count(JobState::Queued)), (4, 2));
+        // The events come in the order of the changes, so a replay gives the running jobs.
+        let mut running = std::collections::HashSet::new();
+        for job in &events {
+            if job.state == JobState::Running {
+                running.insert(job.id);
+            } else {
+                running.remove(&job.id);
+            }
+            assert!(running.len() <= MAX_RUNNING, "more than 4 jobs ran at once");
+        }
+        let last_states: Vec<JobState> = events
+            .iter()
+            .filter(|j| j.id == last)
+            .map(|j| j.state)
+            .collect();
+        assert_eq!(last_states, [JobState::Queued, JobState::Cancelled]);
+    }
+
+    #[test]
+    fn cancel_kills_a_running_command() {
+        let s = setup("cancel", 1, "sleep 30 & echo $! > sleep.pid; wait");
+        let pid_file = s.dir.join("p0/sleep.pid");
+
+        let job = &s
+            .app
+            .start_jobs(vec![item(&s.paths[0], JobAction::Command)])[0];
+        wait_until("the command starts", || {
+            fs::read_to_string(&pid_file).is_ok_and(|p| p.ends_with('\n'))
+        });
+        let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
+        let started = Instant::now();
+        s.app.cancel_job(job.id).unwrap();
+        let end = events_of(&s.events, job.id).pop().unwrap();
+        let took = started.elapsed();
+        let sleep_alive = Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        stop_all(&s);
+
+        assert_eq!(end.state, JobState::Cancelled);
+        assert!(took < Duration::from_secs(10), "took {took:?}");
+        assert!(!sleep_alive, "the background sleep of the group must die");
+    }
+
+    #[test]
+    fn events_come_in_order() {
+        let s = setup("events", 2, "echo one; echo two >&2; rm -rf art");
+
+        let jobs = s.app.start_jobs(vec![
+            item(&s.paths[0], JobAction::Command),
+            item(&s.paths[1], JobAction::Delete),
+        ]);
+        wait_until("both jobs end", || {
+            s.app.list_jobs().iter().all(|j| !j.state.is_active())
+        });
+        let events: Vec<Job> = s.events.try_iter().collect();
+        let of = |id| -> Vec<Job> { events.iter().filter(|j| j.id == id).cloned().collect() };
+        let (command, delete) = (of(jobs[0].id), of(jobs[1].id));
+        let history = s.app.history();
+        let gone = !Path::new(&s.paths[0]).exists() && !Path::new(&s.paths[1]).exists();
+        stop_all(&s);
+
+        let mut states: Vec<JobState> = command.iter().map(|j| j.state).collect();
+        states.dedup();
+        assert_eq!(
+            states,
+            [JobState::Queued, JobState::Running, JobState::Done]
+        );
+        let end = command.last().unwrap();
+        assert_eq!(end.output, ["one", "two"]);
+        assert!(end.freed_bytes > 0);
+        let delete_states: Vec<JobState> = delete.iter().map(|j| j.state).collect();
+        assert_eq!(
+            delete_states,
+            [JobState::Queued, JobState::Running, JobState::Done]
+        );
+        assert!(gone);
+        let methods: Vec<HistoryMethod> = history.iter().map(|h| h.method).collect();
+        assert!(
+            methods.contains(&HistoryMethod::Command) && methods.contains(&HistoryMethod::Delete)
+        );
+        assert!(history.iter().all(|h| h.ok));
+    }
+
+    #[test]
+    fn cancel_refuses_unknown_and_finished_jobs() {
+        let s = setup("refuse", 1, "true");
+
+        let unknown = s.app.cancel_job(999);
+        let job = &s.app.start_jobs(vec![item(&s.paths[0], JobAction::Delete)])[0];
+        events_of(&s.events, job.id);
+        let ended = s.app.cancel_job(job.id);
+        stop_all(&s);
+
+        assert!(unknown.unwrap_err().message.contains("no job 999"));
+        assert!(ended.unwrap_err().message.contains("already ended"));
+    }
+}

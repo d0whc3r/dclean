@@ -6,7 +6,7 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
-    Event, ExcludeKind, GuiLink, HistoryEntry, PathCrumb, RuleView, TreeEntry,
+    Event, ExcludeKind, GuiLink, HistoryEntry, Job, JobRequest, PathCrumb, RuleView, TreeEntry,
 };
 use dclean_core::Method;
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,24 @@ async fn run_clean_command(app: State<'_, App>, path: String) -> Result<CommandO
 
 #[tauri::command]
 #[specta::specta]
+async fn start_jobs(app: State<'_, App>, items: Vec<JobRequest>) -> Result<Vec<Job>, AppError> {
+    blocking(&app, move |a| Ok(a.start_jobs(items))).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn list_jobs(app: State<'_, App>) -> Result<Vec<Job>, AppError> {
+    blocking(&app, |a| Ok(a.list_jobs())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn cancel_job(app: State<'_, App>, id: u32) -> Result<(), AppError> {
+    blocking(&app, move |a| a.cancel_job(id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn exclude_path(
     app: State<'_, App>,
     path: String,
@@ -159,6 +177,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_rules,
             clean,
             run_clean_command,
+            start_jobs,
+            list_jobs,
+            cancel_job,
             exclude_path,
             set_rule_enabled,
             get_config,

@@ -32,6 +32,9 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with how much each one found in the last scan. |
 | `clean` | `{ paths: string[], method: 'trash' \| 'delete' }` | `CleanResult[]` | Cleans candidates of the last scan or the caches. A path that is not a candidate is refused, and so is a candidate of a rule with `command_only = true`: `run_clean_command` cleans it. |
 | `run_clean_command` | `{ path: string }` | `CommandOutput` | Runs the official clean command of the rule of that candidate. |
+| `start_jobs` | `{ items: JobRequest[] }` | `Job[]` | Queues one job per item and returns them in order. Each job runs on its own thread, at most 4 at once; the rest wait in the queue. A job cleans as `clean` or `run_clean_command` do and records the history the same way. An item whose path is inside, contains, or equals the path of a queued or running job is refused, and so is a path that is not a candidate: it comes back as a `failed` job with the reason in `error`. Each change comes as a `job_updated` event. |
+| `list_jobs` | none | `Job[]` | The queued and running jobs and the last 100 ended jobs of this session, oldest first. |
+| `cancel_job` | `{ id: number }` | `null` | Cancels a job. A queued job leaves the queue. A running clean command gets SIGTERM on its process group, then SIGKILL after 3 s. A running trash or delete cannot stop midway, so the cancel is refused, and so is the cancel of an ended job. |
 | `exclude_path` | `{ path: string, kind: 'protect' \| 'ignore' }` | `null` | Adds the path to `protected` or `ignored` in config.toml. |
 | `set_rule_enabled` | `{ id: string, enabled: boolean }` | `null` | Adds the rule to `[rules] disabled` in config.toml, or removes it. A rule switched off loses its candidates at once; a rule switched on finds them at the next scan. A rule that its file in `rules.d` switches off is refused. |
 | `get_config` | none | `ConfigView` | The effective config and the config folder. |
@@ -48,6 +51,7 @@ Each event is one JSON object `{ type, data }`: `type` is the kind of the event,
 | `scan_progress` | `{ entries: number, bytes: number, current: string }` | At most 10 times a second during a scan. |
 | `scan_finished` | `AppState` | When a scan ends, with an error or after a cancel too. On HTTP, also as a snapshot of the current state (see below), so `scanning` can be `true`. |
 | `gui_command` | `GuiRequest` | When an MCP `gui_*` tool sends a request. See [MCP link](#mcp-link). |
+| `job_updated` | `Job` | When a job is queued or refused, changes its state, ends, or prints a line. The events of one job come in the order of its changes. |
 
 Tauri: `listen('app_event', ...)`. HTTP: `GET /api/events` (SSE), one unnamed message per event, with `data: <json>`. `client.ts` delivers each event to the listeners of its `type`.
 
@@ -68,6 +72,8 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `ConfigView { dir: string, config: Config }`
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
+- `JobRequest { path: string, action: 'trash' | 'delete' | 'command' }`
+- `Job { id: number, path, action, state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled', freed_bytes, error: string | null, output: string[] }`. `output` holds the last 200 lines of a clean command, stdout and stderr together.
 - `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable, in `crates/app/src/types.rs`. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems. The GUI link carries it typed, so the link refuses a filter of another shape.
 - `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', section: string } | { cmd: 'set_filter', filter: Filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
 - `GuiState { section: string, sections: string[], root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`. `filter` is `null` when no section reports it.

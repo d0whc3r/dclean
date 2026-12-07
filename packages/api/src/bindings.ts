@@ -16,6 +16,9 @@ export const commands = {
 	listRules: (options?: InvokeOptions) => typedError<RuleView[], AppError>(__TAURI_INVOKE("list_rules", undefined, options)),
 	clean: (paths: string[], method: Method, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean", { paths, method }, options)),
 	runCleanCommand: (path: string, options?: InvokeOptions) => typedError<CommandOutput, AppError>(__TAURI_INVOKE("run_clean_command", { path }, options)),
+	startJobs: (items: JobRequest[], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("start_jobs", { items }, options)),
+	listJobs: (options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("list_jobs", undefined, options)),
+	cancelJob: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_job", { id }, options)),
 	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
@@ -99,7 +102,9 @@ export type DiskUsage = {
  */
 export type Event = { type: "scan_progress"; data: ScanProgress } | { type: "scan_finished"; data: AppState } | 
 /**  A request of the MCP `gui_*` tools for the UI to apply. */
-{ type: "gui_command"; data: GuiRequest };
+{ type: "gui_command"; data: GuiRequest } | 
+/**  A job was added or changed its state, its result, or its output. */
+{ type: "job_updated"; data: Job };
 
 export type ExcludeKind = "protect" | "ignore";
 
@@ -144,6 +149,30 @@ export type HistoryEntry = {
 };
 
 export type HistoryMethod = "trash" | "delete" | "command";
+
+export type Job = {
+	id: number,
+	path: string,
+	action: JobAction,
+	state: JobState,
+	freed_bytes: number,
+	error: string | null,
+	/**  The last lines of a clean command, stdout and stderr together. */
+	output: string[],
+};
+
+/**  What a job does with its candidate. */
+export type JobAction = "trash" | "delete" | 
+/**  The clean command of the rule. */
+"command";
+
+/**  One item of `start_jobs`. */
+export type JobRequest = {
+	path: string,
+	action: JobAction,
+};
+
+export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export type McpConfig = {
 	enabled?: boolean,

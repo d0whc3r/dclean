@@ -3,6 +3,7 @@
 
 mod gui_link;
 pub mod ipc;
+mod jobs;
 mod types;
 
 use std::io::ErrorKind;
@@ -37,6 +38,8 @@ struct Inner {
     config_write: Mutex<()>,
     /// Wakes the GUI link when the UI reports its state.
     ui_reported: Condvar,
+    /// The cleanup jobs; apart from `state`, so a job update does not wait for a scan result.
+    jobs: Mutex<jobs::Jobs>,
 }
 
 /// What a scan needs, read from the state under one lock.
@@ -227,6 +230,7 @@ impl App {
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
+            jobs: Mutex::default(),
         }))
     }
 
@@ -551,39 +555,47 @@ impl App {
 
     /// Runs the official clean command of the rule of the candidate at `path`.
     pub fn run_clean_command(&self, path: &str) -> Result<CommandOutput, AppError> {
-        let path_buf = expand_home(path);
-        let candidate = self
-            .lock()
-            .find(&path_buf)
-            .ok_or_else(|| AppError::new("not a candidate of the last scan or cache list"))?;
-        let rule = self
-            .rule_book()?
-            .into_iter()
-            .find(|r| r.id == candidate.rule_id)
-            .ok_or_else(|| AppError::new(format!("no rule {}", candidate.rule_id)))?;
+        let (candidate, rule) = self.command_target(&expand_home(path))?;
         let output = run_clean_cmd(&candidate, &rule)?;
-        let left = if path_buf.exists() {
-            scan(&path_buf).map_or(0, |t| t.nodes[0].size)
-        } else {
-            0
-        };
-        let freed_bytes = candidate.size.saturating_sub(left);
-        let mut st = self.lock();
-        if !path_buf.exists() {
-            st.forget(&path_buf);
-        }
-        st.record(
-            &path_buf,
-            HistoryMethod::Command,
-            freed_bytes,
-            output.status.success(),
-        );
+        self.finish_command(&candidate, output.status.success());
         Ok(CommandOutput {
             command: rule.clean_cmd.unwrap_or_default(),
             status: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
+    }
+
+    /// The candidate at `path` and its rule, for a clean command.
+    fn command_target(&self, path: &Path) -> Result<(Found, Rule), AppError> {
+        let candidate = self
+            .lock()
+            .find(path)
+            .ok_or_else(|| AppError::new("not a candidate of the last scan or cache list"))?;
+        let rule = self
+            .rule_book()?
+            .into_iter()
+            .find(|r| r.id == candidate.rule_id)
+            .ok_or_else(|| AppError::new(format!("no rule {}", candidate.rule_id)))?;
+        Ok((candidate, rule))
+    }
+
+    /// After a clean command: measures what is left, forgets the candidate when it is gone, and
+    /// records the history. Returns the freed bytes.
+    fn finish_command(&self, candidate: &Found, ok: bool) -> u64 {
+        let path = &candidate.path;
+        let left = if path.exists() {
+            scan(path).map_or(0, |t| t.nodes[0].size)
+        } else {
+            0
+        };
+        let freed_bytes = candidate.size.saturating_sub(left);
+        let mut st = self.lock();
+        if !path.exists() {
+            st.forget(path);
+        }
+        st.record(path, HistoryMethod::Command, freed_bytes, ok);
+        freed_bytes
     }
 
     /// Adds `path` to `protected` or `ignored` in config.toml and drops the candidates it excludes.

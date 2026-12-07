@@ -15,6 +15,8 @@ import type {
   GuiRequest,
   GuiState,
   HistoryEntry,
+  Job,
+  JobRequest,
   Method,
   PathCrumb,
   RuleView,
@@ -223,6 +225,9 @@ export const api = {
   listRules: () => call<RuleView[]>('list_rules'),
   clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),
   runCleanCommand: (path: string) => call<CommandOutput>('run_clean_command', { path }),
+  startJobs: (items: JobRequest[]) => call<Job[]>('start_jobs', { items }),
+  listJobs: () => call<Job[]>('list_jobs'),
+  cancelJob: (id: number) => call<null>('cancel_job', { id }),
   excludePath: (path: string, kind: ExcludeKind) => call<null>('exclude_path', { path, kind }),
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   getConfig: () => call<ConfigView>('get_config'),
@@ -233,6 +238,7 @@ export const api = {
     subscribe('scan_progress', callback),
   onScanFinished: (callback: (state: AppState) => void) => subscribe('scan_finished', callback),
   onGuiCommand: (callback: (request: GuiRequest) => void) => subscribe('gui_command', callback),
+  onJobUpdated: (callback: (job: Job) => void) => subscribe('job_updated', callback),
 }
 
 export type Api = typeof api

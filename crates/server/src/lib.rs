@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
-use dclean_app::{App, AppError, Event, ExcludeKind};
+use dclean_app::{App, AppError, Event, ExcludeKind, JobRequest};
 use dclean_core::{Config, Method};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -233,6 +233,16 @@ struct RuleEnabledArgs {
     enabled: bool,
 }
 
+#[derive(Deserialize)]
+struct JobsArgs {
+    items: Vec<JobRequest>,
+}
+
+#[derive(Deserialize)]
+struct JobIdArgs {
+    id: u32,
+}
+
 fn args<T: DeserializeOwned>(value: Value) -> Result<T, Failure> {
     serde_json::from_value(value).map_err(|e| {
         Failure(
@@ -265,6 +275,9 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             reply(app.clean(&a.paths, a.method))
         }
         "run_clean_command" => reply(app.run_clean_command(&args::<PathArgs>(value)?.path)?),
+        "start_jobs" => reply(app.start_jobs(args::<JobsArgs>(value)?.items)),
+        "list_jobs" => reply(app.list_jobs()),
+        "cancel_job" => reply(app.cancel_job(args::<JobIdArgs>(value)?.id)?),
         "exclude_path" => {
             let a: ExcludeArgs = args(value)?;
             reply(app.exclude_path(&a.path, a.kind)?)

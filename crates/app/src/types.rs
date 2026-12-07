@@ -166,6 +166,52 @@ pub struct HistoryEntry {
     pub ok: bool,
 }
 
+/// What a job does with its candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum JobAction {
+    Trash,
+    Delete,
+    /// The clean command of the rule.
+    Command,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum JobState {
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl JobState {
+    /// Queued or running: the path of the job is in progress.
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Queued | Self::Running)
+    }
+}
+
+/// One item of `start_jobs`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct JobRequest {
+    pub path: String,
+    pub action: JobAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Job {
+    pub id: u32,
+    pub path: String,
+    pub action: JobAction,
+    pub state: JobState,
+    pub freed_bytes: u64,
+    pub error: Option<String>,
+    /// The last lines of a clean command, stdout and stderr together.
+    pub output: Vec<String>,
+}
+
 /// The filters of the Cleanup tab. `None` in a request leaves that filter unchanged. The GUI
 /// link carries them in `GuiRequest::SetFilter` and `GuiState::filter`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -185,4 +231,6 @@ pub enum Event {
     ScanFinished(AppState),
     /// A request of the MCP `gui_*` tools for the UI to apply.
     GuiCommand(GuiRequest),
+    /// A job was added or changed its state, its result, or its output.
+    JobUpdated(Job),
 }

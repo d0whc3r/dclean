@@ -186,6 +186,14 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
 /// Runs the rule's own clean command. A project rule runs it in the project folder
 /// (the parent of the artifact), a global rule in the home folder.
 pub fn run_clean_cmd(candidate: &Candidate, rule: &Rule) -> Result<std::process::Output, Error> {
+    let mut command = clean_cmd_command(candidate, rule)?;
+    command
+        .output()
+        .map_err(|e| Error::io(command.get_current_dir().unwrap_or(Path::new(".")), e))
+}
+
+/// The command of [`run_clean_cmd`], not started yet, after the check of `dev` and `ino`.
+pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<Command, Error> {
     let cmd = rule
         .clean_cmd
         .as_deref()
@@ -195,12 +203,9 @@ pub fn run_clean_cmd(candidate: &Candidate, rule: &Rule) -> Result<std::process:
         Some(project) if rule.is_project_rule() => project.to_path_buf(),
         _ => crate::expand_home("~"),
     };
-    Command::new("sh")
-        .arg("-c")
-        .arg(cmd)
-        .current_dir(&cwd)
-        .output()
-        .map_err(|e| Error::io(&cwd, e))
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(cmd).current_dir(cwd);
+    Ok(command)
 }
 
 #[cfg(test)]
