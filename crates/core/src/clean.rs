@@ -1,8 +1,9 @@
 //! Cleanup candidates and the actions on them: move to the Trash, delete, run a clean command.
 
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -26,11 +27,36 @@ pub struct Candidate {
     /// Project candidate: the node of the artifact in the scanned tree.
     #[serde(default)]
     pub node: Option<u32>,
+    /// The rule cleans only with its command: [`clean`] refuses this candidate.
+    #[serde(default)]
+    pub command_only: bool,
 }
 
 impl Candidate {
-    fn new(path: PathBuf, size: u64, rule: &Rule) -> Option<Self> {
+    /// The candidate at `path`, or `None` when it is gone, smaller than `min_size`, or
+    /// newer than `min_age_days` of the rule. The age counts from the newest mtime of the
+    /// folder and of `marker`.
+    // ponytail: the age reads two mtimes, not the newest file of the project as kondo does; walk the project if this proposes active projects.
+    pub(crate) fn new(
+        path: PathBuf,
+        size: u64,
+        rule: &Rule,
+        marker: Option<&Path>,
+    ) -> Option<Self> {
         let meta = std::fs::symlink_metadata(&path).ok()?;
+        if size < rule.min_size {
+            return None;
+        }
+        if rule.min_age_days > 0 {
+            let marker_time =
+                marker.and_then(|m| std::fs::symlink_metadata(m).ok()?.modified().ok());
+            let newest = meta.modified().ok().max(marker_time)?;
+            // A modification time in the future counts as new.
+            let age = SystemTime::now().duration_since(newest).unwrap_or_default();
+            if age < Duration::from_secs(u64::from(rule.min_age_days) * 86_400) {
+                return None;
+            }
+        }
         Some(Self {
             path,
             size,
@@ -40,23 +66,27 @@ impl Candidate {
             ino: meta.ino(),
             marker: None,
             node: None,
+            command_only: rule.command_only,
         })
     }
 }
 
-/// Project artifacts found in `tree`, largest first, without excluded paths.
+/// Project artifacts and worktree entries found in `tree`, largest first, without excluded paths.
 pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = find_artifacts(tree, rules)
         .into_iter()
         .map(|m| (tree.path(m.node), m))
         .filter(|(path, _)| !config.is_excluded(path))
         .filter_map(|(path, m)| {
-            let mut c = Candidate::new(path, tree.nodes[m.node as usize].size, m.rule)?;
+            let marker = tree.path(m.marker);
+            let size = tree.nodes[m.node as usize].size;
+            let mut c = Candidate::new(path, size, m.rule, Some(&marker))?;
             c.marker = Some(tree.nodes[m.marker as usize].name.to_string());
             c.node = Some(m.node);
             Some(c)
         })
         .collect();
+    found.extend(crate::worktree::worktree_candidates(tree, rules, config));
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
     found
 }
@@ -69,7 +99,7 @@ pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
         .filter(|(path, _)| !config.is_excluded(path))
         .filter_map(|(path, rule)| {
             let size = scan(&path).map(|t| t.nodes[0].size).unwrap_or(0);
-            Candidate::new(path, size, rule)
+            Candidate::new(path, size, rule, None)
         })
         .collect();
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
@@ -86,8 +116,16 @@ fn verify(candidate: &Candidate) -> Result<(), Error> {
     Ok(())
 }
 
-/// Removes the candidate folder. Never follows symlinks.
+/// Removes the candidate folder. Never follows symlinks. Refuses a candidate of a
+/// command-only rule.
 pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
+    if candidate.command_only {
+        return Err(Error::Other(format!(
+            "{}: the rule {} cleans only with its command",
+            candidate.path.display(),
+            candidate.rule_id
+        )));
+    }
     verify(candidate)?;
     match method {
         Method::Trash => trash::delete(&candidate.path).map_err(|e| Error::Other(e.to_string())),
@@ -151,6 +189,82 @@ mod tests {
         clean(&found[0], Method::Delete).unwrap();
         assert!(!dir.join("app/node_modules").exists());
         assert!(dir.join("app/package.json").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn rule(id: &str) -> Rule {
+        crate::rules::builtin_rules()
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn min_age_and_size_filter_candidates() {
+        let dir = std::env::temp_dir().join(format!("dclean-minage-{}", std::process::id()));
+        fs::create_dir_all(dir.join("app/node_modules")).unwrap();
+        fs::write(dir.join("app/node_modules/f"), vec![1u8; 64 * 1024]).unwrap();
+        fs::write(dir.join("app/package.json"), "{}").unwrap();
+        let tree = scan(&dir).unwrap();
+        let config = Config::default();
+        let count =
+            |rule: &Rule| project_candidates(&tree, std::slice::from_ref(rule), &config).len();
+
+        let mut node = rule("node");
+        assert_eq!(count(&node), 1);
+        node.min_size = 1 << 30;
+        assert_eq!(count(&node), 0, "smaller than min_size");
+        node.min_size = 1024;
+        node.min_age_days = 30;
+        assert_eq!(count(&node), 0, "modified today");
+
+        // Both the folder and the marker must be older than min_age_days.
+        let old = SystemTime::now() - Duration::from_secs(40 * 86_400);
+        let set_old = |p: &str| {
+            fs::File::open(dir.join(p))
+                .unwrap()
+                .set_modified(old)
+                .unwrap()
+        };
+        set_old("app/node_modules");
+        assert_eq!(count(&node), 0, "the marker is new");
+        set_old("app/package.json");
+        assert_eq!(count(&node), 1);
+
+        // A rule file with the fields parses.
+        let parsed: crate::RuleFile = toml::from_str(
+            "[[rule]]\nid = \"x\"\nname = \"X\"\nsafety = \"safe\"\npaths = [\"~/x\"]\nmin_age_days = 7\nmin_size = 1048576\n",
+        )
+        .unwrap();
+        assert_eq!(
+            (parsed.rule[0].min_age_days, parsed.rule[0].min_size),
+            (7, 1_048_576)
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn official_command_rules_clean_only_with_their_command() {
+        for (id, cmd) in [
+            ("docker-system-prune", "docker system prune --force"),
+            ("docker-buildx-prune", "docker buildx prune --force"),
+            ("git-lfs-prune", "git lfs prune"),
+            ("git-maintenance", "git maintenance run --task=gc"),
+        ] {
+            let r = rule(id);
+            assert!(r.enabled && r.command_only, "{id}");
+            assert_eq!(r.clean_cmd.as_deref(), Some(cmd));
+        }
+
+        let dir = std::env::temp_dir().join(format!("dclean-cmdonly-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut r = rule("git-maintenance");
+        r.min_size = 0;
+        let c = Candidate::new(dir.clone(), 0, &r, None).unwrap();
+        for method in [Method::Trash, Method::Delete] {
+            assert!(clean(&c, method).is_err());
+        }
+        assert!(dir.exists(), "the folder stays");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

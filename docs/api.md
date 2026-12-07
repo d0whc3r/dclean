@@ -27,10 +27,10 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `cancel_scan` | none | `null` | Stops the running scan. |
 | `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. |
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
-| `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. |
+| `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. A folder with a valid `CACHEDIR.TAG` that no other rule matches has the rule `cachedir-tag`, named "Tagged cache, no rule". A prunable worktree entry has the rule `git-worktree-prunable`, and a folder whose `.git` file points to a missing worktree entry has the rule `git-worktree-orphan` (report only). |
 | `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on the first call after a scan, a rule switch, or an exclusion; later calls return the same result. |
 | `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with how much each one found in the last scan. |
-| `clean` | `{ paths: string[], method: 'trash' \| 'delete' }` | `CleanResult[]` | Cleans candidates of the last scan or the caches. A path that is not a candidate is refused. |
+| `clean` | `{ paths: string[], method: 'trash' \| 'delete' }` | `CleanResult[]` | Cleans candidates of the last scan or the caches. A path that is not a candidate is refused, and so is a candidate of a rule with `command_only = true`: `run_clean_command` cleans it. |
 | `run_clean_command` | `{ path: string }` | `CommandOutput` | Runs the official clean command of the rule of that candidate. |
 | `exclude_path` | `{ path: string, kind: 'protect' \| 'ignore' }` | `null` | Adds the path to `protected` or `ignored` in config.toml. |
 | `set_rule_enabled` | `{ id: string, enabled: boolean }` | `null` | Adds the rule to `[rules] disabled` in config.toml, or removes it. A rule switched off loses its candidates at once; a rule switched on finds them at the next scan. A rule that its file in `rules.d` switches off is refused. |

@@ -7,8 +7,21 @@
 #
 # safety: "safe" = regenerated automatically; "caution" = large re-download or
 # loses local state; "dangerous" = can lose data.
-# ecosystem: js, rust, go, apple, python, jvm, brew (groups rules in the UI).
+# ecosystem: groups rules in the UI, for example js, rust, go, apple, python, jvm,
+# brew, ruby, containers, git, editors, cloud, ai, system, or cache.
 # restore: how the content comes back after a cleanup, shown to the user.
+# clean_cmd: the official clean command of the tool. A project rule runs it in the
+# project folder (the parent of the artifact), a global rule in the home folder.
+# command_only = true: dclean cleans only with clean_cmd and never moves or deletes
+# the folder by path. Without clean_cmd, the rule only reports the folder.
+# min_age_days: skip a candidate modified fewer than this many days ago (the newest
+# mtime of the folder and of its marker). Default 0.
+# min_size: skip a candidate smaller than this many bytes. Default 0.
+# enabled = false: the rule ships switched off.
+#
+# The rule "cachedir-tag" has no dirs and no paths: it matches a folder that holds a
+# regular CACHEDIR.TAG file with the signature of https://bford.info/cachedir/ when
+# no other rule matches the folder.
 #
 # Add or override rules in ~/.config/dclean/rules.d/*.toml with the same format;
 # a rule with the same id replaces the built-in one.
@@ -16,6 +29,10 @@
 # Project rules come from kondo (MIT, https://github.com/tbillington/kondo,
 # kondo-lib/src/lib.rs). Global paths and clean commands are not yet checked
 # against each tool's documentation: verify before enabling deletion.
+#
+# The rules after "jetbrains" come from docs/research/cleanup-targets.md. A rule from
+# a row marked "unconfirmed" there ships with enabled = false, with the official page
+# to check in its comment. Check the page before you switch the rule on.
 
 [[rule]]
 id = "cargo"
@@ -398,3 +415,1104 @@ ecosystem = "jvm"
 safety = "safe"
 paths = ["~/Library/Caches/JetBrains", "~/.cache/JetBrains"]
 restore = "The IDE indexes the projects again. Settings stay."
+
+[[rule]]
+id = "cachedir-tag"
+name = "Tagged cache, no rule"
+ecosystem = "cache"
+safety = "caution"
+markers = ["CACHEDIR.TAG"]
+restore = "The tool that wrote CACHEDIR.TAG marks this folder as a cache that it can create again. No rule names the tool, so check the folder before you clean it."
+
+# --- Official clean commands ---
+
+[[rule]]
+id = "docker-system-prune"
+name = "Docker unused objects"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.local/share/docker"]
+clean_cmd = "docker system prune --force"
+command_only = true
+restore = "docker system prune removes stopped containers, unused networks, dangling images, and unused build cache. Images download again when you pull them. Volumes stay. The Docker daemon must run."
+
+[[rule]]
+id = "docker-buildx-prune"
+name = "Docker build cache"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.local/share/docker/buildkit"]
+clean_cmd = "docker buildx prune --force"
+command_only = true
+restore = "The next docker build runs every step again. The Docker daemon must run."
+
+# unconfirmed: https://docs.docker.com/desktop/settings-and-maintenance/settings/
+[[rule]]
+id = "docker-desktop"
+name = "Docker Desktop disk image"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Containers/com.docker.docker/Data/vms/0/data", "~/.docker/desktop/vms/0/data"]
+clean_cmd = "docker system prune --force"
+command_only = true
+enabled = false
+restore = "The disk image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path. Docker Desktop must run."
+
+[[rule]]
+id = "git-lfs-prune"
+name = "Git LFS objects"
+ecosystem = "git"
+safety = "caution"
+markers = ["HEAD"]
+dirs = ["lfs"]
+clean_cmd = "git lfs prune"
+command_only = true
+min_size = 104857600
+restore = "git lfs prune removes only old local LFS files that a remote has. Git LFS downloads them again when you check out an old commit. Skip a repo that shares lfs.storage with other repos."
+
+[[rule]]
+id = "git-maintenance"
+name = "Git objects (gc)"
+ecosystem = "git"
+safety = "caution"
+markers = ["HEAD"]
+dirs = ["objects"]
+clean_cmd = "git maintenance run --task=gc"
+command_only = true
+min_size = 1073741824
+restore = "git maintenance packs the objects and removes unreachable ones. No commit that a branch, tag, or reflog keeps is lost."
+
+# Found by code, not by dirs: a `prunable` entry of `git worktree list --porcelain -z`
+# in a main repo of the scan, or of a worktree in ~/.codex/worktrees or
+# ~/conductor/workspaces. Locked entries are skipped. An entry is blocked by an
+# operation in progress, commits that no remote has, or, when its folder exists,
+# changes, untracked files, or submodule changes.
+[[rule]]
+id = "git-worktree-prunable"
+name = "Prunable git worktree entry"
+ecosystem = "git"
+safety = "safe"
+markers = ["gitdir"]
+clean_cmd = "git worktree prune"
+command_only = true
+restore = "The folder of this worktree is gone. git worktree prune removes the entry in the main repo; its branch and commits stay."
+
+# Found by code: a folder whose `.git` file points to a missing worktree entry.
+[[rule]]
+id = "git-worktree-orphan"
+name = "Orphan git worktree folder"
+ecosystem = "git"
+safety = "dangerous"
+markers = [".git"]
+command_only = true
+restore = "The .git file of this folder points to a missing worktree entry. dclean only reports it. Run git worktree repair in the main repo when the repo moved, or check the folder and remove it by hand."
+
+# --- Containers and VMs ---
+
+[[rule]]
+id = "podman"
+name = "Podman unused objects"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.local/share/containers/storage"]
+clean_cmd = "podman system prune --force"
+command_only = true
+restore = "podman system prune removes stopped containers, unused networks, dangling images, and build cache. Volumes stay."
+
+# Off by default: the command deletes every Podman machine and its data.
+[[rule]]
+id = "podman-machine"
+name = "Podman machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.local/share/containers/podman/machine"]
+clean_cmd = "podman machine reset --force"
+command_only = true
+enabled = false
+restore = "Every Podman machine, with its images, containers, and volumes, is lost. You must run podman machine init again."
+
+[[rule]]
+id = "colima"
+name = "Colima VM"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.colima"]
+clean_cmd = "docker system prune --force && colima ssh -- sudo fstrim -a"
+command_only = true
+restore = "docker system prune removes unused objects in the VM, and fstrim gives the free space back to the host. Volumes stay. Colima must run."
+
+# unconfirmed: https://docs.orbstack.dev/faq
+[[rule]]
+id = "orbstack"
+name = "OrbStack data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"]
+clean_cmd = "docker system prune --force"
+command_only = true
+enabled = false
+restore = "The data image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path."
+
+[[rule]]
+id = "lima-cache"
+name = "Lima download cache"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/Library/Caches/lima", "~/.cache/lima"]
+clean_cmd = "limactl prune"
+restore = "Lima downloads the VM images again when it creates an instance."
+
+# unconfirmed: https://lima-vm.io/docs/
+[[rule]]
+id = "lima-instances"
+name = "Lima instances"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.lima"]
+command_only = true
+enabled = false
+restore = "Each instance holds a VM disk. Remove one with limactl delete <instance>; dclean only reports the folder."
+
+# unconfirmed: https://docs.rancherdesktop.io/faq/
+[[rule]]
+id = "rancher-desktop"
+name = "Rancher Desktop"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Application Support/rancher-desktop", "~/.local/share/rancher-desktop"]
+clean_cmd = "docker system prune --force"
+command_only = true
+enabled = false
+restore = "The folder holds the VM. dclean only runs docker system prune in it; a Factory Reset deletes everything."
+
+[[rule]]
+id = "minikube"
+name = "minikube clusters"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.minikube"]
+clean_cmd = "minikube delete --all"
+command_only = true
+restore = "Every minikube cluster and its state is lost. minikube start creates a new cluster."
+
+[[rule]]
+id = "vagrant-boxes"
+name = "Vagrant boxes"
+ecosystem = "containers"
+safety = "caution"
+paths = ["~/.vagrant.d/boxes"]
+clean_cmd = "vagrant box prune"
+command_only = true
+restore = "vagrant box prune removes old versions of each box. Vagrant downloads a box again when a Vagrantfile needs it."
+
+# unconfirmed: https://canonical.com/multipass
+[[rule]]
+id = "multipass"
+name = "Multipass instances"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/snap/multipass/common/data", "/var/root/Library/Application Support/multipassd"]
+command_only = true
+enabled = false
+restore = "Each instance holds a VM disk. Remove one with multipass delete <name> and multipass purge; dclean only reports the folder."
+
+# unconfirmed: https://docs.getutm.app/
+[[rule]]
+id = "utm"
+name = "UTM virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Containers/com.utmapp.UTM/Data/Documents"]
+command_only = true
+enabled = false
+restore = "Each .utm file is a VM with its disk. Delete a VM in the UTM app; dclean only reports the folder."
+
+# unconfirmed: https://tart.run/
+[[rule]]
+id = "tart-cache"
+name = "Tart image cache"
+ecosystem = "containers"
+safety = "caution"
+paths = ["~/.tart/cache/OCIs"]
+clean_cmd = "tart prune"
+command_only = true
+enabled = false
+restore = "Tart downloads the images again when you clone a VM from them."
+
+# unconfirmed: https://tart.run/
+[[rule]]
+id = "tart-vms"
+name = "Tart virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.tart/vms"]
+command_only = true
+enabled = false
+restore = "Each folder is a VM with its disk. Remove one with tart delete <name>; dclean only reports the folder."
+
+[[rule]]
+id = "nix-store"
+name = "Nix store"
+ecosystem = "system"
+safety = "safe"
+paths = ["/nix/store"]
+clean_cmd = "nix-collect-garbage"
+command_only = true
+restore = "nix-collect-garbage removes store paths that no root keeps. Never delete the store by path."
+
+# --- Toolchains and language caches ---
+
+# unconfirmed: https://bun.sh/docs/install/cache
+[[rule]]
+id = "bun-cache"
+name = "bun cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/.bun/install/cache"]
+clean_cmd = "bun pm cache rm"
+enabled = false
+restore = "bun downloads packages again on the next install."
+
+[[rule]]
+id = "deno-cache"
+name = "Deno cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/deno", "~/.cache/deno"]
+clean_cmd = "deno clean"
+restore = "Deno downloads and compiles the modules again on the next run."
+
+# unconfirmed: https://yarnpkg.com/cli/cache/clean
+[[rule]]
+id = "yarn-berry-cache"
+name = "Yarn Berry global cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/.yarn/berry/cache"]
+clean_cmd = "yarn cache clean --all"
+enabled = false
+restore = "Yarn downloads packages again on the next install."
+
+# unconfirmed: https://turborepo.com/docs
+[[rule]]
+id = "turborepo-cache"
+name = "Turborepo global cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/turborepo", "~/.cache/turborepo"]
+enabled = false
+restore = "Turborepo runs the tasks again and fills the cache."
+
+# unconfirmed: https://nx.dev/
+[[rule]]
+id = "nx"
+name = "Nx cache"
+ecosystem = "js"
+safety = "safe"
+markers = ["nx.json"]
+dirs = [".nx"]
+clean_cmd = "nx reset"
+enabled = false
+restore = "Nx runs the tasks again and fills the cache."
+
+# unconfirmed: https://www.electronjs.org/docs/latest/
+[[rule]]
+id = "electron-cache"
+name = "Electron downloads"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/electron", "~/.cache/electron"]
+enabled = false
+restore = "Electron downloads its binaries again on the next install."
+
+# unconfirmed: https://www.electron.build/
+[[rule]]
+id = "electron-builder-cache"
+name = "electron-builder cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/electron-builder", "~/.cache/electron-builder"]
+enabled = false
+restore = "electron-builder downloads its tools again on the next build."
+
+# unconfirmed: https://github.com/nodejs/node-gyp
+[[rule]]
+id = "node-gyp-cache"
+name = "node-gyp headers"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/node-gyp", "~/.cache/node-gyp"]
+enabled = false
+restore = "node-gyp downloads the Node.js headers again on the next native build."
+
+# unconfirmed: https://docs.cypress.io/
+[[rule]]
+id = "cypress-cache"
+name = "Cypress binaries"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/Cypress", "~/.cache/Cypress"]
+clean_cmd = "cypress cache prune"
+enabled = false
+restore = "cypress cache prune keeps the current version. Cypress downloads a removed version again on install."
+
+# unconfirmed: https://pptr.dev/
+[[rule]]
+id = "puppeteer-cache"
+name = "Puppeteer browsers"
+ecosystem = "js"
+safety = "caution"
+paths = ["~/.cache/puppeteer"]
+enabled = false
+restore = "Puppeteer downloads the browsers again on install. The download is large."
+
+# unconfirmed: https://github.com/nvm-sh/nvm
+[[rule]]
+id = "node-versions"
+name = "Node.js versions (nvm, volta)"
+ecosystem = "js"
+safety = "caution"
+paths = ["~/.nvm/versions/node", "~/.volta/tools/image"]
+command_only = true
+enabled = false
+restore = "Remove one version with nvm uninstall <version>; dclean only reports the folder. A project pinned to a removed version breaks."
+
+# unconfirmed: https://rust-lang.github.io/rustup/
+[[rule]]
+id = "rustup-downloads"
+name = "rustup downloads"
+ecosystem = "rust"
+safety = "safe"
+paths = ["~/.rustup/downloads", "~/.rustup/tmp"]
+enabled = false
+restore = "rustup downloads the components again when it needs them."
+
+# unconfirmed: https://rust-lang.github.io/rustup/
+[[rule]]
+id = "rustup-toolchains"
+name = "rustup toolchains"
+ecosystem = "rust"
+safety = "caution"
+paths = ["~/.rustup/toolchains"]
+command_only = true
+enabled = false
+restore = "Remove one toolchain with rustup toolchain uninstall <name>; dclean only reports the folder."
+
+# unconfirmed: https://github.com/mozilla/sccache/blob/main/README.md
+[[rule]]
+id = "sccache"
+name = "sccache"
+ecosystem = "rust"
+safety = "safe"
+paths = ["~/Library/Caches/Mozilla.sccache", "~/.cache/sccache"]
+enabled = false
+restore = "Run sccache --stop-server first. The next builds compile again and fill the cache."
+
+[[rule]]
+id = "ccache"
+name = "ccache"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.ccache", "~/Library/Caches/ccache", "~/.cache/ccache"]
+clean_cmd = "ccache --clear"
+restore = "The next C and C++ builds compile again and fill the cache."
+
+# unconfirmed: https://github.com/bazelbuild/bazelisk
+[[rule]]
+id = "bazelisk"
+name = "Bazelisk downloads"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/Library/Caches/bazelisk", "~/.cache/bazelisk"]
+enabled = false
+restore = "Bazelisk downloads the Bazel versions again."
+
+# unconfirmed: https://buck2.build/
+[[rule]]
+id = "buck2"
+name = "Buck2"
+ecosystem = "system"
+safety = "safe"
+markers = [".buckconfig"]
+dirs = ["buck-out"]
+clean_cmd = "buck2 clean"
+enabled = false
+restore = "The next buck2 build compiles it again."
+
+# unconfirmed: https://www.pantsbuild.org/
+[[rule]]
+id = "pants-cache"
+name = "Pants global cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/Library/Caches/pants", "~/.cache/pants"]
+enabled = false
+restore = "Pants fills the cache again on the next run."
+
+# unconfirmed: https://www.pantsbuild.org/
+[[rule]]
+id = "pants"
+name = "Pants"
+ecosystem = "python"
+safety = "safe"
+markers = ["pants.toml"]
+dirs = [".pants.d"]
+enabled = false
+restore = "Pants writes it again on the next run."
+
+[[rule]]
+id = "conda-pkgs"
+name = "conda package cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/miniconda3/pkgs", "~/miniforge3/pkgs", "~/.conda/pkgs"]
+clean_cmd = "conda clean --all --yes"
+command_only = true
+restore = "conda clean removes tarballs, the index cache, and unused packages. Environments stay."
+
+[[rule]]
+id = "poetry-cache"
+name = "Poetry cache"
+ecosystem = "python"
+safety = "safe"
+paths = [
+  "~/Library/Caches/pypoetry/cache",
+  "~/Library/Caches/pypoetry/artifacts",
+  "~/.cache/pypoetry/cache",
+  "~/.cache/pypoetry/artifacts",
+]
+restore = "Poetry downloads packages again on the next install. Its virtualenvs stay."
+
+# unconfirmed: https://pipx.pypa.io/
+[[rule]]
+id = "pipx-cache"
+name = "pipx cache"
+ecosystem = "python"
+safety = "caution"
+paths = [
+  "~/.local/pipx/.cache",
+  "~/.local/share/pipx/.cache",
+  "~/Library/Application Support/pipx/.cache",
+]
+enabled = false
+restore = "pipx creates the temporary environments again when it runs a tool."
+
+# unconfirmed: https://github.com/pyenv/pyenv
+[[rule]]
+id = "pyenv-cache"
+name = "pyenv download cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/.pyenv/cache"]
+enabled = false
+restore = "pyenv downloads the sources again when it installs a version."
+
+# unconfirmed: https://github.com/pyenv/pyenv
+[[rule]]
+id = "pyenv-versions"
+name = "pyenv Python versions"
+ecosystem = "python"
+safety = "caution"
+paths = ["~/.pyenv/versions"]
+command_only = true
+enabled = false
+restore = "Remove one version with pyenv uninstall -f <version>; dclean only reports the folder."
+
+# unconfirmed: https://hatch.pypa.io/
+[[rule]]
+id = "hatch-cache"
+name = "Hatch environments"
+ecosystem = "python"
+safety = "caution"
+paths = ["~/Library/Caches/hatch", "~/.cache/hatch"]
+clean_cmd = "hatch env prune"
+enabled = false
+restore = "Hatch creates the environments again on the next run."
+
+# unconfirmed: https://pdm-project.org/
+[[rule]]
+id = "pdm-cache"
+name = "PDM cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/Library/Caches/pdm", "~/.cache/pdm"]
+clean_cmd = "pdm cache clear"
+enabled = false
+restore = "PDM downloads packages again on the next install."
+
+[[rule]]
+id = "pre-commit"
+name = "pre-commit hook environments"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/.cache/pre-commit"]
+clean_cmd = "pre-commit gc"
+restore = "pre-commit gc removes repos that no config uses. pre-commit installs a hook again on the next run."
+
+# unconfirmed: https://pytorch.org/docs/stable/hub.html
+[[rule]]
+id = "torch-hub"
+name = "PyTorch hub cache"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.cache/torch"]
+enabled = false
+restore = "Models download again on next use. Some are many GB."
+
+# unconfirmed: https://ollama.com/
+[[rule]]
+id = "ollama-models"
+name = "Ollama models"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.ollama/models", "/usr/share/ollama/.ollama/models"]
+command_only = true
+enabled = false
+restore = "Remove one model with ollama rm <model>; models share blobs, so dclean only reports the folder."
+
+# unconfirmed: https://lmstudio.ai/docs
+[[rule]]
+id = "lmstudio-models"
+name = "LM Studio models"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.lmstudio/models"]
+command_only = true
+enabled = false
+restore = "Delete models in the LM Studio app; dclean only reports the folder."
+
+# unconfirmed: https://github.com/rbenv/rbenv
+[[rule]]
+id = "ruby-versions"
+name = "Ruby versions (rbenv, rvm)"
+ecosystem = "ruby"
+safety = "caution"
+paths = ["~/.rbenv/versions", "~/.rvm/rubies"]
+command_only = true
+enabled = false
+restore = "Remove one version with rbenv uninstall <version>; dclean only reports the folder."
+
+# unconfirmed: https://github.com/rbenv/rbenv
+[[rule]]
+id = "rvm-archives"
+name = "rvm archives"
+ecosystem = "ruby"
+safety = "caution"
+paths = ["~/.rvm/archives"]
+clean_cmd = "rvm cleanup all"
+enabled = false
+restore = "rvm downloads the archives again when it installs a Ruby."
+
+# unconfirmed: https://guides.rubygems.org/command-reference/
+[[rule]]
+id = "gem"
+name = "RubyGems and Bundler cache"
+ecosystem = "ruby"
+safety = "caution"
+paths = ["~/.gem", "~/.bundle/cache"]
+clean_cmd = "gem cleanup"
+command_only = true
+enabled = false
+restore = "gem cleanup removes old versions of installed gems. Bundler installs a removed gem again."
+
+[[rule]]
+id = "mise"
+name = "mise tool versions"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/.local/share/mise/installs", "~/.cache/mise"]
+clean_cmd = "mise prune --tools"
+command_only = true
+restore = "mise prune removes tool versions that no config uses. mise installs a version again when a config needs it."
+
+# unconfirmed: https://asdf-vm.com/
+[[rule]]
+id = "asdf"
+name = "asdf tool versions"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/.asdf/installs", "~/.asdf/downloads"]
+command_only = true
+enabled = false
+restore = "Remove one version with asdf uninstall <tool> <version>; dclean only reports the folder."
+
+# unconfirmed: https://docs.gradle.org/current/userguide/directory_layout.html
+[[rule]]
+id = "gradle-wrapper"
+name = "Gradle wrapper and daemon"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.gradle/wrapper/dists", "~/.gradle/daemon"]
+enabled = false
+restore = "Run gradle --stop first. The wrapper downloads Gradle again on the next build."
+
+# unconfirmed: https://kotlinlang.org/docs/native-overview.html
+[[rule]]
+id = "konan"
+name = "Kotlin/Native"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.konan"]
+enabled = false
+restore = "Kotlin/Native downloads its compiler and dependencies again on the next build."
+
+# unconfirmed: https://get-coursier.io/
+[[rule]]
+id = "coursier"
+name = "Coursier cache"
+ecosystem = "jvm"
+safety = "safe"
+paths = ["~/Library/Caches/Coursier", "~/.cache/coursier"]
+enabled = false
+restore = "Coursier downloads dependencies again on the next resolve."
+
+# unconfirmed: https://clojure.org/reference/deps_edn
+[[rule]]
+id = "clojure-cpcache"
+name = "Clojure global classpath cache"
+ecosystem = "jvm"
+safety = "safe"
+paths = ["~/.clojure/.cpcache"]
+enabled = false
+restore = "The Clojure CLI computes the classpath again."
+
+# unconfirmed: https://clojure.org/reference/deps_edn
+[[rule]]
+id = "clojure"
+name = "Clojure classpath cache"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["deps.edn"]
+dirs = [".cpcache"]
+enabled = false
+restore = "The Clojure CLI computes the classpath again."
+
+# unconfirmed: https://developer.android.com/tools/sdkmanager
+[[rule]]
+id = "android-sdk"
+name = "Android SDK"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/Library/Android/sdk", "~/Android/Sdk"]
+command_only = true
+enabled = false
+restore = "Remove one package with sdkmanager --uninstall <package>; dclean only reports the folder."
+
+# unconfirmed: https://developer.android.com/tools/avdmanager
+[[rule]]
+id = "android-avd"
+name = "Android virtual devices"
+ecosystem = "apple"
+safety = "dangerous"
+paths = ["~/.android/avd"]
+command_only = true
+enabled = false
+restore = "Device data is lost. Remove one device with avdmanager delete avd -n <name>; dclean only reports the folder."
+
+# unconfirmed: https://fvm.app/
+[[rule]]
+id = "fvm"
+name = "FVM Flutter versions"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/fvm/versions"]
+command_only = true
+enabled = false
+restore = "Remove one version with fvm remove <version>; dclean only reports the folder."
+
+# unconfirmed: https://github.com/Carthage/Carthage
+[[rule]]
+id = "carthage-cache"
+name = "Carthage cache"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Caches/org.carthage.CarthageKit"]
+enabled = false
+restore = "Carthage downloads the dependencies again."
+
+# unconfirmed: https://github.com/Carthage/Carthage
+[[rule]]
+id = "carthage"
+name = "Carthage"
+ecosystem = "apple"
+safety = "caution"
+markers = ["Cartfile"]
+dirs = ["Carthage"]
+enabled = false
+restore = "carthage bootstrap checks out and builds the dependencies again."
+
+# unconfirmed: https://opam.ocaml.org/doc/Usage.html
+[[rule]]
+id = "opam"
+name = "opam caches"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.opam"]
+clean_cmd = "opam clean --download-cache --logs --repo-cache"
+command_only = true
+enabled = false
+restore = "opam clean removes downloads, logs, and the repo cache. Switches stay."
+
+[[rule]]
+id = "ghcup-cache"
+name = "ghcup cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.ghcup/cache"]
+clean_cmd = "ghcup gc --cache"
+restore = "ghcup downloads the files again when it installs a tool."
+
+# unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
+[[rule]]
+id = "julia-compiled"
+name = "Julia compiled cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.julia/compiled"]
+enabled = false
+restore = "Julia precompiles the packages again on next use."
+
+# unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
+[[rule]]
+id = "julia-packages"
+name = "Julia packages and artifacts"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/.julia/packages", "~/.julia/artifacts"]
+clean_cmd = "julia -e 'using Pkg; Pkg.gc()'"
+command_only = true
+enabled = false
+restore = "Pkg.gc() removes packages and artifacts that no environment uses."
+
+# unconfirmed: https://rstudio.github.io/renv/
+[[rule]]
+id = "r-cache"
+name = "R cache"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/Library/Caches/org.R-project.R", "~/.cache/R"]
+enabled = false
+restore = "R and renv download and install the packages again."
+
+# --- Editors and apps ---
+
+[[rule]]
+id = "aws-sso-cache"
+name = "AWS SSO cache"
+ecosystem = "cloud"
+safety = "caution"
+paths = ["~/.aws/sso/cache"]
+clean_cmd = "aws sso logout"
+restore = "You must log in again with aws sso login. ~/.aws/config stays."
+
+[[rule]]
+id = "systemd-journal"
+name = "systemd journal"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/log/journal"]
+clean_cmd = "journalctl --vacuum-time=30d"
+command_only = true
+restore = "journalctl removes journal files older than 30 days. Without root it can remove only your own files."
+
+# unconfirmed: https://code.visualstudio.com/docs/setup/uninstall
+[[rule]]
+id = "vscode-cache"
+name = "VS Code and forks: caches and logs"
+ecosystem = "editors"
+safety = "safe"
+paths = [
+  "~/Library/Application Support/Code/CachedData",
+  "~/Library/Application Support/Code/CachedExtensionVSIXs",
+  "~/Library/Application Support/Code/Cache",
+  "~/Library/Application Support/Code/Code Cache",
+  "~/Library/Application Support/Code/GPUCache",
+  "~/Library/Application Support/Code/logs",
+  "~/.config/Code/CachedData",
+  "~/.config/Code/CachedExtensionVSIXs",
+  "~/.config/Code/Cache",
+  "~/.config/Code/Code Cache",
+  "~/.config/Code/GPUCache",
+  "~/.config/Code/logs",
+  "~/Library/Application Support/Cursor/CachedData",
+  "~/Library/Application Support/Cursor/CachedExtensionVSIXs",
+  "~/Library/Application Support/Cursor/Cache",
+  "~/Library/Application Support/Cursor/Code Cache",
+  "~/Library/Application Support/Cursor/GPUCache",
+  "~/Library/Application Support/Cursor/logs",
+  "~/.config/Cursor/CachedData",
+  "~/.config/Cursor/CachedExtensionVSIXs",
+  "~/.config/Cursor/Cache",
+  "~/.config/Cursor/Code Cache",
+  "~/.config/Cursor/GPUCache",
+  "~/.config/Cursor/logs",
+  "~/Library/Application Support/Windsurf/CachedData",
+  "~/Library/Application Support/Windsurf/CachedExtensionVSIXs",
+  "~/Library/Application Support/Windsurf/Cache",
+  "~/Library/Application Support/Windsurf/Code Cache",
+  "~/Library/Application Support/Windsurf/GPUCache",
+  "~/Library/Application Support/Windsurf/logs",
+  "~/.config/Windsurf/CachedData",
+  "~/.config/Windsurf/CachedExtensionVSIXs",
+  "~/.config/Windsurf/Cache",
+  "~/.config/Windsurf/Code Cache",
+  "~/.config/Windsurf/GPUCache",
+  "~/.config/Windsurf/logs",
+  "~/Library/Application Support/VSCodium/CachedData",
+  "~/Library/Application Support/VSCodium/CachedExtensionVSIXs",
+  "~/Library/Application Support/VSCodium/Cache",
+  "~/Library/Application Support/VSCodium/Code Cache",
+  "~/Library/Application Support/VSCodium/GPUCache",
+  "~/Library/Application Support/VSCodium/logs",
+  "~/.config/VSCodium/CachedData",
+  "~/.config/VSCodium/CachedExtensionVSIXs",
+  "~/.config/VSCodium/Cache",
+  "~/.config/VSCodium/Code Cache",
+  "~/.config/VSCodium/GPUCache",
+  "~/.config/VSCodium/logs",
+]
+enabled = false
+restore = "Quit the editor first. It writes the caches again on the next start. Settings in User/ stay."
+
+# unconfirmed: https://zed.dev/docs
+[[rule]]
+id = "zed-cache"
+name = "Zed caches and language servers"
+ecosystem = "editors"
+safety = "safe"
+paths = ["~/Library/Caches/Zed", "~/.cache/zed", "~/.local/share/zed/languages"]
+enabled = false
+restore = "Zed downloads the language servers again. ~/.config/zed and conversations stay."
+
+# unconfirmed: https://neovim.io/doc/user/starting.html
+[[rule]]
+id = "neovim-plugins"
+name = "Neovim plugins and cache"
+ecosystem = "editors"
+safety = "caution"
+paths = ["~/.local/share/nvim/lazy", "~/.local/share/nvim/mason", "~/.cache/nvim"]
+enabled = false
+restore = "The plugin manager installs the plugins again on the next start. shada, undo, and swap files are not touched."
+
+# unconfirmed: https://www.gnu.org/software/emacs/manual/
+[[rule]]
+id = "emacs-eln-cache"
+name = "Emacs native compilation cache"
+ecosystem = "editors"
+safety = "safe"
+paths = ["~/.emacs.d/eln-cache"]
+enabled = false
+restore = "Emacs compiles the packages again."
+
+# unconfirmed: https://www.gnu.org/software/emacs/manual/
+[[rule]]
+id = "emacs-packages"
+name = "Emacs package builds"
+ecosystem = "editors"
+safety = "caution"
+paths = ["~/.emacs.d/straight/build", "~/.emacs.d/elpa"]
+enabled = false
+restore = "The package manager installs or builds the packages again. straight/repos (local clones) is not touched."
+
+# unconfirmed: https://developer.apple.com/forums/thread/837906
+[[rule]]
+id = "simulator-devices"
+name = "Unavailable simulator devices"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Developer/CoreSimulator/Devices"]
+clean_cmd = "xcrun simctl delete unavailable"
+command_only = true
+enabled = false
+restore = "xcrun simctl delete unavailable removes only devices whose runtime is gone."
+
+# unconfirmed: https://developer.apple.com/forums/thread/837906
+[[rule]]
+id = "simulator-runtimes"
+name = "Simulator runtimes"
+ecosystem = "apple"
+safety = "caution"
+paths = ["/Library/Developer/CoreSimulator/Volumes", "~/Library/Developer/CoreSimulator/Caches"]
+command_only = true
+enabled = false
+restore = "Remove one runtime with xcrun simctl runtime delete <id>; dclean only reports the folder. The download is large."
+
+# unconfirmed: https://developer.apple.com/documentation/xcode
+[[rule]]
+id = "xcode-extra-caches"
+name = "Xcode extra caches"
+ecosystem = "apple"
+safety = "safe"
+paths = [
+  "~/Library/Developer/Xcode/DocumentationCache",
+  "~/Library/Developer/Xcode/UserData/Previews",
+  "~/Library/Developer/Xcode/watchOS DeviceSupport",
+  "~/Library/Developer/Xcode/tvOS DeviceSupport",
+  "~/Library/Caches/com.apple.dt.Xcode",
+]
+enabled = false
+restore = "Xcode writes these again when it needs them."
+
+# unconfirmed: https://cloud.google.com/sdk/docs/configurations
+[[rule]]
+id = "gcloud-logs"
+name = "gcloud logs"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.config/gcloud/logs"]
+enabled = false
+restore = "gcloud writes new logs. Credentials stay."
+
+# unconfirmed: https://learn.microsoft.com/cli/azure/
+[[rule]]
+id = "azure-cli-logs"
+name = "Azure CLI logs"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.azure/logs", "~/.azure/commands", "~/.azure/telemetry"]
+enabled = false
+restore = "The Azure CLI writes new logs. msal_token_cache files stay."
+
+# unconfirmed: https://kubernetes.io/docs/reference/kubectl/
+[[rule]]
+id = "kubectl-cache"
+name = "kubectl cache"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.kube/cache"]
+enabled = false
+restore = "kubectl fetches the API discovery data again. ~/.kube/config stays."
+
+# unconfirmed: https://helm.sh/docs/
+[[rule]]
+id = "helm-cache"
+name = "Helm cache"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/Library/Caches/helm", "~/.cache/helm"]
+enabled = false
+restore = "helm repo update fills the cache again."
+
+# unconfirmed: https://www.pulumi.com/docs/
+[[rule]]
+id = "pulumi-plugins"
+name = "Pulumi plugins"
+ecosystem = "cloud"
+safety = "caution"
+paths = ["~/.pulumi/plugins"]
+clean_cmd = "pulumi plugin rm --all"
+command_only = true
+enabled = false
+restore = "Pulumi downloads the plugins again on the next run. Credentials and local state stay."
+
+# unconfirmed: https://developer.hashicorp.com/packer/docs
+[[rule]]
+id = "packer-plugins"
+name = "Packer plugins"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.packer.d/plugins"]
+enabled = false
+restore = "packer init downloads the plugins again."
+
+# unconfirmed: https://developer.hashicorp.com/packer/docs
+[[rule]]
+id = "packer-cache"
+name = "Packer cache"
+ecosystem = "cloud"
+safety = "safe"
+markers = ["*.pkr.hcl"]
+dirs = ["packer_cache"]
+enabled = false
+restore = "Packer downloads the ISO files again on the next build."
+
+# unconfirmed: https://docs.continue.dev/
+[[rule]]
+id = "continue-index"
+name = "Continue index and logs"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.continue/index", "~/.continue/logs"]
+enabled = false
+restore = "Continue indexes the code again. Sessions and config stay."
+
+# unconfirmed: https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs
+[[rule]]
+id = "macos-crash-reports"
+name = "macOS crash reports"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/Library/Logs/DiagnosticReports"]
+enabled = false
+restore = "Crash reports do not come back. New crashes write new reports."
+
+# unconfirmed: https://www.freedesktop.org/software/systemd/man/latest/systemd-coredump.html
+[[rule]]
+id = "linux-coredumps"
+name = "Linux core dumps"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/lib/systemd/coredump"]
+clean_cmd = "systemd-tmpfiles --clean"
+command_only = true
+enabled = false
+restore = "Core dumps do not come back. The command needs root."
+
+# unconfirmed: https://manpages.debian.org/apt-get
+[[rule]]
+id = "apt-cache"
+name = "apt package cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/cache/apt/archives"]
+clean_cmd = "sudo apt-get clean"
+command_only = true
+enabled = false
+restore = "apt downloads packages again when it installs them. The command needs root."
+
+# unconfirmed: https://dnf.readthedocs.io/en/latest/command_ref.html
+[[rule]]
+id = "dnf-cache"
+name = "dnf package cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/cache/dnf"]
+clean_cmd = "sudo dnf clean all"
+command_only = true
+enabled = false
+restore = "dnf downloads metadata and packages again. The command needs root."
+
+# unconfirmed: https://wiki.archlinux.org/title/Pacman
+[[rule]]
+id = "pacman-cache"
+name = "pacman package cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/cache/pacman/pkg"]
+clean_cmd = "paccache -r"
+command_only = true
+enabled = false
+restore = "paccache -r keeps the three newest versions of each package. The command needs root."
+
+# unconfirmed: https://docs.flatpak.org/en/latest/flatpak-command-reference.html
+[[rule]]
+id = "flatpak-unused"
+name = "Unused Flatpak runtimes"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.local/share/flatpak", "/var/lib/flatpak"]
+clean_cmd = "flatpak uninstall --unused"
+command_only = true
+enabled = false
+restore = "flatpak uninstall --unused removes runtimes that no app uses."
+
+# unconfirmed: https://snapcraft.io/docs
+[[rule]]
+id = "snap-revisions"
+name = "Old snap revisions"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/lib/snapd/snaps"]
+command_only = true
+enabled = false
+restore = "Remove one revision with sudo snap remove <name> --revision=<n>; dclean only reports the folder."

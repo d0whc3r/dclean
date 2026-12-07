@@ -23,6 +23,31 @@ pub struct Node {
     pub parent: u32,
     pub descendants: u32,
     pub is_dir: bool,
+    /// A directory that holds a valid `CACHEDIR.TAG`. This flag fits in the padding of the
+    /// node, so it adds no byte per node.
+    pub cache_tag: bool,
+}
+
+/// The first bytes of a valid `CACHEDIR.TAG` file (https://bford.info/cachedir/).
+pub const CACHEDIR_SIGNATURE: &[u8; 43] = b"Signature: 8a477f597d28d172789f06886806bc55";
+
+/// True when the regular file `path`, which `meta` (not following symlinks) describes,
+/// starts with the `CACHEDIR.TAG` signature. A symlinked tag or a file that was replaced
+/// after `meta` was read is refused.
+fn has_cachedir_signature(path: &Path, meta: &fs::Metadata) -> bool {
+    use std::io::Read;
+    if !meta.is_file() {
+        return false;
+    }
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    // The open follows a symlink, so the file must be the same one that the scan saw.
+    let same = file
+        .metadata()
+        .is_ok_and(|m| m.dev() == meta.dev() && m.ino() == meta.ino());
+    let mut head = [0u8; 43];
+    same && file.read_exact(&mut head).is_ok() && &head == CACHEDIR_SIGNATURE
 }
 
 #[derive(Debug, Default)]
@@ -163,6 +188,7 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> 
         parent: NO_PARENT,
         descendants: 0,
         is_dir: true,
+        cache_tag: false,
     }];
     if ctx.cancel.load(Ordering::Relaxed) {
         return nodes;
@@ -183,6 +209,10 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> 
             continue;
         };
         let name: Box<str> = entry.file_name().to_string_lossy().into();
+        // Only a folder with an entry named CACHEDIR.TAG pays for the 43-byte read.
+        if &*name == "CACHEDIR.TAG" && has_cachedir_signature(&entry.path(), &meta) {
+            nodes[0].cache_tag = true;
+        }
         if meta.is_dir() {
             if meta.dev() == ctx.dev {
                 subdirs.push((entry.path(), name, meta));
@@ -195,6 +225,7 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> 
             parent: 0,
             descendants: 0,
             is_dir: false,
+            cache_tag: false,
         });
     }
 
@@ -266,6 +297,37 @@ mod tests {
             .unwrap();
         let sum: u64 = tree.children(a).map(|i| tree.nodes[i as usize].size).sum();
         assert!(tree.nodes[a as usize].size >= sum);
+    }
+
+    #[test]
+    fn cachedir_tag_marks_only_a_regular_signed_tag() {
+        let dir = std::env::temp_dir().join(format!("dclean-tag-{}", std::process::id()));
+        for d in ["good", "bad", "link", "plain"] {
+            fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let mut tag = CACHEDIR_SIGNATURE.to_vec();
+        tag.extend_from_slice(b"\n# a cache\n");
+        fs::write(dir.join("good/CACHEDIR.TAG"), &tag).unwrap();
+        fs::write(dir.join("bad/CACHEDIR.TAG"), b"Signature: wrong").unwrap();
+        std::os::unix::fs::symlink(dir.join("good/CACHEDIR.TAG"), dir.join("link/CACHEDIR.TAG"))
+            .unwrap();
+
+        let tree = scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let tagged = |name: &str| {
+            tree.nodes
+                .iter()
+                .find(|n| &*n.name == name)
+                .unwrap()
+                .cache_tag
+        };
+        assert!(tagged("good"));
+        assert!(!tagged("bad"), "a wrong signature is not a tag");
+        assert!(!tagged("link"), "a symlinked tag is not followed");
+        assert!(!tagged("plain"));
+        // The flag fits in the padding: a node stays 40 bytes on 64-bit targets.
+        assert_eq!(std::mem::size_of::<Node>(), 40);
     }
 
     #[test]

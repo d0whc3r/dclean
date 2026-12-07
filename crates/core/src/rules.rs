@@ -41,11 +41,33 @@ pub struct Rule {
     /// A rule file can ship a rule switched off, for example a rule proposed by an AI client.
     #[serde(default = "enabled_default")]
     pub enabled: bool,
+    /// Skips a candidate modified fewer than this many days ago. 0 keeps every candidate.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_age_days: u32,
+    /// Skips a candidate smaller than this many bytes. 0 keeps every candidate.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_size: u64,
+    /// The rule cleans only with `clean_cmd`. dclean never moves or deletes the folder by path.
+    /// Without `clean_cmd`, the rule only reports the folder.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub command_only: bool,
 }
 
 fn enabled_default() -> bool {
     true
 }
+
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// The id of the built-in rule for a folder with a valid `CACHEDIR.TAG` that no other rule
+/// matches.
+pub const CACHEDIR_TAG_RULE: &str = "cachedir-tag";
 
 impl Rule {
     /// Existing global cache paths of this rule on this machine.
@@ -132,17 +154,26 @@ pub fn find_artifacts<'r>(tree: &Tree, rules: &'r [Rule]) -> Vec<Match<'r>> {
     let mut i = 1;
     while i < tree.nodes.len() {
         let node = &tree.nodes[i];
-        let matched = (node.is_dir && node.parent != NO_PARENT)
-            .then(|| {
-                rules.iter().find_map(|r| {
-                    if !r.dirs.iter().any(|d| **d == *node.name) {
-                        return None;
-                    }
-                    tree.children(node.parent)
-                        .find(|&s| r.matches_marker(&tree.nodes[s as usize].name))
-                        .map(|marker| (r, marker))
-                })
+        let named = || {
+            rules.iter().find_map(|r| {
+                if !r.dirs.iter().any(|d| **d == *node.name) {
+                    return None;
+                }
+                tree.children(node.parent)
+                    .find(|&s| r.matches_marker(&tree.nodes[s as usize].name))
+                    .map(|marker| (r, marker))
             })
+        };
+        // A tag is only a hint, so a named rule wins over it.
+        let tagged = || {
+            let rule = rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE)?;
+            let tag = tree
+                .children(i as u32)
+                .find(|&c| &*tree.nodes[c as usize].name == "CACHEDIR.TAG")?;
+            Some((rule, tag))
+        };
+        let matched = (node.is_dir && node.parent != NO_PARENT)
+            .then(|| named().or_else(|| node.cache_tag.then(tagged).flatten()))
             .flatten();
         match matched {
             Some((rule, marker)) => {
@@ -162,6 +193,7 @@ pub fn find_artifacts<'r>(tree: &Tree, rules: &'r [Rule]) -> Vec<Match<'r>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::worktree::{ORPHAN_RULE, PRUNABLE_RULE};
     use std::fs;
 
     #[test]
@@ -169,10 +201,92 @@ mod tests {
         let rules = builtin_rules();
         assert!(rules.iter().any(|r| r.id == "cargo"));
         assert!(rules.iter().all(|r| {
-            (!r.dirs.is_empty() || !r.paths.is_empty())
+            (!r.dirs.is_empty()
+                || !r.paths.is_empty()
+                || [CACHEDIR_TAG_RULE, PRUNABLE_RULE, ORPHAN_RULE].contains(&r.id.as_str()))
                 && !r.ecosystem.is_empty()
                 && !r.restore.is_empty()
         }));
+    }
+
+    #[test]
+    fn research_rules_from_unconfirmed_rows_are_off() {
+        let rules = builtin_rules();
+        let mut ids: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), rules.len(), "rule ids are unique");
+
+        // Each rule after a "# unconfirmed:" comment ships switched off.
+        let text = include_str!("rules.toml");
+        let mut unconfirmed = 0;
+        for (n, line) in text.lines().enumerate() {
+            if !line.starts_with("# unconfirmed: https://") {
+                continue;
+            }
+            let id = text
+                .lines()
+                .skip(n)
+                .find_map(|l| l.strip_prefix("id = \""))
+                .and_then(|l| l.strip_suffix('"'))
+                .unwrap();
+            let rule = rules.iter().find(|r| r.id == id).unwrap();
+            assert!(!rule.enabled, "{id} comes from an unconfirmed row");
+            unconfirmed += 1;
+        }
+        assert!(unconfirmed >= 60, "found {unconfirmed} unconfirmed rules");
+        // Rules from confirmed rows stay on.
+        for id in [
+            "deno-cache",
+            "ccache",
+            "conda-pkgs",
+            "pre-commit",
+            "ghcup-cache",
+            "nix-store",
+        ] {
+            assert!(rules.iter().any(|r| r.id == id && r.enabled), "{id}");
+        }
+    }
+
+    #[test]
+    fn cachedir_tag_folder_without_rule_is_a_candidate() {
+        let dir = std::env::temp_dir().join(format!("dclean-tagrule-{}", std::process::id()));
+        let mut tag = crate::tree::CACHEDIR_SIGNATURE.to_vec();
+        tag.push(b'\n');
+        // A tagged folder that no rule names, and a Cargo target that also has a tag.
+        fs::create_dir_all(dir.join("tool/cache/blobs")).unwrap();
+        fs::write(dir.join("tool/cache/CACHEDIR.TAG"), &tag).unwrap();
+        fs::create_dir_all(dir.join("crate/target")).unwrap();
+        fs::write(dir.join("crate/Cargo.toml"), "").unwrap();
+        fs::write(dir.join("crate/target/CACHEDIR.TAG"), &tag).unwrap();
+
+        let tree = crate::scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let rules = builtin_rules();
+        let found = find_artifacts(&tree, &rules);
+        let rule_of = |end: &str| {
+            found
+                .iter()
+                .find(|m| tree.path(m.node).ends_with(end))
+                .map(|m| m.rule.id.as_str())
+        };
+        assert_eq!(rule_of("tool/cache"), Some(CACHEDIR_TAG_RULE));
+        assert_eq!(rule_of("crate/target"), Some("cargo"));
+        let tag_rule = rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE).unwrap();
+        assert_eq!(tag_rule.name, "Tagged cache, no rule");
+
+        // Switched off, the tag rule finds nothing.
+        let without: Vec<Rule> = rules
+            .into_iter()
+            .filter(|r| r.id != CACHEDIR_TAG_RULE)
+            .collect();
+        let found = find_artifacts(&tree, &without);
+        assert!(
+            !found
+                .iter()
+                .any(|m| tree.path(m.node).ends_with("tool/cache"))
+        );
     }
 
     #[test]

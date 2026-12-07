@@ -287,6 +287,9 @@ impl Server {
             clean_cmd: args.clean_cmd,
             restore: args.restore,
             enabled: false,
+            min_age_days: 0,
+            min_size: 0,
+            command_only: false,
         };
         let rules_dir = self.dir.join("rules.d");
         let file = rules_dir.join(format!("proposed-{}.toml", rule.id));

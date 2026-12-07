@@ -14,6 +14,8 @@ roots = ["~/projects"]
 [rules]
 # Ids of rules to switch off, for example ["python-venv"].
 # Add your own or your team's rules as *.toml files in the rules.d folder next to this file.
+# A rule file uses the format of the built-in rules.toml. min_age_days and min_size skip
+# candidates that are younger or smaller, for example min_age_days = 30, min_size = 104857600.
 disabled = []
 
 [mcp]
