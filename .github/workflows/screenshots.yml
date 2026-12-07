@@ -1,0 +1,42 @@
+name: Screenshots
+
+# Writes the screenshots of the docs (apps/docs/src/assets/screenshots) with Playwright, and opens a
+# pull request when they change. Rendering differs by OS, so only this workflow makes the committed
+# images. Run it by hand after a change to the UI: Actions > Screenshots > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  HUSKY: '0'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: screenshots
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @dclean/docs exec playwright install --with-deps chromium
+      - name: Write the screenshots
+        run: make screenshots
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          branch: docs/screenshots
+          commit-message: 'docs: update the screenshots'
+          title: 'docs: update the screenshots'
+          body: The Screenshots workflow wrote these images from the current UI.
+          add-paths: apps/docs/src/assets/screenshots/*.png

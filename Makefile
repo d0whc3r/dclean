@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install setup-rust dev dev-web web cli build build-web build-docs docs-cli docs-cli-check clean \
+.PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
 	lint lint-js lint-rust typecheck check ci ci-js ci-rust test test-js test-rust deps audit
 
@@ -33,6 +33,10 @@ build-web: ## Typecheck and build the frontend into apps/desktop/dist
 
 build-docs: ## Build the docs site into apps/docs/dist; a broken link fails the build
 	pnpm --filter @dclean/docs build
+
+screenshots: build-web ## Write the docs screenshots: build dclean, then run Playwright on a fixture tree
+	cargo build --locked --release -p dclean
+	pnpm --filter @dclean/docs screenshots
 
 docs-cli: ## Write the CLI reference page of the docs site from the clap help
 	apps/docs/scripts/cli-reference.sh

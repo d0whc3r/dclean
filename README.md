@@ -6,7 +6,7 @@ dclean finds and cleans developer caches and build artifacts on macOS and Linux.
 
 It shows where the disk space goes, and it proposes only the folders that a rule proves are safe to clean, such as `target/` next to `Cargo.toml`. It moves folders to the Trash by default. Use it as a CLI, a desktop app, a web UI, or an MCP server for AI clients.
 
-<!-- ponytail: no screenshot yet. Add src/assets/screenshots from the Playwright project of issue #2. -->
+![The Overview tab of dclean: the space you can get back, the disk, and the largest items](apps/docs/src/assets/screenshots/overview-dark.png)
 
 ## Install
 
