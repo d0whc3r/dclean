@@ -25,7 +25,14 @@ export const candidatesQuery = queryOptions({
 
 export const cachesQuery = queryOptions({ queryKey: ['caches'], queryFn: () => api.listCaches() })
 
-export const rulesQuery = queryOptions({ queryKey: ['rules'], queryFn: () => api.listRules() })
+export const rulesQuery = queryOptions({
+  queryKey: ['rules'],
+  // `list_rules` counts the caches of the last `list_caches`, so the caches are listed first.
+  queryFn: async ({ client }) => {
+    await client.query({ ...cachesQuery, staleTime: 'static' })
+    return api.listRules()
+  },
+})
 
 export const diskQuery = queryOptions({ queryKey: ['disk'], queryFn: () => api.diskUsage() })
 

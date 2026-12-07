@@ -110,7 +110,7 @@ export function Inspector(props: InspectorProps) {
     <Card
       role="region"
       aria-label="Selected item"
-      className="sticky top-[calc(3.5rem+1rem)] grid gap-4 p-4 max-xl:static"
+      className="sticky top-[calc(6.5rem+1rem)] grid gap-4 p-4 max-xl:static"
     >
       <Boundary resetKey={props.candidate.path}>
         <InspectorBody {...props} />

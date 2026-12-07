@@ -8,7 +8,7 @@ import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
 import { rulesQuery, throwWhenEmpty } from '@/lib/queries'
 
-import { RuleTable } from './RuleTable'
+import { RuleGroup, RuleTable } from './RuleTable'
 
 type Kind = 'all' | RuleView['kind']
 
@@ -35,6 +35,8 @@ export function Rules() {
     return <SectionPending label="Reading the rules" />
   }
   const shown = rules.filter((rule) => kind === 'all' || rule.kind === kind)
+  const found = shown.filter((rule) => rule.found_count > 0)
+  const other = shown.filter((rule) => rule.found_count === 0)
 
   return (
     <section aria-labelledby="rules-h" className="grid content-start gap-4">
@@ -56,7 +58,18 @@ export function Rules() {
       <div>
         <Segmented label="Rule kind" value={kind} options={KINDS} onValueChange={setKind} />
       </div>
-      <RuleTable rules={shown} />
+      <RuleGroup id="rules-found" title="Found on this machine" count={found.length}>
+        {found.length > 0 ? (
+          <RuleTable rules={found} />
+        ) : (
+          <p className="text-muted-foreground">
+            No rule found anything yet. Scan a folder, or open Tool caches to measure the caches.
+          </p>
+        )}
+      </RuleGroup>
+      <RuleGroup id="rules-other" title="Other rules in dclean" count={other.length}>
+        <RuleTable rules={other} />
+      </RuleGroup>
       <p className="text-xs text-muted-foreground">
         Project rules come from kondo (MIT). Tool cache paths are not yet checked against each
         tool’s documentation.

@@ -1,4 +1,5 @@
 import type { RuleView } from '@dclean/api'
+import { Badge } from '@dclean/ui/components/badge'
 import { Card } from '@dclean/ui/components/card'
 import { Switch } from '@dclean/ui/components/switch'
 import {
@@ -10,6 +11,7 @@ import {
   TableRow,
 } from '@dclean/ui/components/table'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
+import type { ReactNode } from 'react'
 
 import { RuleCell } from '@/components/data'
 import { useSetRuleEnabled } from '@/lib/clean-actions'
@@ -42,6 +44,26 @@ function Found({ rule }: { rule: RuleView }) {
   )
 }
 
+/** A titled group of rules, with the number of rules in it. */
+export function RuleGroup(props: {
+  id: string
+  title: string
+  count: number
+  children: ReactNode
+}) {
+  return (
+    <section aria-labelledby={props.id} className="grid gap-2">
+      <h2 id={props.id} className="m-0 flex items-center gap-2 text-base font-medium">
+        {props.title}
+        <Badge variant="secondary" className="measured">
+          {formatCount(props.count)}
+        </Badge>
+      </h2>
+      {props.children}
+    </section>
+  )
+}
+
 /** The table of rules, with a switch that turns each rule on or off. */
 export function RuleTable({ rules }: { rules: RuleView[] }) {
   const setEnabled = useSetRuleEnabled()
@@ -67,7 +89,6 @@ export function RuleTable({ rules }: { rules: RuleView[] }) {
               <TableCell>
                 <Switch
                   checked={rule.enabled}
-                  disabled={setEnabled.isPending}
                   onCheckedChange={(enabled) => setEnabled.mutate({ id: rule.id, enabled })}
                   aria-label={`Use the rule ${rule.name}`}
                 />

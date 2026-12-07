@@ -53,7 +53,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: ScanPro
   const cancel = useCancelScan()
 
   return (
-    <header className="sticky top-0 z-[300] flex h-14 items-center gap-4 border-b bg-muted px-6">
+    <header className="flex h-14 items-center gap-4 border-b bg-muted px-6">
       <Link
         to="/"
         aria-label="dclean overview"

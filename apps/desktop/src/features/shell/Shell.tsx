@@ -33,9 +33,11 @@ export function Shell() {
     )
   }
   return (
-    <div className="grid min-h-dvh grid-rows-[auto_auto_1fr]">
-      <TopBar state={state.data} progress={progress} />
-      <Tabs />
+    <div className="grid min-h-dvh grid-rows-[auto_1fr]">
+      <div className="sticky top-0 z-[300]">
+        <TopBar state={state.data} progress={progress} />
+        <Tabs />
+      </div>
       <main className="min-w-0 p-6">
         <Outlet />
       </main>

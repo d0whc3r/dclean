@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { formatBytes, splitPath } from './format.ts'
+import { cachesQuery, candidatesQuery, rulesQuery, stateQuery } from './queries.ts'
 
 export function cleanMessage(results: CleanResult[], method: Method): string {
   const done = results.filter((result) => result.ok)
@@ -56,15 +57,43 @@ export function useExclude() {
 }
 
 /** Switches a rule on or off through `[rules] disabled` in config.toml. */
+const RULE_TOGGLE = ['set-rule-enabled']
+
+/**
+ * Switches a rule on or off. The switch moves at once; a failed call reads the rules again.
+ * It does not read the tool caches again, because `list_caches` measures each cache on disk.
+ */
 export function useSetRuleEnabled() {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: RULE_TOGGLE,
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       api.setRuleEnabled(id, enabled),
-    onSuccess: (_result, { enabled }) =>
-      toast(enabled ? 'The rule is on. Rescan to see what it finds.' : 'The rule is off.'),
+    onMutate: async ({ id, enabled }) => {
+      await queryClient.cancelQueries({ queryKey: rulesQuery.queryKey })
+      queryClient.setQueryData(rulesQuery.queryKey, (rules) =>
+        rules?.map((rule) => (rule.id === id ? { ...rule, enabled } : rule)),
+      )
+    },
+    onSuccess: (_result, { id, enabled }) => {
+      if (!enabled) {
+        // The app dropped the caches of the rule; drop them here too.
+        queryClient.setQueryData(cachesQuery.queryKey, (caches) =>
+          caches?.filter((cache) => cache.rule_id !== id),
+        )
+      }
+      toast(enabled ? 'The rule is on. Rescan to see what it finds.' : 'The rule is off.')
+    },
     onError: (error) => toast(`The rule did not change: ${error.message}`),
-    onSettled: () => queryClient.invalidateQueries(),
+    onSettled: () => {
+      // A read during another toggle could bring back the old state of that rule.
+      if (queryClient.isMutating({ mutationKey: RULE_TOGGLE }) > 1) {
+        return
+      }
+      for (const query of [rulesQuery, candidatesQuery, stateQuery]) {
+        void queryClient.invalidateQueries({ queryKey: query.queryKey })
+      }
+    },
   })
 }
 
