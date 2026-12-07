@@ -1,3 +1,4 @@
+import { api, hasFolderDialog } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import {
   Dialog,
@@ -14,6 +15,8 @@ import { Label } from '@dclean/ui/components/label'
 import { Folder } from 'lucide-react'
 import { useState } from 'react'
 
+import { FolderBrowser } from './FolderBrowser'
+
 /** The scan root in the top bar. It opens a form to scan another folder. */
 export function ScopeDialog({
   root,
@@ -23,9 +26,33 @@ export function ScopeDialog({
   onScan: (root: string | null) => void
 }) {
   const [open, setOpen] = useState(false)
+  const [value, setValue] = useState(root)
+  const [browsing, setBrowsing] = useState(false)
+  // An empty field scans the config root.
+  const typed = value.trim() === '' ? null : value.trim()
+
+  async function browse() {
+    if (!hasFolderDialog()) {
+      setBrowsing((b) => !b)
+      return
+    }
+    const picked = await api.pickFolder(value)
+    if (picked !== null) {
+      setValue(picked)
+    }
+  }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) {
+          setValue(root)
+          setBrowsing(false)
+        }
+      }}
+    >
       <DialogTrigger
         render={
           <Button
@@ -40,11 +67,10 @@ export function ScopeDialog({
       </DialogTrigger>
       <DialogContent>
         <form
-          className="grid gap-4"
+          className="grid min-w-0 gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            const value = new FormData(event.currentTarget).get('root')
-            onScan(typeof value === 'string' && value.trim() !== '' ? value.trim() : null)
+            onScan(typed)
             setOpen(false)
           }}
         >
@@ -57,15 +83,30 @@ export function ScopeDialog({
           </DialogHeader>
           <div className="grid gap-2">
             <Label htmlFor="scan-root">Folder to scan</Label>
-            <Input
-              id="scan-root"
-              name="root"
-              defaultValue={root}
-              autoComplete="off"
-              spellCheck={false}
-              className="measured"
-            />
+            <div className="flex gap-2">
+              <Input
+                id="scan-root"
+                name="root"
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                className="measured"
+              />
+              <Button type="button" variant="outline" onClick={() => void browse()}>
+                Browse
+              </Button>
+            </div>
           </div>
+          {browsing && (
+            <FolderBrowser
+              start={typed}
+              onPick={(path) => {
+                setValue(path)
+                setBrowsing(false)
+              }}
+            />
+          )}
           <DialogFooter>
             <DialogClose render={<Button variant="outline">Cancel</Button>} />
             <Button type="submit">Scan</Button>

@@ -222,6 +222,11 @@ struct PathArgs {
 }
 
 #[derive(Deserialize)]
+struct FolderArgs {
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct ExcludeArgs {
     path: String,
     kind: ExcludeKind,
@@ -289,6 +294,9 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage()?),
         "history" => reply(app.history()),
+        "list_folders" => reply(dclean_app::list_folders(
+            args::<FolderArgs>(value)?.path.as_deref(),
+        )?),
         "report_ui_state" => {
             app.report_ui_state(args::<UiStateArgs>(value)?.state);
             reply(())

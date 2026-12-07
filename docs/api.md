@@ -40,6 +40,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `get_config` | none | `ConfigView` | The effective config and the config folder. |
 | `disk_usage` | none | `DiskUsage` | Total, used, and free bytes of the volume of the root. |
 | `history` | none | `HistoryEntry[]` | The cleanups of this session, newest first. |
+| `list_folders` | `{ path: string \| null }` | `FolderList` | The sub-folders of an absolute path (the home folder when `null`), sorted by name, for the folder browser of the web UI. It lists no files and does not follow symlinks: it skips a symlink to a folder and refuses a symlink as `path`. The desktop app picks a folder with the native dialog of `tauri-plugin-dialog` (`api.pickFolder`) and does not need it. |
 | `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
 
 ## Events
@@ -71,6 +72,7 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `CommandOutput { command, status: number | null, stdout, stderr }`
 - `ConfigView { dir: string, config: Config }`
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
+- `FolderList { path, parent: string | null, folders: Folder[] }` and `Folder { name, path, readable: boolean }`. `parent` is `null` at `/`; `readable` is `false` when dclean cannot list the folder.
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
 - `JobRequest { path: string, action: 'trash' | 'delete' | 'command' }`
 - `Job { id: number, path, action, state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled', freed_bytes, error: string | null, output: string[] }`. `output` holds the last 200 lines of a clean command, stdout and stderr together.

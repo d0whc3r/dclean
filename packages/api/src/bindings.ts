@@ -24,6 +24,7 @@ export const commands = {
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", undefined, options)),
 	history: (options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", undefined, options)),
+	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };
 
@@ -117,6 +118,22 @@ export type Filter = {
 	safety: Safety[] | null,
 	ecosystem: string | null,
 	min_bytes: number | null,
+};
+
+/**  A sub-folder in a [`FolderList`]. */
+export type Folder = {
+	name: string,
+	path: string,
+	/**  False when dclean cannot list this folder. */
+	readable: boolean,
+};
+
+/**  The sub-folders of `path`, sorted by name. */
+export type FolderList = {
+	path: string,
+	/**  `None` at `/`. */
+	parent: string | null,
+	folders: Folder[],
 };
 
 export type GuiRequest = { cmd: "state" } | 

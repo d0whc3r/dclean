@@ -2,6 +2,7 @@
 // desktop app, HTTP and Server-Sent Events when `dclean web` serves the UI (docs/api.md).
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { open } from '@tauri-apps/plugin-dialog'
 
 import type {
   AppState,
@@ -12,6 +13,7 @@ import type {
   DiskUsage,
   Event,
   ExcludeKind,
+  FolderList,
   GuiRequest,
   GuiState,
   HistoryEntry,
@@ -30,6 +32,11 @@ let token: string | null = null
 
 function isTauri(): boolean {
   return '__TAURI_INTERNALS__' in window
+}
+
+/** True in the desktop app, which has the native folder dialog `api.pickFolder`. */
+export function hasFolderDialog(): boolean {
+  return isTauri()
 }
 
 /**
@@ -233,6 +240,9 @@ export const api = {
   getConfig: () => call<ConfigView>('get_config'),
   diskUsage: () => call<DiskUsage>('disk_usage'),
   history: () => call<HistoryEntry[]>('history'),
+  listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
+  /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
+  pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),
   reportUiState: (state: GuiState) => call<null>('report_ui_state', { state }),
   onScanProgress: (callback: (progress: ScanProgress) => void) =>
     subscribe('scan_progress', callback),

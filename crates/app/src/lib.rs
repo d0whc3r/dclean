@@ -1,6 +1,7 @@
 //! The operations of docs/api.md over `dclean-core`, shared by the Tauri app and `dclean web`.
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
+mod folders;
 mod gui_link;
 pub mod ipc;
 mod jobs;
@@ -18,6 +19,7 @@ use dclean_core::{
     clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan, scan_with,
 };
 
+pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
 pub use types::*;

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
-    Event, ExcludeKind, GuiLink, HistoryEntry, Job, JobRequest, PathCrumb, RuleView, TreeEntry,
+    Event, ExcludeKind, FolderList, GuiLink, HistoryEntry, Job, JobRequest, PathCrumb, RuleView,
+    TreeEntry,
 };
 use dclean_core::Method;
 use serde::{Deserialize, Serialize};
@@ -156,6 +157,12 @@ async fn history(app: State<'_, App>) -> Result<Vec<HistoryEntry>, AppError> {
 
 #[tauri::command]
 #[specta::specta]
+async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<FolderList, AppError> {
+    blocking(&app, move |_| dclean_app::list_folders(path.as_deref())).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn report_ui_state(app: State<'_, App>, state: GuiState) -> Result<(), AppError> {
     blocking(&app, move |a| {
         a.report_ui_state(state);
@@ -185,6 +192,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             get_config,
             disk_usage,
             history,
+            list_folders,
             report_ui_state,
         ])
         .events(tauri_specta::collect_events![AppEvent])
@@ -223,6 +231,7 @@ pub fn run() {
     }
 
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(specta.invoke_handler())
         .setup(move |app| {
             specta.mount_events(app);
