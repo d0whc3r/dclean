@@ -1,0 +1,75 @@
+//! `dclean clean --jobs N`: the cleanups as jobs of the job registry of [`App`].
+
+use std::thread;
+
+use dclean_app::{App, Job, JobAction, JobRequest, JobState};
+use dclean_core::format_size;
+use tokio::signal::unix::{SignalKind, signal};
+
+/// Runs one job per path, at most `limit` at once, and prints each job as it ends. Ctrl-C
+/// cancels the queued jobs. Returns the count of the jobs that did not end as done.
+pub fn run(app: &App, paths: &[String], action: JobAction, limit: usize) -> usize {
+    app.set_job_limit(limit);
+    if let Err(e) = cancel_on_ctrl_c(app.clone()) {
+        eprintln!("Ctrl-C cannot cancel the jobs: {e}");
+    }
+    let requests = paths
+        .iter()
+        .map(|path| JobRequest {
+            path: path.clone(),
+            action,
+        })
+        .collect();
+    let ids: Vec<u32> = app.start_jobs(requests).iter().map(|j| j.id).collect();
+    let jobs = app.wait_jobs(&ids, print);
+    jobs.iter().filter(|j| j.state != JobState::Done).count()
+}
+
+fn print(job: &Job) {
+    for line in &job.output {
+        println!("{line}");
+    }
+    match (job.state, &job.error) {
+        (JobState::Done, _) => println!("freed {}  {}", format_size(job.freed_bytes), job.path),
+        (JobState::Cancelled, _) => eprintln!("{}: cancelled", job.path),
+        (_, error) => eprintln!("{}: {}", job.path, error.as_deref().unwrap_or("failed")),
+    }
+}
+
+/// On Ctrl-C, cancels the queued jobs; from the second Ctrl-C on, also the running clean
+/// commands. A running trash or delete ends by itself. The handler is in place on return.
+fn cancel_on_ctrl_c(app: App) -> std::io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let mut interrupts = {
+        let _context = runtime.enter();
+        signal(SignalKind::interrupt())?
+    };
+    thread::Builder::new()
+        .name("dclean-ctrl-c".into())
+        .spawn(move || {
+            let mut first = true;
+            while runtime.block_on(interrupts.recv()).is_some() {
+                for job in app.list_jobs() {
+                    let stop = job.state == JobState::Queued
+                        || (!first
+                            && job.state == JobState::Running
+                            && job.action == JobAction::Command);
+                    if stop {
+                        let _ = app.cancel_job(job.id);
+                    }
+                }
+                eprintln!(
+                    "{}",
+                    if first {
+                        "cancelled the queued jobs; the running jobs end by themselves. Press Ctrl-C again to stop the running clean commands."
+                    } else {
+                        "stopping the running clean commands"
+                    }
+                );
+                first = false;
+            }
+        })?;
+    Ok(())
+}

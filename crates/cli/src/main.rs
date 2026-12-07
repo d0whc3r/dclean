@@ -1,4 +1,5 @@
 mod apps;
+mod jobs;
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
@@ -6,7 +7,9 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use dclean_app::{App, AppError, ExcludeKind, HistoryFilter, HistoryMethod, disk_usage_of};
+use dclean_app::{
+    App, AppError, ExcludeKind, HistoryFilter, HistoryMethod, JobAction, disk_usage_of,
+};
 use dclean_core::{Config, Method, config_dir, expand_home, format_size};
 use serde::Serialize;
 
@@ -48,6 +51,10 @@ enum Command {
         /// Do not ask before a permanent delete.
         #[arg(long)]
         yes: bool,
+        /// Run the cleanups as jobs, at most N at once (1 to 4), and print each job as it ends.
+        /// Ctrl-C cancels the queued jobs; a second Ctrl-C also stops the running clean commands.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=4))]
+        jobs: Option<u8>,
     },
     /// Show the size of the global tool caches that exist on this machine.
     Caches {
@@ -304,6 +311,7 @@ fn main() -> Result<()> {
             method,
             command,
             yes,
+            jobs,
         } => {
             let mut candidates = Vec::new();
             for p in &paths {
@@ -319,7 +327,10 @@ fn main() -> Result<()> {
                 );
             }
             let mut failed = 0;
-            if command {
+            if let (true, Some(n)) = (command, jobs) {
+                let paths: Vec<String> = candidates.into_iter().map(|c| c.path).collect();
+                failed = jobs::run(&app, &paths, JobAction::Command, n.into());
+            } else if command {
                 for c in &candidates {
                     let out = app.run_clean_command(&c.path).map_err(err)?;
                     print!("{}", out.stdout);
@@ -346,12 +357,20 @@ fn main() -> Result<()> {
                     }
                 }
                 let paths: Vec<String> = candidates.into_iter().map(|c| c.path).collect();
-                for r in app.clean(&paths, method) {
-                    match r.error {
-                        None => println!("freed {}  {}", format_size(r.freed_bytes), r.path),
-                        Some(e) => {
-                            failed += 1;
-                            eprintln!("{}: {e}", r.path);
+                if let Some(n) = jobs {
+                    let action = match method {
+                        Method::Trash => JobAction::Trash,
+                        Method::Delete => JobAction::Delete,
+                    };
+                    failed = jobs::run(&app, &paths, action, n.into());
+                } else {
+                    for r in app.clean(&paths, method) {
+                        match r.error {
+                            None => println!("freed {}  {}", format_size(r.freed_bytes), r.path),
+                            Some(e) => {
+                                failed += 1;
+                                eprintln!("{}: {e}", r.path);
+                            }
                         }
                     }
                 }

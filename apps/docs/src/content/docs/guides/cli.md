@@ -27,6 +27,8 @@ dclean clean ~/projects/web/node_modules
 
 An enabled rule must match each path, and dclean refuses a symlink or a path that the config protects or ignores. The folder goes to the Trash by default. To delete it permanently, add `--method delete`; dclean then asks for confirmation, or you pass `--yes`. To run the official clean command of the rule instead, such as `cargo clean`, add `--command`.
 
+To clean several paths at once, add `--jobs N` (1 to 4). Each path becomes a job, at most N run at the same time, and dclean prints each job when it ends. Ctrl-C cancels the queued jobs. A second Ctrl-C also stops the running clean commands.
+
 ## List the tool caches
 
 ```sh

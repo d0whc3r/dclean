@@ -74,6 +74,9 @@ Options:
       --yes
           Do not ask before a permanent delete
 
+      --jobs <N>
+          Run the cleanups as jobs, at most N at once (1 to 4), and print each job as it ends. Ctrl-C cancels the queued jobs; a second Ctrl-C also stops the running clean commands
+
   -h, --help
           Print help (see a summary with '-h')
 ```
