@@ -1,3 +1,5 @@
+mod apps;
+
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,6 +90,11 @@ enum Command {
     Config {
         #[command(subcommand)]
         action: ConfigAction,
+    },
+    /// Find installed apps and their leftovers, and move an app with its leftovers to the Trash.
+    Apps {
+        #[command(subcommand)]
+        action: apps::AppsAction,
     },
     /// Print the shell completion script, for example: `dclean completions zsh`.
     #[command(hide = true)]
@@ -411,6 +418,7 @@ fn main() -> Result<()> {
                 .exclude_path(&absolute(&path)?, ExcludeKind::Ignore)
                 .map_err(err)?,
         },
+        Command::Apps { action } => apps::run(action)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());
         }

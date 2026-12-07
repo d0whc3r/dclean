@@ -24,6 +24,7 @@ Commands:
   mcp      Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web      Serve the dclean UI on 127.0.0.1 and open it in the browser
   config   Show or change the configuration
+  apps     Find installed apps and their leftovers, and move an app with its leftovers to the Trash
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -262,5 +263,66 @@ Arguments:
   <PATH>
 
 Options:
+  -h, --help  Print help
+```
+
+### `dclean apps`
+
+```text
+Find installed apps and their leftovers, and move an app with its leftovers to the Trash
+
+Usage: dclean apps <COMMAND>
+
+Commands:
+  list    List the installed apps: macOS bundles, Linux desktop entries, flatpaks, and snaps
+  show    Show the uninstall plan of an app: the app and its leftovers, with sizes and confidence
+  remove  Move an app and its high and medium confidence leftovers to the Trash. Prints the plan first and asks before it moves anything. A Trash move frees no space until the Trash is emptied
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean apps list`
+
+```text
+List the installed apps: macOS bundles, Linux desktop entries, flatpaks, and snaps
+
+Usage: dclean apps list [OPTIONS]
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+#### `dclean apps show`
+
+```text
+Show the uninstall plan of an app: the app and its leftovers, with sizes and confidence
+
+Usage: dclean apps show [OPTIONS] <ID>
+
+Arguments:
+  <ID>  The id of the app, as `dclean apps list` prints it
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+#### `dclean apps remove`
+
+```text
+Move an app and its high and medium confidence leftovers to the Trash. Prints the plan first and asks before it moves anything. A Trash move frees no space until the Trash is emptied
+
+Usage: dclean apps remove [OPTIONS] <ID>
+
+Arguments:
+  <ID>  The id of the app, as `dclean apps list` prints it
+
+Options:
+      --low   Also move the low confidence leftovers
+      --yes   Do not ask before the move
+      --json  Print the plan and the results as JSON
   -h, --help  Print help
 ```

@@ -722,6 +722,7 @@ dependencies = [
  "clap_complete",
  "clap_mangen",
  "dclean-app",
+ "dclean-apps",
  "dclean-core",
  "dclean-mcp",
  "dclean-server",
@@ -738,6 +739,16 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
+]
+
+[[package]]
+name = "dclean-apps"
+version = "0.1.0"
+dependencies = [
+ "dclean-core",
+ "plist",
+ "serde",
+ "trash",
 ]
 
 [[package]]

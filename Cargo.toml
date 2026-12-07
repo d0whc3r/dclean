@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 dclean-app = { path = "crates/app" }
+dclean-apps = { path = "crates/apps" }
 dclean-core = { path = "crates/core" }
 dclean-mcp = { path = "crates/mcp" }
 dclean-server = { path = "crates/server" }

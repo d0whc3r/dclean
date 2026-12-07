@@ -1,0 +1,687 @@
+//! Installed apps and their leftovers on macOS and Linux, and a dry-run plan to uninstall one.
+//!
+//! [`list_apps`] reads app bundles (`*.app` with `Info.plist`) and desktop entries (`*.desktop`)
+//! in the app folders of [`Roots`]. [`plan_uninstall`] finds the leftovers of one app in the
+//! leftover folders, with a [`Confidence`] for each. [`uninstall`] moves the selected items of a
+//! plan to the Trash.
+
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use dclean_core::{expand_home, scan};
+use serde::{Deserialize, Serialize};
+
+/// Where an app comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// A macOS `*.app` bundle.
+    Bundle,
+    /// A `*.desktop` file of a system package or of the user.
+    Desktop,
+    Flatpak,
+    Snap,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct InstalledApp {
+    /// The bundle id on macOS, the name of the desktop file without `.desktop` on Linux.
+    pub id: String,
+    pub name: String,
+    pub version: Option<String>,
+    /// The `*.app` bundle or the `*.desktop` file.
+    pub path: PathBuf,
+    pub source: Source,
+    /// The flatpak id or the snap name.
+    pub package: Option<String>,
+}
+
+/// How sure the match of a leftover is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    /// The name contains no exact key, only the app name with other words.
+    Low,
+    /// The name is the app name.
+    Medium,
+    /// The name is the bundle id or the package, or the app itself.
+    High,
+}
+
+/// One path of a [`Plan`]. `dev` and `ino` identify it at plan time.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PlanItem {
+    pub path: PathBuf,
+    /// Allocated size on disk in bytes.
+    pub size: u64,
+    pub confidence: Confidence,
+    /// The current user cannot move it: it needs an administrator prompt or pkexec.
+    pub needs_root: bool,
+    pub dev: u64,
+    pub ino: u64,
+}
+
+/// The dry run of an uninstall: what [`uninstall`] can move to the Trash.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Plan {
+    pub app: InstalledApp,
+    /// The app first, then by confidence and size.
+    pub items: Vec<PlanItem>,
+    /// The package manager command that removes a flatpak or a snap. dclean does not run it.
+    pub command: Option<String>,
+}
+
+/// The result of one selected path of [`uninstall`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Outcome {
+    pub path: PathBuf,
+    pub error: Option<String>,
+}
+
+/// The folders to search: app folders hold `*.app` bundles and `*.desktop` files, leftover folders
+/// hold the data of the apps, one entry per app.
+#[derive(Debug, Clone, Default)]
+pub struct Roots {
+    pub app_dirs: Vec<PathBuf>,
+    pub leftover_dirs: Vec<PathBuf>,
+}
+
+impl Roots {
+    /// The usual folders of this system, from `$HOME` and the XDG variables.
+    #[cfg(target_os = "macos")]
+    pub fn system() -> Self {
+        let lib = expand_home("~/Library");
+        Self {
+            app_dirs: vec!["/Applications".into(), expand_home("~/Applications")],
+            leftover_dirs: [
+                "Application Support",
+                "Caches",
+                "Preferences",
+                "Logs",
+                "Saved Application State",
+                "Containers",
+                "Group Containers",
+                "HTTPStorages",
+                "WebKit",
+                "LaunchAgents",
+            ]
+            .iter()
+            .map(|d| lib.join(d))
+            .collect(),
+        }
+    }
+
+    /// The usual folders of this system, from `$HOME` and the XDG variables.
+    #[cfg(not(target_os = "macos"))]
+    pub fn system() -> Self {
+        let xdg = |var: &str, default: &str| {
+            std::env::var_os(var)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| expand_home(default))
+        };
+        let data = xdg("XDG_DATA_HOME", "~/.local/share");
+        Self {
+            // The user folders first: a user entry hides a system entry with the same id.
+            app_dirs: vec![
+                data.join("applications"),
+                data.join("flatpak/exports/share/applications"),
+                "/usr/local/share/applications".into(),
+                "/usr/share/applications".into(),
+                "/var/lib/flatpak/exports/share/applications".into(),
+                "/var/lib/snapd/desktop/applications".into(),
+            ],
+            leftover_dirs: vec![
+                xdg("XDG_CONFIG_HOME", "~/.config"),
+                xdg("XDG_CACHE_HOME", "~/.cache"),
+                data,
+                xdg("XDG_STATE_HOME", "~/.local/state"),
+                expand_home("~/.var/app"),
+                expand_home("~/snap"),
+            ],
+        }
+    }
+}
+
+/// The apps in the app folders of `roots`, by name. The first app with an id hides the next ones.
+pub fn list_apps(roots: &Roots) -> Vec<InstalledApp> {
+    let mut apps: Vec<InstalledApp> = Vec::new();
+    for dir in &roots.app_dirs {
+        for app in apps_in(dir) {
+            if !apps.iter().any(|a| a.id == app.id) {
+                apps.push(app);
+            }
+        }
+    }
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps
+}
+
+/// The app with this id, without case.
+pub fn find_app(roots: &Roots, id: &str) -> Option<InstalledApp> {
+    list_apps(roots)
+        .into_iter()
+        .find(|a| a.id.eq_ignore_ascii_case(id))
+}
+
+fn entries(dir: &Path) -> impl Iterator<Item = (PathBuf, fs::Metadata)> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| Some((e.path(), e.metadata().ok()?)))
+}
+
+/// The apps in one app folder, and in its subfolders that are not bundles (`/Applications/Utilities`).
+fn apps_in(dir: &Path) -> Vec<InstalledApp> {
+    let mut apps = Vec::new();
+    for (path, meta) in entries(dir) {
+        let ext = path.extension().and_then(|e| e.to_str());
+        if meta.is_dir() && ext == Some("app") {
+            apps.extend(read_bundle(&path));
+        } else if meta.is_dir() {
+            apps.extend(
+                entries(&path)
+                    .filter(|(p, m)| m.is_dir() && p.extension().is_some_and(|e| e == "app"))
+                    .filter_map(|(p, _)| read_bundle(&p)),
+            );
+        } else if ext == Some("desktop") {
+            // A desktop file can be a symlink (flatpak exports): reading it is safe.
+            apps.extend(read_desktop(&path));
+        }
+    }
+    apps
+}
+
+#[derive(Deserialize)]
+struct InfoPlist {
+    #[serde(rename = "CFBundleIdentifier")]
+    id: String,
+    #[serde(rename = "CFBundleDisplayName")]
+    display_name: Option<String>,
+    #[serde(rename = "CFBundleName")]
+    name: Option<String>,
+    #[serde(rename = "CFBundleShortVersionString")]
+    version: Option<String>,
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn read_bundle(path: &Path) -> Option<InstalledApp> {
+    let info: InfoPlist = plist::from_file(path.join("Contents/Info.plist")).ok()?;
+    Some(InstalledApp {
+        id: info.id,
+        name: info
+            .display_name
+            .or(info.name)
+            .unwrap_or_else(|| stem(path)),
+        version: info.version,
+        path: path.to_path_buf(),
+        source: Source::Bundle,
+        package: None,
+    })
+}
+
+/// A desktop entry of type Application that a menu shows.
+fn read_desktop(path: &Path) -> Option<InstalledApp> {
+    let text = fs::read_to_string(path).ok()?;
+    let (mut name, mut app, mut shown) = (None, false, true);
+    let mut in_entry = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| in_entry) else {
+            continue;
+        };
+        match (key.trim(), value.trim()) {
+            ("Name", v) => name = Some(v.to_string()),
+            ("Type", v) => app = v == "Application",
+            ("NoDisplay" | "Hidden", "true") => shown = false,
+            _ => {}
+        }
+    }
+    if !app || !shown {
+        return None;
+    }
+    let id = stem(path);
+    let text_path = path.to_string_lossy();
+    let (source, package) = if text_path.contains("/flatpak/exports/") {
+        (Source::Flatpak, Some(id.clone()))
+    } else if text_path.contains("/snapd/desktop/") {
+        // A snap exports `<snap>_<app>.desktop`.
+        let snap = id.split('_').next().unwrap_or(&id).to_string();
+        (Source::Snap, Some(snap))
+    } else {
+        (Source::Desktop, None)
+    };
+    Some(InstalledApp {
+        name: name.unwrap_or_else(|| id.clone()),
+        id,
+        version: None,
+        path: path.to_path_buf(),
+        source,
+        package,
+    })
+}
+
+/// Lowercase letters and digits only: "Google Chrome" and "google-chrome" match.
+fn squash(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// The confidence that the leftover entry `name` belongs to `app`, or `None`.
+// ponytail: plain name rules, no list of known paths per app; add per-app overrides when users report misses.
+fn confidence(name: &str, app: &InstalledApp) -> Option<Confidence> {
+    let mut entry = name.to_lowercase();
+    for ext in [".plist", ".savedstate"] {
+        if let Some(s) = entry.strip_suffix(ext) {
+            entry = s.to_string();
+        }
+    }
+    let high = Some(&app.id)
+        .filter(|id| id.contains('.'))
+        .into_iter()
+        .chain(&app.package)
+        .map(|k| k.to_lowercase());
+    for key in high {
+        // `com.app.helper`, or `TEAMID.com.app` in Group Containers.
+        if entry == key
+            || entry.starts_with(&format!("{key}."))
+            || entry.ends_with(&format!(".{key}"))
+        {
+            return Some(Confidence::High);
+        }
+    }
+    let entry = squash(&entry);
+    let names = [squash(&app.name), squash(&stem(&app.path))];
+    if names.iter().any(|n| !n.is_empty() && *n == entry) {
+        return Some(Confidence::Medium);
+    }
+    // Four letters at least, so short names do not match half the folder.
+    names
+        .iter()
+        .any(|n| n.len() >= 4 && entry.contains(n.as_str()))
+        .then_some(Confidence::Low)
+}
+
+/// The uid of the current user: the owner of `$HOME`, or `u32::MAX` (nobody) without one.
+// ponytail: the owner of $HOME, not geteuid (unsafe_code is forbidden); use rustix::process::geteuid if dclean runs with the HOME of another user.
+fn current_uid() -> u32 {
+    fs::metadata(expand_home("~")).map_or(u32::MAX, |m| m.uid())
+}
+
+/// The user `uid` cannot move `path`: another user owns it, or its parent is neither the user's
+/// nor writable by a group or others.
+// ponytail: a group-writable parent counts as writable (admin on /Applications) without a check of the groups of the user.
+fn needs_root(path: &Path, meta: &fs::Metadata, uid: u32) -> bool {
+    let parent_ok = path
+        .parent()
+        .and_then(|p| fs::symlink_metadata(p).ok())
+        .is_some_and(|p| p.uid() == uid || p.mode() & 0o022 != 0);
+    meta.uid() != uid || !parent_ok
+}
+
+fn size_of(path: &Path, meta: &fs::Metadata) -> u64 {
+    if meta.is_dir() {
+        scan(path).map_or(0, |t| t.nodes[0].size)
+    } else {
+        meta.blocks() * 512
+    }
+}
+
+/// The dry run of the uninstall of `app`: the app and its leftovers in the leftover folders of
+/// `roots`, with their size. A symlink is never proposed.
+pub fn plan_uninstall(app: &InstalledApp, roots: &Roots) -> Plan {
+    let uid = current_uid();
+    let item = |path: PathBuf, meta: &fs::Metadata, confidence| PlanItem {
+        size: size_of(&path, meta),
+        needs_root: needs_root(&path, meta, uid),
+        dev: meta.dev(),
+        ino: meta.ino(),
+        confidence,
+        path,
+    };
+    let mut items = Vec::new();
+    // A flatpak or a snap leaves through its package manager; its desktop file is an export.
+    let command = match (app.source, &app.package) {
+        (Source::Flatpak, Some(p)) => Some(format!("flatpak uninstall {p}")),
+        (Source::Snap, Some(p)) => Some(format!("snap remove {p}")),
+        _ => None,
+    };
+    if command.is_none()
+        && let Ok(meta) = fs::symlink_metadata(&app.path)
+        && !meta.is_symlink()
+    {
+        items.push(item(app.path.clone(), &meta, Confidence::High));
+    }
+    let mut leftovers: Vec<PlanItem> = roots
+        .leftover_dirs
+        .iter()
+        .flat_map(|dir| fs::read_dir(dir).into_iter().flatten())
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let confidence = confidence(&e.file_name().to_string_lossy(), app)?;
+            let meta = fs::symlink_metadata(e.path()).ok()?;
+            (!meta.is_symlink() && e.path() != app.path).then(|| item(e.path(), &meta, confidence))
+        })
+        .collect();
+    leftovers.sort_by_key(|i| (std::cmp::Reverse(i.confidence), std::cmp::Reverse(i.size)));
+    items.extend(leftovers);
+    Plan {
+        app: app.clone(),
+        items,
+        command,
+    }
+}
+
+/// Moves the `selection` of `plan` to the Trash. Refuses a path that is not in the plan, an item
+/// that needs root, and an item replaced since the plan. Never follows symlinks.
+pub fn uninstall(plan: &Plan, selection: &[PathBuf]) -> Vec<Outcome> {
+    selection
+        .iter()
+        .map(|path| Outcome {
+            path: path.clone(),
+            error: trash_item(plan, path).err(),
+        })
+        .collect()
+}
+
+fn trash_item(plan: &Plan, path: &Path) -> Result<(), String> {
+    let item = plan
+        .items
+        .iter()
+        .find(|i| i.path == path)
+        .ok_or("not in the plan")?;
+    if item.needs_root {
+        // ponytail: root items are only planned; run them through pkexec (Linux) or an administrator prompt (macOS) when the jobs of epic #11-A land.
+        return Err("needs root: dclean does not run root actions yet, remove it by hand".into());
+    }
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if meta.is_symlink() || meta.dev() != item.dev || meta.ino() != item.ino {
+        return Err("changed since the plan; plan again before removing it".into());
+    }
+    trash::delete(path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh temporary folder for one test.
+    fn fixture(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dclean-apps-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.example.Fake</string>
+<key>CFBundleName</key><string>Fake App</string>
+<key>CFBundleShortVersionString</key><string>1.2.3</string>
+</dict></plist>"#;
+
+    fn fake_bundle(apps: &Path) -> PathBuf {
+        let bundle = apps.join("Fake App.app");
+        write(&bundle.join("Contents/Info.plist"), INFO);
+        write(&bundle.join("Contents/MacOS/fake"), &"x".repeat(8192));
+        bundle
+    }
+
+    #[test]
+    fn detects_bundle_from_info_plist() {
+        let dir = fixture("bundle");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        write(
+            &dir.join("Applications/Utilities/Tool.app/Contents/Info.plist"),
+            &INFO
+                .replace("com.example.Fake", "com.example.Tool")
+                .replace("Fake App", "Tool"),
+        );
+        write(
+            &dir.join("Applications/Broken.app/Contents/Info.plist"),
+            "not a plist",
+        );
+        std::os::unix::fs::symlink(&bundle, dir.join("Applications/Link.app")).unwrap();
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            ..Roots::default()
+        };
+
+        let apps = list_apps(&roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let summary: Vec<_> = apps
+            .iter()
+            .map(|a| {
+                (
+                    a.id.as_str(),
+                    a.name.as_str(),
+                    a.version.as_deref(),
+                    a.source,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (
+                    "com.example.Fake",
+                    "Fake App",
+                    Some("1.2.3"),
+                    Source::Bundle
+                ),
+                ("com.example.Tool", "Tool", Some("1.2.3"), Source::Bundle),
+            ]
+        );
+        assert_eq!(apps[0].path, bundle);
+    }
+
+    #[test]
+    fn detects_desktop_entries_and_packages() {
+        let dir = fixture("desktop");
+        let entry = |name: &str, extra: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName={name}\n{extra}\n[Desktop Action new]\nName=New Window\n"
+            )
+        };
+        let user = dir.join("share/applications");
+        write(
+            &user.join("code.desktop"),
+            &entry("Visual Studio Code", "Exec=code"),
+        );
+        write(
+            &user.join("hidden.desktop"),
+            &entry("Hidden", "NoDisplay=true"),
+        );
+        write(
+            &user.join("link.desktop"),
+            "[Desktop Entry]\nType=Link\nName=Web\n",
+        );
+        let flatpak = dir.join("flatpak/exports/share/applications");
+        write(&flatpak.join("org.gnome.Maps.desktop"), &entry("Maps", ""));
+        let snap = dir.join("snapd/desktop/applications");
+        write(&snap.join("firefox_firefox.desktop"), &entry("Firefox", ""));
+        let roots = Roots {
+            app_dirs: vec![user, flatpak, snap],
+            ..Roots::default()
+        };
+
+        let apps = list_apps(&roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let summary: Vec<_> = apps
+            .iter()
+            .map(|a| {
+                (
+                    a.id.as_str(),
+                    a.name.as_str(),
+                    a.source,
+                    a.package.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("firefox_firefox", "Firefox", Source::Snap, Some("firefox")),
+                (
+                    "org.gnome.Maps",
+                    "Maps",
+                    Source::Flatpak,
+                    Some("org.gnome.Maps")
+                ),
+                ("code", "Visual Studio Code", Source::Desktop, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn plan_rates_leftovers_by_confidence() {
+        let dir = fixture("plan");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        let lib = dir.join("Library");
+        write(&lib.join("Preferences/com.example.Fake.plist"), "p");
+        write(
+            &lib.join("Caches/com.example.Fake/cache.db"),
+            &"c".repeat(16384),
+        );
+        write(&lib.join("Group Containers/TEAM.com.example.Fake/g"), "g");
+        write(&lib.join("Application Support/Fake App/data"), "d");
+        write(&lib.join("Logs/FakeAppHelper/log"), "l");
+        write(&lib.join("Application Support/Other/data"), "o");
+        write(&lib.join("Caches/com.example.Fakeroo/x"), "x");
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            leftover_dirs: [
+                "Preferences",
+                "Caches",
+                "Group Containers",
+                "Application Support",
+                "Logs",
+            ]
+            .iter()
+            .map(|d| lib.join(d))
+            .collect(),
+        };
+
+        let app = find_app(&roots, "COM.EXAMPLE.FAKE").unwrap();
+        let plan = plan_uninstall(&app, &roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            plan.items
+                .is_sorted_by_key(|i| std::cmp::Reverse(i.confidence))
+        );
+        let mut rated: Vec<_> = plan
+            .items
+            .iter()
+            .map(|i| {
+                (
+                    i.path.strip_prefix(&dir).unwrap().to_str().unwrap(),
+                    i.confidence,
+                )
+            })
+            .collect();
+        rated.sort_by_key(|(path, c)| (std::cmp::Reverse(*c), *path));
+        assert_eq!(
+            rated,
+            [
+                ("Applications/Fake App.app", Confidence::High),
+                ("Library/Caches/com.example.Fake", Confidence::High),
+                (
+                    "Library/Group Containers/TEAM.com.example.Fake",
+                    Confidence::High
+                ),
+                (
+                    "Library/Preferences/com.example.Fake.plist",
+                    Confidence::High
+                ),
+                ("Library/Application Support/Fake App", Confidence::Medium),
+                ("Library/Logs/FakeAppHelper", Confidence::Low),
+            ]
+        );
+        assert_eq!(plan.items[0].path, bundle);
+        assert!(plan.items[0].size >= 8192, "the bundle is measured");
+        assert!(plan.items[1].size >= 16384, "a leftover folder is measured");
+        assert!(plan.items.iter().all(|i| !i.needs_root));
+        assert_eq!(plan.command, None);
+    }
+
+    #[test]
+    fn plan_skips_symlinks_and_marks_root() {
+        let dir = fixture("symlink");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        let outside = dir.join("outside");
+        write(&outside.join("secret"), "s");
+        let caches = dir.join("Caches");
+        fs::create_dir_all(&caches).unwrap();
+        std::os::unix::fs::symlink(&outside, caches.join("com.example.Fake")).unwrap();
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            leftover_dirs: vec![caches],
+        };
+
+        let plan = plan_uninstall(&find_app(&roots, "com.example.Fake").unwrap(), &roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let paths: Vec<_> = plan.items.iter().map(|i| &i.path).collect();
+        assert_eq!(paths, [&bundle], "the symlinked leftover is not proposed");
+        let usr = Path::new("/usr");
+        let meta = fs::symlink_metadata(usr).unwrap();
+        assert!(needs_root(usr, &meta, current_uid()), "root owns /usr");
+    }
+
+    #[test]
+    fn uninstall_refuses_root_unknown_and_changed() {
+        let dir = fixture("refuse");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            ..Roots::default()
+        };
+        let mut plan = plan_uninstall(&find_app(&roots, "com.example.Fake").unwrap(), &roots);
+        let mut root = plan.items[0].clone();
+        root.needs_root = true;
+        root.path = dir.join("root-item");
+        let mut changed = plan.items[0].clone();
+        changed.ino += 1;
+        changed.path = dir.join("changed-item");
+        fs::create_dir(&changed.path).unwrap();
+        plan.items.extend([root.clone(), changed.clone()]);
+
+        let outcomes = uninstall(&plan, &[root.path, changed.path, dir.join("unknown")]);
+        let bundle_kept = bundle.exists();
+        let changed_kept = dir.join("changed-item").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let errors: Vec<_> = outcomes
+            .iter()
+            .map(|o| o.error.as_deref().unwrap())
+            .collect();
+        assert!(errors[0].starts_with("needs root"), "{}", errors[0]);
+        assert!(
+            errors[1].starts_with("changed since the plan"),
+            "{}",
+            errors[1]
+        );
+        assert_eq!(errors[2], "not in the plan");
+        assert!(bundle_kept && changed_kept);
+    }
+}

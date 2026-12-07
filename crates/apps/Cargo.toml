@@ -1,0 +1,15 @@
+[package]
+name = "dclean-apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dclean-core.workspace = true
+serde.workspace = true
+trash.workspace = true
+plist = "1.10"
+
+[lints]
+workspace = true
