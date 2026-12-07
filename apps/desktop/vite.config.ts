@@ -28,6 +28,17 @@ export default defineConfig({
   base: '/',
   build: {
     assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: {
+        // React and React DOM are 210 KB of the shell. A chunk of their own keeps the main chunk
+        // below 500 KB, and it stays cached when only the app code changes.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/u },
+          ],
+        },
+      },
+    },
   },
   // Vite options for `tauri dev` and `tauri build`: keep the Rust errors visible, and use a fixed port.
   clearScreen: false,
