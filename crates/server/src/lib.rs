@@ -155,13 +155,9 @@ async fn stream_events(
     let stream = BroadcastStream::new(s.events.subscribe())
         .filter_map(Result::ok)
         .filter_map(|event| {
-            let data = match &event {
-                Event::ScanProgress(p) => serde_json::to_string(p),
-                Event::ScanFinished(state) => serde_json::to_string(state),
-                Event::GuiCommand(req) => serde_json::to_string(req),
-            };
-            data.ok()
-                .map(|data| Ok(sse::Event::default().event(event.name()).data(data)))
+            serde_json::to_string(&event)
+                .ok()
+                .map(|data| Ok(sse::Event::default().data(data)))
         });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }

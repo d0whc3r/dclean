@@ -15,17 +15,16 @@
   "dependencies": {
     "@dclean/api": "workspace:*",
     "@dclean/ui": "workspace:*",
-    "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.4",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-virtual": "3.14.32",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "sonner": "2.0.8",
-    "tailwindcss": "4.3.5"
+    "sonner": "2.0.8"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-plugin": "1.170.0",
     "@tauri-apps/cli": "2.13.0",
     "@types/node": "catalog:",
@@ -34,6 +33,7 @@
     "@vitejs/plugin-react": "6.3.1",
     "happy-dom": "21.0.4",
     "oxc-transform-react": "0.156.0",
+    "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "vite": "8.4.1",
     "vitest": "catalog:"

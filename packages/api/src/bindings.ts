@@ -26,23 +26,17 @@ export const commands = {
 
 /** Events */
 export const events = {
-	guiCommand: makeEvent<GuiCommandEvent, GuiCommandEvent>("gui_command"),
-	scanFinished: makeEvent<ScanFinishedEvent, ScanFinishedEvent>("scan_finished"),
-	scanProgress: makeEvent<ScanProgressEvent, ScanProgressEvent>("scan_progress"),
+	appEvent: makeEvent<AppEvent, AppEvent>("app_event"),
 };
-
-/* Constants */
-export const GUI_COMMAND = "gui_command" as const;
-
-export const SCAN_FINISHED = "scan_finished" as const;
-
-export const SCAN_PROGRESS = "scan_progress" as const;
 
 /* Types */
 /**  The error of every operation. */
 export type AppError = {
 	message: string,
 };
+
+/**  Every app event, as the tagged JSON of [`Event`]. */
+export type AppEvent = Event;
 
 export type AppState = {
 	root: string,
@@ -105,6 +99,14 @@ export type DiskUsage = {
 	mount: string,
 };
 
+/**
+ *  A push from the app to the UI. Both transports send its JSON as is:
+ *  `{ "type": "scan_progress", "data": { ... } }`.
+ */
+export type Event = { type: "scan_progress"; data: ScanProgress } | { type: "scan_finished"; data: AppState } | 
+/**  A request of the MCP `gui_*` tools for the UI to apply. */
+{ type: "gui_command"; data: GuiRequest };
+
 export type ExcludeKind = "protect" | "ignore";
 
 /**  The filters of the Cleanup tab. `None` in a request leaves that filter unchanged. */
@@ -115,13 +117,16 @@ export type Filter = {
 	min_bytes: number | null,
 };
 
-export type GuiCommandEvent = GuiRequest;
-
-export type GuiRequest = { cmd: "state" } | { cmd: "navigate"; tab: Tab } | { cmd: "set_filter"; filter: Filter } | { cmd: "select"; paths: string[] } | { cmd: "rescan"; root: string | null };
+export type GuiRequest = { cmd: "state" } | 
+/**  `section` is the id of a section of the UI, one of [`GuiState::sections`]. */
+{ cmd: "navigate"; section: string } | { cmd: "set_filter"; filter: Filter } | { cmd: "select"; paths: string[] } | { cmd: "rescan"; root: string | null };
 
 /**  What the app shows now. */
 export type GuiState = {
-	tab: Tab,
+	/**  The id of the section on screen. */
+	section: string,
+	/**  The ids of the sections of the UI, in tab order. */
+	sections: string[],
 	root: string,
 	scanning: boolean,
 	filter: Filter,
@@ -183,15 +188,11 @@ export type ScanConfig = {
 	roots?: string[],
 };
 
-export type ScanFinishedEvent = AppState;
-
 export type ScanProgress = {
 	entries: number,
 	bytes: number,
 	current: string,
 };
-
-export type ScanProgressEvent = ScanProgress;
 
 export type ScanSummary = {
 	total_bytes: number,
@@ -201,8 +202,6 @@ export type ScanSummary = {
 	candidates: number,
 	duration_ms: number,
 };
-
-export type Tab = "overview" | "explorer" | "cleanup" | "caches" | "rules" | "history";
 
 export type TreeEntry = {
 	node: number,

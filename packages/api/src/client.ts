@@ -10,6 +10,7 @@ import type {
   CommandOutput,
   ConfigView,
   DiskUsage,
+  Event,
   ExcludeKind,
   GuiRequest,
   GuiState,
@@ -172,21 +173,32 @@ async function call<T>(command: string, args: Record<string, unknown> = {}): Pro
   return result as T
 }
 
-/** The payload of each event of docs/api.md. */
-interface Events {
-  scan_progress: ScanProgress
-  scan_finished: AppState
-  gui_command: GuiRequest
-}
+type EventType = Event['type']
+type EventData<K extends EventType> = Extract<Event, { type: K }>['data']
 
+const APP_EVENT = 'app_event'
 let events: EventSource | null = null
 
-function subscribe<K extends keyof Events>(
-  name: K,
-  callback: (payload: Events[K]) => void,
+function parseEvent(text: string): Event {
+  // The server sends the JSON of the Rust `Event` enum.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return JSON.parse(text) as Event
+}
+
+/** Calls `callback` with the data of each event of `type` (docs/api.md, Events). */
+function subscribe<K extends EventType>(
+  type: K,
+  callback: (data: EventData<K>) => void,
 ): () => void {
+  const deliver = (event: Event) => {
+    if (event.type === type) {
+      // `type` narrows the union, but TypeScript cannot follow it through the generic.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      callback(event.data as EventData<K>)
+    }
+  }
   if (isTauri()) {
-    const stop = listen<Events[K]>(name, (event) => callback(event.payload))
+    const stop = listen<Event>(APP_EVENT, (event) => deliver(event.payload))
     return () => {
       void (async () => (await stop)())()
     }
@@ -194,12 +206,9 @@ function subscribe<K extends keyof Events>(
   // ponytail: one EventSource for the life of the page; it reconnects by itself after an error.
   events ??= new EventSource(`/api/events?token=${encodeURIComponent(sessionToken())}`)
   const source = events
-  const handler = (event: MessageEvent<string>) => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    callback(JSON.parse(event.data) as Events[K])
-  }
-  source.addEventListener(name, handler)
-  return () => source.removeEventListener(name, handler)
+  const handler = (message: MessageEvent<string>) => deliver(parseEvent(message.data))
+  source.addEventListener('message', handler)
+  return () => source.removeEventListener('message', handler)
 }
 
 /** One async method per operation of docs/api.md, and its events. */

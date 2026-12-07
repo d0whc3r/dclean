@@ -16,18 +16,6 @@ pub fn socket_path(config_dir: &Path) -> PathBuf {
     config_dir.join("gui.sock")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum Tab {
-    #[default]
-    Overview,
-    Explorer,
-    Cleanup,
-    Caches,
-    Rules,
-    History,
-}
-
 /// The filters of the Cleanup tab. `None` in a request leaves that filter unchanged.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 pub struct Filter {
@@ -41,16 +29,28 @@ pub struct Filter {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum GuiRequest {
     State,
-    Navigate { tab: Tab },
-    SetFilter { filter: Filter },
-    Select { paths: Vec<PathBuf> },
-    Rescan { root: Option<PathBuf> },
+    /// `section` is the id of a section of the UI, one of [`GuiState::sections`].
+    Navigate {
+        section: String,
+    },
+    SetFilter {
+        filter: Filter,
+    },
+    Select {
+        paths: Vec<PathBuf>,
+    },
+    Rescan {
+        root: Option<PathBuf>,
+    },
 }
 
 /// What the app shows now.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 pub struct GuiState {
-    pub tab: Tab,
+    /// The id of the section on screen.
+    pub section: String,
+    /// The ids of the sections of the UI, in tab order.
+    pub sections: Vec<String>,
     pub root: PathBuf,
     pub scanning: bool,
     pub filter: Filter,
@@ -90,10 +90,12 @@ mod tests {
 
     #[test]
     fn wire_format_is_tagged_json() {
-        let req = GuiRequest::Navigate { tab: Tab::Cleanup };
+        let req = GuiRequest::Navigate {
+            section: "cleanup".into(),
+        };
         assert_eq!(
             serde_json::to_string(&req).unwrap(),
-            r#"{"cmd":"navigate","tab":"cleanup"}"#
+            r#"{"cmd":"navigate","section":"cleanup"}"#
         );
         let back: GuiRequest = serde_json::from_str(r#"{"cmd":"state"}"#).unwrap();
         assert_eq!(back, GuiRequest::State);

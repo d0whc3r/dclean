@@ -165,25 +165,13 @@ pub struct HistoryEntry {
     pub ok: bool,
 }
 
-/// A push from the app to the UI. The transport names it with [`Event::name`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A push from the app to the UI. Both transports send its JSON as is:
+/// `{ "type": "scan_progress", "data": { ... } }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Event {
     ScanProgress(ScanProgress),
     ScanFinished(AppState),
     /// A request of the MCP `gui_*` tools for the UI to apply.
     GuiCommand(GuiRequest),
-}
-
-pub const SCAN_PROGRESS: &str = "scan_progress";
-pub const SCAN_FINISHED: &str = "scan_finished";
-pub const GUI_COMMAND: &str = "gui_command";
-
-impl Event {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::ScanProgress(_) => SCAN_PROGRESS,
-            Self::ScanFinished(_) => SCAN_FINISHED,
-            Self::GuiCommand(_) => GUI_COMMAND,
-        }
-    }
 }

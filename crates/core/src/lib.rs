@@ -8,13 +8,12 @@ use std::path::{Path, PathBuf};
 
 pub use clean::{Candidate, cache_candidates, clean, project_candidates, run_clean_cmd};
 pub use config::{
-    CleanConfig, Config, EXAMPLE as CONFIG_EXAMPLE, McpConfig, Method, RulesConfig, ScanConfig,
-    config_dir, init as init_config,
+    CleanConfig, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,
+    init as init_config,
 };
-pub use rules::{
-    Match, Rule, RuleFile, Safety, all_rules, builtin_rules, find_artifacts, load_rules,
-};
-pub use tree::{NO_PARENT, Node, Progress, REPORT_EVERY_MS, Tree, scan, scan_with};
+use rules::load_rules;
+pub use rules::{Rule, RuleFile, Safety, all_rules};
+pub use tree::{Tree, scan, scan_with};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

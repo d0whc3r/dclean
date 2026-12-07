@@ -18,7 +18,6 @@
     "@fontsource/host-grotesk": "5.3.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "cn": "^0.5.2",
     "lucide-react": "catalog:",
     "shadcn": "4.24.1",
     "sonner": "2.0.8",

@@ -120,6 +120,20 @@ impl App {
             return error(NOT_OPEN);
         };
         let command = req != GuiRequest::State;
+        if let GuiRequest::Navigate { section } = &req {
+            let st = self.lock();
+            let sections = st
+                .ui
+                .as_ref()
+                .map(|ui| ui.sections.as_slice())
+                .unwrap_or_default();
+            if !sections.contains(section) {
+                return error(format!(
+                    "no section {section:?}: the UI has {}",
+                    sections.join(", ")
+                ));
+            }
+        }
         if command {
             if let GuiRequest::Rescan { root } = &req {
                 let root = root.as_ref().map(|r| r.display().to_string());
@@ -150,7 +164,7 @@ mod tests {
     use std::sync::{Arc, Mutex, mpsc};
 
     use dclean_core::Config;
-    use dclean_core::ipc::{Tab, request};
+    use dclean_core::ipc::request;
 
     use super::*;
 
@@ -175,6 +189,38 @@ mod tests {
         (App::new(config, dir.to_path_buf(), emit), rx)
     }
 
+    fn ui_with_sections() -> GuiState {
+        GuiState {
+            section: "overview".into(),
+            sections: vec!["overview".into(), "cleanup".into()],
+            ..GuiState::default()
+        }
+    }
+
+    fn navigate(section: &str) -> GuiRequest {
+        GuiRequest::Navigate {
+            section: section.into(),
+        }
+    }
+
+    #[test]
+    fn navigate_to_unknown_section_is_refused() {
+        let dir = temp_dir("nav");
+        let (app, commands) = linked_app(&dir);
+        let _link = app.serve_gui_link().unwrap().unwrap();
+        app.report_ui_state(ui_with_sections());
+
+        let reply = request(&dir, &navigate("nope")).unwrap();
+        let sent = commands.try_recv().is_ok();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            reply,
+            error(r#"no section "nope": the UI has overview, cleanup"#)
+        );
+        assert!(!sent, "a refused request must not reach the UI");
+    }
+
     #[test]
     fn a_command_reaches_the_ui_and_the_answer_has_its_report() {
         let dir = temp_dir("link");
@@ -185,19 +231,19 @@ mod tests {
             .permissions()
             .mode();
         let busy = app.serve_gui_link().unwrap_err();
-        app.report_ui_state(GuiState::default());
+        app.report_ui_state(ui_with_sections());
 
-        // A fake UI: it applies the command and reports the new tab.
+        // A fake UI: it applies the command and reports the new section.
         let ui = app.clone();
         let fake = std::thread::spawn(move || {
-            if let Ok(GuiRequest::Navigate { tab }) = commands.recv() {
+            if let Ok(GuiRequest::Navigate { section }) = commands.recv() {
                 ui.report_ui_state(GuiState {
-                    tab,
-                    ..GuiState::default()
+                    section,
+                    ..ui_with_sections()
                 });
             }
         });
-        let reply = request(&dir, &GuiRequest::Navigate { tab: Tab::Cleanup }).unwrap();
+        let reply = request(&dir, &navigate("cleanup")).unwrap();
         fake.join().unwrap();
         drop(link);
         let removed = !ipc::socket_path(&dir).exists();
@@ -208,7 +254,7 @@ mod tests {
         let GuiResponse::Ok { state } = reply else {
             panic!("expected Ok, got {reply:?}");
         };
-        assert_eq!(state.tab, Tab::Cleanup);
+        assert_eq!(state.section, "cleanup");
         assert!(removed);
     }
 
@@ -218,7 +264,7 @@ mod tests {
         let (app, commands) = linked_app(&dir);
         let _link = app.serve_gui_link().unwrap().unwrap();
 
-        let reply = request(&dir, &GuiRequest::Navigate { tab: Tab::Rules }).unwrap();
+        let reply = request(&dir, &navigate("rules")).unwrap();
         let sent = commands.try_recv().is_ok();
         fs::remove_dir_all(&dir).unwrap();
 

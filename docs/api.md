@@ -41,13 +41,15 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 
 ## Events
 
-| Event | Payload | When |
+Each event is one JSON object `{ type, data }`: `type` is the kind of the event, and `data` is its payload.
+
+| `type` | `data` | When |
 | --- | --- | --- |
 | `scan_progress` | `{ entries: number, bytes: number, current: string }` | At most 10 times a second during a scan. |
 | `scan_finished` | `AppState` | When a scan ends, with an error or after a cancel too. |
 | `gui_command` | `GuiRequest` | When an MCP `gui_*` tool sends a request. See [MCP link](#mcp-link). |
 
-Tauri: `listen('scan_progress', ...)`. HTTP: `GET /api/events` (SSE), with `event: scan_progress` and `data: <json>`.
+Tauri: `listen('app_event', ...)`. HTTP: `GET /api/events` (SSE), one unnamed message per event, with `data: <json>`. `client.ts` delivers each event to the listeners of its `type`.
 
 ## Types
 
@@ -64,10 +66,9 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `ConfigView { dir: string, config: Config }`
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
-- `Tab`: `'overview' | 'explorer' | 'cleanup' | 'caches' | 'rules' | 'history'`
 - `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems.
-- `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', tab } | { cmd: 'set_filter', filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
-- `GuiState { tab, root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`
+- `GuiRequest`: `{ cmd: 'state' } | { cmd: 'navigate', section: string } | { cmd: 'set_filter', filter } | { cmd: 'select', paths } | { cmd: 'rescan', root: string | null }`
+- `GuiState { section: string, sections: string[], root, scanning, filter: Filter, shown, selected: string[], selected_bytes }`
 
 Sizes are bytes as `number` (safe up to 2^53).
 
@@ -79,14 +80,14 @@ Sizes are bytes as `number` (safe up to 2^53).
 
 ## MCP link
 
-The MCP `gui_*` tools of `dclean mcp` drive the open UI. Set `[mcp] enabled = true` in config.toml; `gui_link = true` is the default. The Tauri app and `dclean web` then serve the Unix socket `<config dir>/gui.sock` (mode 0600). If another process already answers on it, the second app logs the reason to stderr and runs without the link.
+The MCP `gui_*` tools of `dclean mcp` drive the open UI. A section is a tab of the UI; a route declares it in `staticData.section` (`apps/desktop/src/features/shell/sections.ts`), and the UI reports the ids in `sections`. Set `[mcp] enabled = true` in config.toml; `gui_link = true` is the default. The Tauri app and `dclean web` then serve the Unix socket `<config dir>/gui.sock` (mode 0600). If another process already answers on it, the second app logs the reason to stderr and runs without the link.
 
 1. The MCP server sends one JSON line `GuiRequest` and reads one JSON line `GuiResponse`: `{ status: 'ok', state: GuiState }` or `{ status: 'error', message }`. The protocol is in `crates/core/src/ipc.rs`.
-2. The app sends the request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
-3. The UI applies the request: it opens the tab, sets the Cleanup filters, or sets the Cleanup selection. Then it calls `report_ui_state`.
+2. The app refuses `navigate` to a section id that is not in the `sections` of the last report. It sends any other request to the UI as the `gui_command` event. For `rescan`, the app starts the scan itself first.
+3. The UI applies the request: it opens the section, sets the Cleanup filters, or sets the Cleanup selection. Then it calls `report_ui_state`.
 4. The app waits up to 1 s for that report and answers with it. `root` and `scanning` come from the app.
 
-The UI also calls `report_ui_state` 150 ms after the tab, the filters, or the selection change. Until a UI reports, the app answers `the dclean UI is not open`.
+The UI also calls `report_ui_state` 150 ms after the section, the filters, or the selection change. Until a UI reports, the app answers `the dclean UI is not open`.
 
 ## Errors
 

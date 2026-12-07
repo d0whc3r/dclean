@@ -93,9 +93,9 @@ pub struct RuleArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
-pub struct TabArgs {
-    /// overview, explorer, cleanup, caches, rules, or history.
-    pub tab: String,
+pub struct SectionArgs {
+    /// The id of a section: `gui_state` lists them in `sections`.
+    pub section: String,
 }
 
 /// The Cleanup tab filters. A missing field leaves that filter unchanged.
@@ -122,7 +122,7 @@ fn to_json(value: &impl Serialize) -> ToolResult {
     serde_json::to_string_pretty(value).map_err(|e| e.to_string())
 }
 
-/// Parses a plain string into a core enum (Safety, Tab) through its serde names.
+/// Parses a plain string into a core enum, such as Safety, through its serde names.
 fn parse<T: serde::de::DeserializeOwned>(what: &str, value: &str) -> Result<T, String> {
     serde_json::from_value(json!(value)).map_err(|_| format!("unknown {what} {value:?}"))
 }
@@ -383,16 +383,16 @@ impl Server {
     }
 
     #[tool(
-        description = "Show what the dclean desktop app shows now: tab, root, filters, selection."
+        description = "Show what the dclean desktop app shows now: section, sections, root, filters, selection."
     )]
     async fn gui_state(&self) -> ToolResult {
         self.gui(GuiRequest::State).await
     }
 
-    #[tool(description = "Switch the dclean desktop app to a tab.")]
-    async fn gui_navigate(&self, Parameters(args): Parameters<TabArgs>) -> ToolResult {
+    #[tool(description = "Switch the dclean desktop app to a section.")]
+    async fn gui_navigate(&self, Parameters(args): Parameters<SectionArgs>) -> ToolResult {
         self.gui(GuiRequest::Navigate {
-            tab: parse("tab", &args.tab)?,
+            section: args.section,
         })
         .await
     }

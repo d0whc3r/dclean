@@ -56,6 +56,8 @@ struct State {
     ui: Option<GuiState>,
     /// Counts the reports of the UI.
     ui_reports: u64,
+    /// Every rule, also the ones switched off; `None` until read, and again after a change.
+    rules: Option<Vec<Rule>>,
 }
 
 impl State {
@@ -87,6 +89,24 @@ impl State {
             summary.cleanable_bytes = self.found.iter().map(|c| c.size).sum();
             summary.candidates = self.found.len() as u64;
         }
+    }
+
+    /// The cached rules; reads `rules.d` in `dir` when the cache is empty.
+    fn rule_book(&mut self, dir: &Path) -> Result<&[Rule], AppError> {
+        if self.rules.is_none() {
+            self.rules = Some(all_rules(&dir.join("rules.d"))?);
+        }
+        Ok(self.rules.as_deref().unwrap_or_default())
+    }
+
+    fn enabled_rules(&mut self, dir: &Path) -> Result<Vec<Rule>, AppError> {
+        let disabled = self.config.rules.disabled.clone();
+        Ok(self
+            .rule_book(dir)?
+            .iter()
+            .filter(|r| r.is_on(&disabled))
+            .cloned()
+            .collect())
     }
 
     fn tree(&self) -> Result<&Tree, AppError> {
@@ -141,6 +161,7 @@ impl App {
                 history: Vec::new(),
                 ui: None,
                 ui_reports: 0,
+                rules: None,
             }),
             ui_reported: Condvar::new(),
         }))
@@ -152,7 +173,7 @@ impl App {
 
     /// Every rule, also the ones switched off, to describe the candidates.
     fn rule_book(&self) -> Result<Vec<Rule>, AppError> {
-        Ok(all_rules(&self.0.dir.join("rules.d"))?)
+        Ok(self.lock().rule_book(&self.0.dir)?.to_vec())
     }
 
     pub fn get_state(&self) -> AppState {
@@ -171,7 +192,9 @@ impl App {
             let root = root
                 .canonicalize()
                 .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
-            let rules = st.config.rules_in(&self.0.dir)?;
+            // A scan reads rules.d again, so a rule file edited by hand takes effect.
+            st.rules = None;
+            let rules = st.enabled_rules(&self.0.dir)?;
             st.cancel.store(true, Ordering::Relaxed);
             st.cancel = Arc::default();
             st.generation += 1;
@@ -320,8 +343,11 @@ impl App {
 
     /// Measures the global caches that exist now, largest first.
     pub fn list_caches(&self) -> Result<Vec<Candidate>, AppError> {
-        let config = self.lock().config.clone();
-        let caches = cache_candidates(&config.rules_in(&self.0.dir)?, &config);
+        let (config, enabled) = {
+            let mut st = self.lock();
+            (st.config.clone(), st.enabled_rules(&self.0.dir)?)
+        };
+        let caches = cache_candidates(&enabled, &config);
         let rules = self.rule_book()?;
         let views = caches.iter().map(|c| view(c, &rules)).collect();
         self.lock().caches = caches;
@@ -342,7 +368,7 @@ impl App {
                 let (found_count, found_bytes) =
                     found.fold((0, 0), |(n, b), c| (n + 1, b + c.size));
                 RuleView {
-                    enabled: r.enabled && !st.config.rules.disabled.contains(&r.id),
+                    enabled: r.is_on(&st.config.rules.disabled),
                     kind: if r.is_project_rule() {
                         RuleKind::Project
                     } else {
@@ -451,6 +477,7 @@ impl App {
         st.found.retain(|c| !config.is_excluded(&c.path));
         st.caches.retain(|c| !config.is_excluded(&c.path));
         st.config = config;
+        st.rules = None;
         st.update_summary();
         Ok(())
     }
@@ -482,6 +509,7 @@ impl App {
             st.caches.retain(|c| c.rule_id != id);
         }
         st.config = config;
+        st.rules = None;
         st.update_summary();
         Ok(())
     }
@@ -570,6 +598,43 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn event_json_is_tagged() {
+        let event = Event::ScanProgress(ScanProgress {
+            entries: 1,
+            bytes: 2,
+            current: "/a".into(),
+        });
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["type"], "scan_progress");
+        assert_eq!(json["data"]["entries"], 1);
+    }
+
+    #[test]
+    fn rules_are_cached_until_reload() {
+        let dir = std::env::temp_dir().join(format!("dclean-rules-cache-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("rules.d")).unwrap();
+        let app = App::new(Config::default(), dir.clone(), Arc::new(|_| {}));
+        let has_extra = |app: &App| app.list_rules().unwrap().iter().any(|r| r.id == "extra");
+
+        let before = has_extra(&app);
+        std::fs::write(
+            dir.join("rules.d/extra.toml"),
+            "[[rule]]\nid = \"extra\"\nname = \"Extra\"\nsafety = \"safe\"\nmarkers = [\"x\"]\ndirs = [\"y\"]\n",
+        )
+        .unwrap();
+        let cached = has_extra(&app);
+        app.set_rule_enabled("node", false).unwrap();
+        let reloaded = has_extra(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            !before && !cached,
+            "the cache must hide a new rule file until a reload"
+        );
+        assert!(reloaded, "a reload must read the new rule file");
+    }
 
     #[test]
     fn rfc3339_formats_utc() {

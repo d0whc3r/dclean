@@ -56,6 +56,11 @@ impl Rule {
             .filter(|p| p.exists())
     }
 
+    /// True when the rule file enables the rule and `disabled` does not list it.
+    pub fn is_on(&self, disabled: &[String]) -> bool {
+        self.enabled && !disabled.contains(&self.id)
+    }
+
     pub fn is_project_rule(&self) -> bool {
         !self.markers.is_empty()
     }
@@ -84,7 +89,7 @@ pub fn builtin_rules() -> Vec<Rule> {
 /// or listed in `disabled` are dropped.
 pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Error> {
     let mut rules = all_rules(rules_dir)?;
-    rules.retain(|r| r.enabled && !disabled.contains(&r.id));
+    rules.retain(|r| r.is_on(disabled));
     Ok(rules)
 }
 

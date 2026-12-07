@@ -101,10 +101,6 @@ impl Config {
         }
     }
 
-    pub fn load() -> Result<Self, Error> {
-        Self::load_from(&config_dir())
-    }
-
     /// Writes `config.toml` to `dir`. Comments of a hand-written file are not kept.
     pub fn save_to(&self, dir: &Path) -> Result<(), Error> {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;

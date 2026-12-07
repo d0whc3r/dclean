@@ -5,11 +5,10 @@ use std::sync::Arc;
 
 use dclean_app::{
     App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
-    Event, ExcludeKind, GUI_COMMAND, GuiLink, HistoryEntry, PathCrumb, RuleView, SCAN_FINISHED,
-    SCAN_PROGRESS, ScanProgress, TreeEntry,
+    Event, ExcludeKind, GuiLink, HistoryEntry, PathCrumb, RuleView, TreeEntry,
 };
 use dclean_core::Method;
-use dclean_core::ipc::{GuiRequest, GuiState};
+use dclean_core::ipc::GuiState;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
@@ -21,17 +20,10 @@ const BINDINGS_PATH: &str = concat!(
     "/../../../packages/api/src/bindings.ts"
 );
 
+/// Every app event, as the tagged JSON of [`Event`].
 #[derive(Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "scan_progress")]
-pub struct ScanProgressEvent(ScanProgress);
-
-#[derive(Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "scan_finished")]
-pub struct ScanFinishedEvent(AppState);
-
-#[derive(Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "gui_command")]
-pub struct GuiCommandEvent(GuiRequest);
+#[tauri_specta(event_name = "app_event")]
+pub struct AppEvent(Event);
 
 /// Runs a blocking operation of the app off the async runtime.
 async fn blocking<T: Send + 'static>(
@@ -168,14 +160,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             history,
             report_ui_state,
         ])
-        .events(tauri_specta::collect_events![
-            ScanProgressEvent,
-            ScanFinishedEvent,
-            GuiCommandEvent
-        ])
-        .constant("SCAN_PROGRESS", SCAN_PROGRESS)
-        .constant("SCAN_FINISHED", SCAN_FINISHED)
-        .constant("GUI_COMMAND", GUI_COMMAND)
+        .events(tauri_specta::collect_events![AppEvent])
         // tauri-specta rc.29 throws by default; the client reads the status-tagged result.
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
         // Sizes stay below 2^53, so u64 becomes a TypeScript number.
@@ -194,12 +179,7 @@ fn export_bindings(
 /// Forwards the app events to the webview.
 fn emitter(handle: tauri::AppHandle) -> Emit {
     Arc::new(move |event| {
-        let sent = match event {
-            Event::ScanProgress(p) => ScanProgressEvent(p).emit(&handle),
-            Event::ScanFinished(s) => ScanFinishedEvent(s).emit(&handle),
-            Event::GuiCommand(r) => GuiCommandEvent(r).emit(&handle),
-        };
-        if let Err(e) = sent {
+        if let Err(e) = AppEvent(event).emit(&handle) {
             eprintln!("dclean: cannot send an event to the window: {e}");
         }
     })

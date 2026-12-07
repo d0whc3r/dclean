@@ -6,7 +6,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Config, Error, Method, Rule, Safety, Tree, find_artifacts, scan};
+use crate::rules::find_artifacts;
+use crate::{Config, Error, Method, Rule, Safety, Tree, scan};
 
 /// A folder that a rule says can be cleaned. `dev` and `ino` identify the folder
 /// at scan time, so an action never removes a folder that was replaced since.
@@ -130,7 +131,7 @@ mod tests {
         fs::write(dir.join("kept/package.json"), "{}").unwrap();
 
         let tree = scan(&dir).unwrap();
-        let rules = crate::builtin_rules();
+        let rules = crate::rules::builtin_rules();
         let config = Config {
             protected: vec![dir.join("kept").display().to_string()],
             ..Config::default()
