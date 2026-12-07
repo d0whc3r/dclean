@@ -9,23 +9,43 @@ dclean runs on macOS and Linux. Each GitHub release has the CLI and the desktop 
 
 ## Install the CLI
 
-The script `install.sh` downloads the CLI of the latest release, checks its SHA-256 sum, and puts it in `~/.local/bin`. The repository is private, so the script uses the GitHub CLI (`gh`) and its login.
+Run this command:
 
-1. Log in to GitHub with `gh auth login`.
-2. Get `install.sh` from a release or from a clone of the repository, and run it:
+```sh
+curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh
+```
 
-   ```sh
-   sh install.sh
-   ```
+The script downloads the CLI of the latest release for your platform from GitHub, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. It needs `curl`, `tar`, and `sha256sum` or `shasum`. When `~/.local/bin` is not in your `PATH`, the script prints the line to add to your shell profile.
 
-3. Make sure that `~/.local/bin` is in your `PATH`.
-4. Check the install:
+Check the install:
 
-   ```sh
-   dclean --version
-   ```
+```sh
+dclean --version
+```
 
-To install a specific release, give its tag, for example `sh install.sh v0.2.0`. To use another folder, set `DCLEAN_BIN_DIR`.
+To install a specific release, give its tag after `sh -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh -s -- v0.2.0
+```
+
+To install into another folder, set `DCLEAN_BIN_DIR`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | DCLEAN_BIN_DIR=/usr/local/bin sh
+```
+
+To read the script before you run it, download it first:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh
+less install.sh
+sh install.sh
+```
+
+Each release also has `install.sh` as a file, next to the archives.
+
+To install by hand, download `dclean-<tag>-<target>.tar.gz` and its `.sha256` file from the [GitHub releases](https://github.com/d0whc3r/dclean/releases), check the sum, and put the `dclean` binary from the archive in a folder of your `PATH`.
 
 The script supports these platforms:
 

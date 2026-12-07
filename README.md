@@ -10,13 +10,13 @@ It shows where the disk space goes, and it proposes only the folders that a rule
 
 ## Install
 
-The repository is private, so `install.sh` uses the GitHub CLI. Log in with `gh auth login`, then run:
+Install the CLI with one command:
 
 ```sh
-sh install.sh
+curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh
 ```
 
-The script puts `dclean` in `~/.local/bin`. The desktop app (`.dmg`, AppImage, `.deb`) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
+The script downloads the CLI of the latest release for your platform, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. The desktop app (`.dmg`, AppImage, `.deb`) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
 
 ## Quick start
 

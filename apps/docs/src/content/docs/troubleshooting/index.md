@@ -13,7 +13,13 @@ Find your problem in the list below. If it is not here, open an issue on [GitHub
 
 ## `install.sh` cannot download the release
 
-The repository is private. Log in with `gh auth login`, and check that your account can read the repository.
+Check these causes:
+
+- The machine cannot reach `github.com` or `raw.githubusercontent.com`. Check the proxy and the firewall.
+- The tag does not exist. Find the tags on the [releases page](https://github.com/d0whc3r/dclean/releases).
+- The release has no archive for your platform yet. A release attaches its files some minutes after the tag.
+
+When the SHA-256 sum does not match, the download is broken. Run the command again.
 
 ## The scan shows unreadable entries
 
