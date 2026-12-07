@@ -1,7 +1,11 @@
-import { api, ApiError } from '@dclean/api'
+import { api, ApiError, type PathCrumb, type TreeEntry } from '@dclean/api'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 
+import { cachesQuery } from '@/features/caches/queries'
+import { candidatesQuery } from '@/features/cleanup/queries'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
+
+import { childPath, entryLink, type EntryLink } from './entry-link'
 
 function childrenQuery(node: number) {
   return queryOptions({ queryKey: ['children', node], queryFn: () => api.listChildren(node) })
@@ -23,4 +27,12 @@ export function useFolder(node: number) {
   })
   const crumbs = useQuery({ ...pathQuery(node), enabled: summary != null }).data ?? []
   return { summary, children, crumbs }
+}
+
+/** The section that cleans each entry of the folder of `crumbs`, for the row actions. */
+export function useEntryLinks(crumbs: PathCrumb[]): (entry: TreeEntry) => EntryLink | null {
+  const candidates = useQuery(candidatesQuery).data ?? []
+  const caches = useQuery(cachesQuery).data ?? []
+  return (entry) =>
+    entry.cleanable_bytes > 0 ? entryLink(childPath(crumbs, entry.name), candidates, caches) : null
 }

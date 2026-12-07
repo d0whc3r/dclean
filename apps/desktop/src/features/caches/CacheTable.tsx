@@ -14,12 +14,14 @@ const SORT_BY_SIZE = [{ id: 'size', desc: true }]
 
 interface CacheTableProps extends CacheActions {
   caches: Candidate[]
+  /** The path that a link opened, such as a row action of the Explorer. */
+  current: string | null
 }
 
 const PINNING = { start: [], end: ['action'] }
 
 /** The tool caches that exist on this machine, largest first, with a search and a column menu. */
-export function CacheTable({ caches, busy, onTrash, onRun }: CacheTableProps) {
+export function CacheTable({ caches, current, busy, onTrash, onRun }: CacheTableProps) {
   'use no memo'
   const columns = useMemo(() => cacheColumns({ busy, onTrash, onRun }), [busy, onTrash, onRun])
   const model = useDataTable({
@@ -34,7 +36,7 @@ export function CacheTable({ caches, busy, onTrash, onRun }: CacheTableProps) {
     <Boundary>
       <div className="grid gap-3">
         <TableToolbar model={model} label="Filter by cache, path, or command" />
-        <DataTable label="Tool caches" model={model} rowHeight={56} />
+        <DataTable label="Tool caches" model={model} rowHeight={56} current={current} />
       </div>
     </Boundary>
   )

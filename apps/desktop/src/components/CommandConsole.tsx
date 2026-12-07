@@ -1,27 +1,28 @@
-import type { CommandOutput } from '@dclean/api'
+import type { Job } from '@dclean/api'
 import { cn } from '@dclean/ui/lib/utils'
 
 import { Boundary } from '@/components/Failure'
 
-/** The output of an official clean command, as a terminal would show it. */
-function ConsoleOutput({ output, className }: { output: CommandOutput; className?: string }) {
-  const ok = output.status === 0
+/** The output of the clean command of a job, as a terminal would show it, as the lines arrive. */
+function ConsoleOutput({ job, className }: { job: Job; className?: string }) {
+  const ended = job.state !== 'queued' && job.state !== 'running'
   return (
     <pre
+      aria-label={`Output of the clean command of ${job.path}`}
       className={cn(
         'm-0 max-h-56 overflow-auto rounded-xl border bg-muted p-4 font-mono text-xs whitespace-pre-wrap text-foreground/80',
         className,
       )}
     >
-      <span className="text-info">$ {output.command}</span>
-      {'\n'}
-      {output.stdout}
-      {output.stderr !== '' && <span className="text-destructive">{output.stderr}</span>}
-      {'\n'}
-      <span className={ok ? 'text-success' : 'text-destructive'}>
-        {output.status === null ? 'stopped by a signal' : `exit ${output.status}`}
-      </span>
-      {ok && '. dclean measures the folder again after the command ends.'}
+      {job.output.join('\n')}
+      {job.output.length > 0 && '\n'}
+      {ended && (
+        <span className={job.state === 'done' ? 'text-success' : 'text-destructive'}>
+          {job.state === 'done'
+            ? 'The command ended. dclean measured the folder again.'
+            : (job.error ?? 'The command was cancelled.')}
+        </span>
+      )}
     </pre>
   )
 }
@@ -29,7 +30,7 @@ function ConsoleOutput({ output, className }: { output: CommandOutput; className
 /** ConsoleOutput in a boundary, so a failure stays in this panel. */
 export function CommandConsole(props: Parameters<typeof ConsoleOutput>[0]) {
   return (
-    <Boundary resetKey={props.output.command}>
+    <Boundary resetKey={props.job.id}>
       <ConsoleOutput {...props} />
     </Boundary>
   )

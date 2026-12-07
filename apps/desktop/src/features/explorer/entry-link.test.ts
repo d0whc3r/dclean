@@ -1,0 +1,50 @@
+import type { Candidate } from '@dclean/api'
+import { describe, expect, it } from 'vitest'
+
+import { childPath, entryLink } from './entry-link'
+
+function candidate(path: string): Candidate {
+  return {
+    path,
+    size: 1,
+    rule_id: 'node',
+    rule_name: 'node_modules',
+    ecosystem: 'node',
+    safety: 'safe',
+    marker: 'package.json',
+    clean_cmd: null,
+    restore: 'npm install',
+    project: null,
+  }
+}
+
+describe('entryLink', () => {
+  const candidates = [candidate('/p/app/node_modules')]
+  const caches = [candidate('/home/u/.npm')]
+
+  it('links a candidate to Cleanup and a cache to Tool caches', () => {
+    expect(entryLink('/p/app/node_modules', candidates, caches)).toEqual({
+      to: '/cleanup',
+      path: '/p/app/node_modules',
+    })
+    expect(entryLink('/home/u/.npm', candidates, caches)).toEqual({
+      to: '/caches',
+      path: '/home/u/.npm',
+    })
+  })
+
+  it('gives no link to an entry that is neither', () => {
+    expect(entryLink('/p/app/src', candidates, caches)).toBeNull()
+  })
+})
+
+describe('childPath', () => {
+  it('joins the crumbs from the scan root and the name', () => {
+    const crumbs = [
+      { node: 0, name: '/p' },
+      { node: 1, name: 'app' },
+    ]
+    expect(childPath(crumbs, 'node_modules')).toBe('/p/app/node_modules')
+    expect(childPath([{ node: 0, name: '/' }], 'tmp')).toBe('/tmp')
+  })
+})

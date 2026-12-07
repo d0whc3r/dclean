@@ -1,11 +1,9 @@
-import type { CommandOutput } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useSearch } from '@tanstack/react-router'
 
-import { CommandConsole } from '@/components/CommandConsole'
 import { ViewHead } from '@/components/ViewHead'
-import { useClean, useRunCommand } from '@/features/cleanup/clean-actions'
+import { useStartJobs } from '@/lib/job-queries'
 import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { CacheTable, CachesPending, NoCaches } from './CacheTable'
@@ -14,10 +12,8 @@ import { cachesQuery } from './queries'
 /** The global caches of package managers and build tools, outside the projects. */
 export function Caches() {
   const caches = useQuery({ ...cachesQuery, throwOnError: throwWhenEmpty })
-  const clean = useClean()
-  const run = useRunCommand()
-  const [output, setOutput] = useState<CommandOutput | null>(null)
-  const busy = clean.isPending || run.isPending
+  const start = useStartJobs()
+  const { path: linked } = useSearch({ from: '/caches' })
 
   return (
     <section aria-labelledby="caches-h" className="grid content-start gap-4">
@@ -31,13 +27,13 @@ export function Caches() {
         {caches.data !== undefined && caches.data.length > 0 && (
           <CacheTable
             caches={caches.data}
-            busy={busy}
-            onTrash={(path) => clean.mutate({ paths: [path], method: 'trash' })}
-            onRun={(path) => run.mutate(path, { onSuccess: setOutput })}
+            current={linked ?? null}
+            busy={start.isPending}
+            onTrash={(path) => start.mutate([{ path, action: 'trash' }])}
+            onRun={(path) => start.mutate([{ path, action: 'command' }])}
           />
         )}
       </Card>
-      <div aria-live="polite">{output !== null && <CommandConsole output={output} />}</div>
     </section>
   )
 }

@@ -7,7 +7,7 @@ import { NoScan, SectionPending } from '@/features/shell/NoScan'
 
 import { ExplorerList } from './ExplorerList'
 import { Crumbs, ExplorerOptions, Kbd, MissingFolder, TreemapKey } from './ExplorerParts'
-import { useFolder } from './queries'
+import { useEntryLinks, useFolder } from './queries'
 import { Treemap, type ColorBy } from './Treemap'
 
 /** The folder explorer: the path, a treemap, and the list of the children of one folder. */
@@ -18,6 +18,7 @@ export function Explorer() {
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
   const [active, setActive] = useState(0)
+  const linkOf = useEntryLinks(crumbs)
 
   if (summary == null) {
     return <NoScan />
@@ -76,6 +77,7 @@ export function Explorer() {
               onActive={setActive}
               onOpen={open}
               onUp={up}
+              linkOf={linkOf}
             />
             <p className="border-t px-4 py-3 text-xs text-muted-foreground">
               <Kbd>Up</Kbd> <Kbd>Down</Kbd> move, <Kbd>Enter</Kbd> open, <Kbd>Backspace</Kbd> up a

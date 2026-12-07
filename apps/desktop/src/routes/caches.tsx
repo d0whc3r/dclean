@@ -12,5 +12,7 @@ export const Route = createFileRoute('/caches')({
       count: cachesQuery,
     },
   },
+  validateSearch: (search: Record<string, unknown>): { path?: string } =>
+    typeof search.path === 'string' ? { path: search.path } : {},
   component: Caches,
 })

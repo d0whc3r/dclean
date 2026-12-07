@@ -3,6 +3,7 @@ import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
 import { PathText, RuleCell } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
+import { RowJobCell } from '@/components/JobStatus'
 import { formatBytes } from '@/lib/format'
 import { sortBySafety } from '@/lib/safety'
 
@@ -83,6 +84,16 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
         ) : (
           <span className="measured wrap-anywhere">{row.original.clean_cmd}</span>
         ),
+    },
+    {
+      id: 'job',
+      header: 'Status',
+      meta: { label: 'Status' },
+      size: 176,
+      minSize: 96,
+      maxSize: 400,
+      enableSorting: false,
+      cell: ({ row }) => <RowJobCell path={row.original.path} />,
     },
     {
       id: 'action',

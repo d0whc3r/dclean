@@ -6,6 +6,7 @@ import { RefreshCw } from 'lucide-react'
 import { formatBytes, formatCount } from '@/lib/format'
 import { useCancelScan, useStartScan } from '@/lib/scan-actions'
 
+import { JobsPanel } from './JobsPanel'
 import { ScopeDialog } from './ScopeDialog'
 
 function ScanStatus({
@@ -66,6 +67,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: ScanPro
         <ScanStatus state={state} progress={progress} onStop={() => cancel.mutate()} />
       </div>
       <div className="ms-auto flex gap-2">
+        <JobsPanel />
         <Button
           variant="outline"
           size="sm"

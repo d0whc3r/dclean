@@ -1,5 +1,6 @@
 import type { TreeEntry } from '@dclean/api'
 import { cn } from '@dclean/ui/lib/utils'
+import { Link } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { File, Folder } from 'lucide-react'
 import { useRef } from 'react'
@@ -8,8 +9,10 @@ import type * as React from 'react'
 import { Boundary } from '@/components/Failure'
 import { formatBytes, percent } from '@/lib/format'
 
+import type { EntryLink } from './entry-link'
+
 const ROW_HEIGHT = 33
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_6.5rem_25%_6.5rem] items-center'
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_6.5rem_25%_6.5rem_8rem] items-center'
 const CELL = 'whitespace-nowrap px-3'
 
 interface ExplorerListProps {
@@ -18,13 +21,15 @@ interface ExplorerListProps {
   onActive: (index: number) => void
   onOpen: (entry: TreeEntry) => void
   onUp: () => void
+  /** The section that cleans an entry, for the link of its row. */
+  linkOf: (entry: TreeEntry) => EntryLink | null
 }
 
 /**
  * The children of the current folder as a keyboard grid: Up and Down move, Enter opens, Backspace
  * goes up a level. Only the rows in view are in the DOM.
  */
-function ExplorerGrid({ entries, active, onActive, onOpen, onUp }: ExplorerListProps) {
+function ExplorerGrid({ entries, active, onActive, onOpen, onUp, linkOf }: ExplorerListProps) {
   // The virtualizer changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -83,24 +88,7 @@ function ExplorerGrid({ entries, active, onActive, onOpen, onUp }: ExplorerListP
       onClick={onClick}
       className="rounded-t-xl focus-visible:outline-offset-[-2px]"
     >
-      <div
-        role="row"
-        aria-rowindex={1}
-        className={cn(COLUMNS, 'border-b py-2 text-xs font-medium text-muted-foreground')}
-      >
-        <span role="columnheader" className="ps-4 pe-3">
-          Name
-        </span>
-        <span role="columnheader" className={cn(CELL, 'text-right')}>
-          Size
-        </span>
-        <span role="columnheader" className={CELL}>
-          Share
-        </span>
-        <span role="columnheader" className={cn(CELL, 'text-right')}>
-          Cleanable
-        </span>
-      </div>
+      <ExplorerHeader />
       <div ref={scrollRef} role="presentation" className="max-h-[560px] overflow-auto">
         <div
           role="presentation"
@@ -121,11 +109,39 @@ function ExplorerGrid({ entries, active, onActive, onOpen, onUp }: ExplorerListP
                 active={row.index === active}
                 largest={largest}
                 total={total}
+                link={linkOf(entry)}
               />
             )
           })}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** The column headers of the Explorer grid. */
+function ExplorerHeader() {
+  return (
+    <div
+      role="row"
+      aria-rowindex={1}
+      className={cn(COLUMNS, 'border-b py-2 text-xs font-medium text-muted-foreground')}
+    >
+      <span role="columnheader" className="ps-4 pe-3">
+        Name
+      </span>
+      <span role="columnheader" className={cn(CELL, 'text-right')}>
+        Size
+      </span>
+      <span role="columnheader" className={CELL}>
+        Share
+      </span>
+      <span role="columnheader" className={cn(CELL, 'text-right')}>
+        Cleanable
+      </span>
+      <span role="columnheader" className={CELL}>
+        <span className="sr-only">Clean in</span>
+      </span>
     </div>
   )
 }
@@ -137,7 +153,9 @@ function ExplorerRow({
   active,
   largest,
   total,
+  link,
 }: {
+  link: EntryLink | null
   entry: TreeEntry
   index: number
   start: number
@@ -179,6 +197,21 @@ function ExplorerRow({
           formatBytes(entry.cleanable_bytes)
         ) : (
           <span className="text-muted-foreground">none</span>
+        )}
+      </span>
+      <span role="gridcell" className={CELL}>
+        {link !== null && (
+          <Link
+            to={link.to}
+            search={{ path: link.path }}
+            // The row opens its folder on a click; the link goes to the section instead.
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            aria-label={`Clean ${entry.name} in ${link.to === '/cleanup' ? 'Cleanup' : 'Tool caches'}`}
+            className="text-xs text-foreground/80 underline hover:text-foreground"
+          >
+            {link.to === '/cleanup' ? 'In Cleanup' : 'In Tool caches'}
+          </Link>
         )}
       </span>
     </div>

@@ -1,8 +1,8 @@
-import type { Candidate, CommandOutput } from '@dclean/api'
+import type { Candidate } from '@dclean/api'
 import { type ReactNode, useCallback, useState } from 'react'
 
 import { CandidateTable } from './CandidateTable'
-import { useCleanItems, useExclude, useRunCommand } from './clean-actions'
+import { useCleanItems, useExclude } from './clean-actions'
 import { CleanupFilters } from './CleanupFilters'
 import { NoCurrent } from './CleanupStates'
 import { DeleteDialog } from './DeleteDialog'
@@ -24,21 +24,16 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
   'use no memo'
   const [current, setCurrent] = useState<string | null>(linked)
   const [deleting, setDeleting] = useState<Candidate[]>([])
-  const [output, setOutput] = useState<CommandOutput | null>(null)
-  const onCurrent = useCallback((path: string) => {
-    setCurrent(path)
-    setOutput(null)
-  }, [])
+  const onCurrent = useCallback((path: string) => setCurrent(path), [])
   const model = useCandidateTable(candidates, onCurrent)
   const { table } = model
-  const { cleanItems, cleaning } = useCleanItems()
+  const { cleanItems, queueing } = useCleanItems()
   const exclude = useExclude()
-  const run = useRunCommand()
 
   const rows = table.getRowModel().rows
   const item = candidates.find((candidate) => candidate.path === current) ?? rows[0]?.original
   const picked = table.getSelectedRowModel().rows.map((row) => row.original)
-  const busy = cleaning || exclude.isPending || run.isPending
+  const busy = queueing || exclude.isPending
 
   return (
     <>
@@ -56,10 +51,9 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
         ) : (
           <Inspector
             candidate={item}
-            output={output}
             busy={busy}
             onTrash={() => cleanItems([item], 'trash')}
-            onRun={() => run.mutate(item.path, { onSuccess: setOutput })}
+            onRun={() => cleanItems([item], 'command')}
             onIgnore={() => exclude.mutate({ path: item.path, kind: 'ignore' })}
             onProtect={(project) => exclude.mutate({ path: project, kind: 'protect' })}
             onDelete={() => setDeleting([item])}

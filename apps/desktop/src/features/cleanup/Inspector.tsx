@@ -1,31 +1,18 @@
-import type { Candidate, CommandOutput } from '@dclean/api'
-import { Button } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
-import { EyeOff, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
-import { CommandConsole } from '@/components/CommandConsole'
 import { Swatch } from '@/components/data'
 import { Boundary } from '@/components/Failure'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, splitPath } from '@/lib/format'
 
+import { InspectorActions, type InspectorActionsProps } from './InspectorActions'
 import { InspectorFacts } from './InspectorFacts'
 
-interface InspectorProps {
-  candidate: Candidate
-  output: CommandOutput | null
-  busy: boolean
-  onTrash: () => void
-  onRun: () => void
-  onIgnore: () => void
-  onProtect: (project: string) => void
-  onDelete: () => void
-}
+type InspectorProps = InspectorActionsProps
 
 function InspectorBody(props: InspectorProps) {
   const { candidate } = props
   const name = splitPath(candidate.path).name
-  const project = candidate.project === null ? null : splitPath(candidate.project).name
 
   return (
     <>
@@ -49,57 +36,7 @@ function InspectorBody(props: InspectorProps) {
       </div>
       <InspectorFacts candidate={candidate} />
       <hr className="m-0 border-0 border-t" />
-      <div className="grid gap-2">
-        <Button
-          variant="default"
-          className="w-full justify-start"
-          disabled={props.busy}
-          onClick={props.onTrash}
-        >
-          <Trash2 aria-hidden="true" />
-          Move to Trash
-        </Button>
-        {candidate.clean_cmd !== null && (
-          <Button
-            variant="outline"
-            className="w-full justify-start"
-            disabled={props.busy}
-            onClick={props.onRun}
-          >
-            <SquareTerminal aria-hidden="true" />
-            Run {candidate.clean_cmd}
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          className="w-full justify-start"
-          disabled={props.busy}
-          onClick={props.onIgnore}
-        >
-          <EyeOff aria-hidden="true" />
-          Ignore this folder
-        </Button>
-        {candidate.project !== null && (
-          <Button
-            variant="ghost"
-            className="w-full justify-start"
-            disabled={props.busy}
-            onClick={() => props.onProtect(candidate.project ?? '')}
-          >
-            <Shield aria-hidden="true" />
-            Protect {project}
-          </Button>
-        )}
-        <Button
-          variant="destructive"
-          className="w-full justify-start"
-          disabled={props.busy}
-          onClick={props.onDelete}
-        >
-          Delete permanently
-        </Button>
-      </div>
-      {props.output !== null && <CommandConsole output={props.output} />}
+      <InspectorActions {...props} />
     </>
   )
 }

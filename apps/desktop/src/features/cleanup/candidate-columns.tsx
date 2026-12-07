@@ -4,10 +4,24 @@ import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
 import { PathText, RuleCell } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
+import { RowJobCell } from '@/components/JobStatus'
 import { sortBySafety } from '@/lib/safety'
 
 import { CandidateSize, Proof } from './CandidateCells'
 import { columnFilter } from './filters'
+
+/** The state of the newest job of the row, with Cancel. */
+const jobColumn: DataColumn<Candidate> = {
+  id: 'job',
+  header: 'Status',
+  // Above the button of the path, which covers the row, so Cancel takes the click.
+  meta: { label: 'Status', className: 'relative z-10' },
+  size: 176,
+  minSize: 96,
+  maxSize: 400,
+  enableSorting: false,
+  cell: ({ row }) => <RowJobCell path={row.original.path} />,
+}
 
 /** The columns of the cleanup table. Size, Rule (by ecosystem), and Safety carry the column filters. */
 export function candidateColumns(largest: number, onCurrent: (path: string) => void) {
@@ -88,6 +102,7 @@ export function candidateColumns(largest: number, onCurrent: (path: string) => v
       filterFn: columnFilter,
       cell: ({ row }) => <SafetyBadge safety={row.original.safety} />,
     },
+    jobColumn,
     {
       id: 'path',
       header: 'Path',

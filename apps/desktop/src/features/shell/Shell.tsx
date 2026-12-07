@@ -2,6 +2,7 @@ import { Button } from '@dclean/ui/components/button'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet } from '@tanstack/react-router'
 
+import { useJobEvents } from '@/lib/job-queries'
 import { useScanEvents } from '@/lib/scan-events'
 import { stateQuery } from '@/lib/section-queries'
 
@@ -15,6 +16,7 @@ export function Shell() {
   const state = useQuery(stateQuery)
   const progress = useScanEvents()
   useGuiLink()
+  useJobEvents()
 
   if (state.isError) {
     return (

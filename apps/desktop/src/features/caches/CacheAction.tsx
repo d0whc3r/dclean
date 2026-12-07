@@ -2,10 +2,19 @@ import type { Candidate } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { SquareTerminal, Trash2 } from 'lucide-react'
 
+import { usePathJob } from '@/lib/job-queries'
+
 import type { CacheActions } from './cache-columns'
 
-/** Run for the official clean command of a cache, or else Trash. */
-export function CacheAction({ cache, busy, onTrash, onRun }: { cache: Candidate } & CacheActions) {
+/** Run for the official clean command of a cache, or else Trash. It waits while a job of the cache runs. */
+export function CacheAction({
+  cache,
+  onTrash,
+  onRun,
+  ...props
+}: { cache: Candidate } & CacheActions) {
+  const { active } = usePathJob(cache.path)
+  const busy = props.busy || active
   if (cache.clean_cmd === null) {
     return (
       <Button
