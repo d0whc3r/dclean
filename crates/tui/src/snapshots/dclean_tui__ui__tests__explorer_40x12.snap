@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/ui.rs
+expression: "draw(&mut m, width, height)"
+---
+" dclean [2 Explorer]     412.0 GiB free "
+"+ /home/u -----------------------------+"
+"|size        name                      |"
+"|  15.0 GiB  code/                     |"
+"|   1.0 MiB  notes.txt                 |"
+"|                                      |"
+"|                                      |"
+"+--------------------------------------+"
+"+ Jobs (J) ----------------------------+"
+"|trash   /home/u/code/web/node_modules |"
+"+--------------------------------------+"
+" 1-6 tab  j/k move  Enter open  h back  "

@@ -23,6 +23,7 @@ Commands:
   df       Show the total, used, and free space of the volume of a folder
   mcp      Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web      Serve the dclean UI on 127.0.0.1 and open it in the browser
+  tui      Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
   config   Show or change the configuration
   apps     Find installed apps and their leftovers, and move an app with its leftovers to the Trash
   help     Print this message or the help of the given subcommand(s)
@@ -191,6 +192,21 @@ Options:
       --port <PORT>  Port to listen on. 0 lets the system pick a free port [default: 0]
       --no-open      Print the URL but do not open the browser
   -h, --help         Print help
+```
+
+### `dclean tui`
+
+```text
+Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
+
+Usage: dclean tui [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Folder to scan. Defaults to the first of `scan.roots` in the config
+
+Options:
+      --no-mouse  Do not capture the mouse, so the terminal can select text
+  -h, --help      Print help
 ```
 
 ### `dclean config`

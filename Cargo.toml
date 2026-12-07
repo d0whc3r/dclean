@@ -15,6 +15,7 @@ dclean-apps = { path = "crates/apps" }
 dclean-core = { path = "crates/core" }
 dclean-mcp = { path = "crates/mcp" }
 dclean-server = { path = "crates/server" }
+dclean-tui = { path = "crates/tui" }
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 toml = "1.2"
@@ -36,6 +37,11 @@ rust-embed = { version = "8.14", features = ["interpolate-folder-path", "mime-gu
 tokio-stream = { version = "0.1", features = ["sync"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+
+ratatui = "=0.30.2"
+# The version that crossterm 0.29 uses, so the tree has one copy.
+signal-hook = "0.3"
+insta = "=1.49.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

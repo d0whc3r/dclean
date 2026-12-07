@@ -11,6 +11,7 @@ dclean-apps.workspace = true
 dclean-core.workspace = true
 dclean-mcp.workspace = true
 dclean-server.workspace = true
+dclean-tui.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 clap_mangen.workspace = true

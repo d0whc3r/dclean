@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/ui.rs
+expression: "draw(&mut m, width, height)"
+---
+" dclean [5 Rules]        412.0 GiB free "
+"+ Rules -------------------------------+"
+"|on  rule                    found     |"
+"|[x] node-modules                   0 B|"
+"|[ ] gradle                         0 B|"
+"|                                      |"
+"|                                      |"
+"+--------------------------------------+"
+"+ Jobs (J) ----------------------------+"
+"|trash   /home/u/code/web/node_modules |"
+"+--------------------------------------+"
+" 1-6 tab  j/k move  space on/off  / filt"

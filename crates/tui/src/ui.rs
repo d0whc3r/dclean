@@ -1,0 +1,886 @@
+//! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
+
+use dclean_app::{Candidate, JobAction, JobState};
+use dclean_core::{Safety, format_size};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style, Stylize};
+use ratatui::symbols::border;
+use ratatui::text::{Line, Span, Text};
+use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
+
+use crate::model::{DELETE_WORD, Model, Pending, Sort, Tab};
+
+/// The width from which the details pane shows next to the list.
+const WIDE: u16 = 100;
+
+const ASCII_BORDER: border::Set = border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
+
+/// Replaces each control character with `?`, so a file name cannot move the cursor or change
+/// the colors of the terminal.
+pub fn clean(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
+/// The first visible row of a list of `height` rows, so the selected row stays on screen.
+pub fn offset(selected: usize, height: u16) -> usize {
+    selected.saturating_sub(usize::from(height.saturating_sub(1)))
+}
+
+fn safety(s: Safety) -> (&'static str, Color) {
+    match s {
+        Safety::Safe => ("safe", Color::Green),
+        Safety::Caution => ("caution", Color::Yellow),
+        Safety::Dangerous => ("danger!", Color::Red),
+    }
+}
+
+fn plural(n: usize, word: &str) -> String {
+    if n == 1 {
+        format!("1 {word}")
+    } else {
+        format!("{n} {word}s")
+    }
+}
+
+fn items(n: usize) -> String {
+    plural(n, "item")
+}
+
+fn percent(part: u64, whole: u64) -> u64 {
+    part.saturating_mul(100).checked_div(whole).unwrap_or(0)
+}
+
+impl Model {
+    fn block<'a>(&self, title: impl Into<Line<'a>>) -> Block<'a> {
+        let set = if self.ascii {
+            ASCII_BORDER
+        } else {
+            border::PLAIN
+        };
+        Block::bordered().border_set(set).title(title.into().bold())
+    }
+
+    fn path(&self, path: &str) -> String {
+        let short = match &self.home {
+            Some(home) if path.starts_with(home.as_str()) => format!("~{}", &path[home.len()..]),
+            _ => path.to_owned(),
+        };
+        clean(&short)
+    }
+
+    fn bar(&self, part: u64, whole: u64, width: usize) -> String {
+        let fill = usize::try_from(percent(part, whole))
+            .unwrap_or(100)
+            .min(100)
+            * width
+            / 100;
+        let full = if self.ascii { "#" } else { "\u{2588}" };
+        format!("[{}{}]", full.repeat(fill), " ".repeat(width - fill))
+    }
+
+    fn spin(&self) -> char {
+        ['|', '/', '-', '\\'][self.spinner % 4]
+    }
+}
+
+pub fn render(frame: &mut Frame, m: &mut Model) {
+    let area = frame.area();
+    let jobs = if m.jobs.is_empty() {
+        0
+    } else {
+        let rows = if area.height < 20 { 1 } else { 4 };
+        m.jobs.len().min(rows) as u16 + 2
+    };
+    let [header, main, jobs_area, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(jobs),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    m.areas.list = Rect::default();
+    render_header(frame, m, header);
+    render_main(frame, m, main);
+    if jobs > 0 {
+        render_jobs(frame, m, jobs_area);
+    }
+    render_footer(frame, m, footer);
+    if m.help {
+        render_help(frame, m, area);
+    }
+    if m.confirm.is_some() {
+        render_confirm(frame, m, area);
+    }
+    if !m.color {
+        // NO_COLOR: keep the bold and reversed text, drop every color.
+        for cell in &mut frame.buffer_mut().content {
+            cell.set_fg(Color::Reset).set_bg(Color::Reset);
+        }
+    }
+}
+
+fn render_header(frame: &mut Frame, m: &mut Model, area: Rect) {
+    let mut free = m
+        .disk
+        .as_ref()
+        .map(|d| format!("{} free ", format_size(d.free_bytes)));
+    let label = |t: Tab| format!("{} {}", t.index() + 1, t.title());
+    let all: usize = Tab::ALL.iter().map(|&t| label(t).len() + 2).sum::<usize>() + 8;
+    let width = usize::from(area.width);
+    // All the tabs and the free space, else all the tabs, else the current tab and the free space.
+    let tabs: Vec<Tab> = if all + free.as_ref().map_or(0, String::len) <= width {
+        Tab::ALL.to_vec()
+    } else if all <= width {
+        free = None;
+        Tab::ALL.to_vec()
+    } else {
+        vec![m.tab]
+    };
+    let mut spans = vec![Span::from(" dclean ").bold()];
+    let mut x = 8;
+    m.areas.tabs.clear();
+    for tab in tabs {
+        let text = if tab == m.tab {
+            format!("[{}]", label(tab))
+        } else {
+            format!(" {} ", label(tab))
+        };
+        let width = text.len() as u16;
+        m.areas.tabs.push((area.x + x, area.x + x + width, tab));
+        x += width;
+        spans.push(if tab == m.tab {
+            Span::from(text).bold().cyan()
+        } else {
+            Span::from(text)
+        });
+    }
+    frame.render_widget(Line::from(spans), area);
+    frame.render_widget(Line::from(free.unwrap_or_default()).right_aligned(), area);
+}
+
+fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
+    let line = if let Some(msg) = &m.message {
+        Line::from(format!(" ! {}", clean(msg))).bold().yellow()
+    } else if m.filtering {
+        Line::from(format!(" /{}_  Enter keep  Esc clear", clean(&m.filter)))
+    } else {
+        let keys = match m.tab {
+            _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
+            Tab::Overview => "1-6 tab  r rescan  J jobs  ? help  q quit",
+            Tab::Explorer => {
+                "1-6 tab  j/k move  Enter open  h back  s sort  / filter  ? help  q quit"
+            }
+            Tab::Cleanup | Tab::Caches => {
+                "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
+            }
+            Tab::Rules => "1-6 tab  j/k move  space on/off  / filter  ? help  q quit",
+            Tab::History => "1-6 tab  j/k move  Enter details  / filter  ? help  q quit",
+        };
+        Line::from(format!(" {keys}")).dim()
+    };
+    frame.render_widget(line, area);
+}
+
+fn render_main(frame: &mut Frame, m: &mut Model, area: Rect) {
+    if m.tab == Tab::Overview {
+        let text = overview(m);
+        frame.render_widget(
+            Paragraph::new(text)
+                .block(m.block(" Overview "))
+                .wrap(Wrap { trim: false }),
+            area,
+        );
+        return;
+    }
+    let wide = area.width >= WIDE;
+    if !wide && m.details {
+        render_details(frame, m, area, false);
+        return;
+    }
+    let list = if wide {
+        let [list, details] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(34)]).areas(area);
+        render_details(frame, m, details, true);
+        list
+    } else {
+        area
+    };
+    render_list(frame, m, list);
+}
+
+fn overview(m: &Model) -> Text<'static> {
+    let mut lines: Vec<Line> = vec![Line::from(format!("Root:        {}", m.path(&m.root)))];
+    if m.scanning {
+        let p = m.progress.as_ref();
+        lines.push(Line::from(format!(
+            "Scanning {}   {} entries, {}",
+            m.spin(),
+            p.map_or(0, |p| p.entries),
+            format_size(p.map_or(0, |p| p.bytes))
+        )));
+        if let Some(p) = p {
+            lines.push(Line::from(format!("             {}", m.path(&p.current))).dim());
+        }
+        lines.push(Line::from("             Esc cancels the scan.").dim());
+    } else if let Some(e) = &m.scan_error {
+        lines.push(
+            Line::from(format!(
+                "! Scan failed: {}. Press r to scan again.",
+                clean(e)
+            ))
+            .red(),
+        );
+    } else if m.summary.is_none() {
+        lines.push(Line::from("No scan yet. Press r to scan."));
+    }
+    if let Some(s) = &m.summary {
+        lines.push(Line::from(format!(
+            "Scanned:     {} in {} entries ({:.1} s), {} unreadable",
+            format_size(s.total_bytes),
+            s.entries,
+            s.duration_ms as f64 / 1000.0,
+            s.unreadable
+        )));
+        lines.push(Line::from(format!(
+            "Cleanable:   {} in {} candidates",
+            format_size(s.cleanable_bytes),
+            s.candidates
+        )));
+    }
+    match &m.caches {
+        Some(c) => lines.push(Line::from(format!(
+            "Tool caches: {} in {} caches",
+            format_size(c.iter().map(|c| c.size).sum()),
+            c.len()
+        ))),
+        None => lines.push(Line::from("Tool caches: press 4 to measure them").dim()),
+    }
+    if let Some(d) = &m.disk {
+        lines.push(Line::from(format!(
+            "Disk:        {} {}% used, {} free of {}",
+            m.bar(d.used_bytes, d.total_bytes, 10),
+            percent(d.used_bytes, d.total_bytes),
+            format_size(d.free_bytes),
+            format_size(d.total_bytes)
+        )));
+    }
+    lines.push(Line::from(format!(
+        "Freed:       {} this session",
+        format_size(m.freed())
+    )));
+    if !m.candidates.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from("Largest candidates:").bold());
+        let mut top: Vec<&Candidate> = m.candidates.iter().collect();
+        top.sort_by_key(|c| std::cmp::Reverse(c.size));
+        for c in top.iter().take(5) {
+            lines.push(Line::from(format!(
+                "  {:>10}  {:<10} {}",
+                format_size(c.size),
+                clean(&c.rule_name),
+                m.path(&c.path)
+            )));
+        }
+    }
+    Text::from(lines)
+}
+
+fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
+    let visible = m.visible();
+    let sort = match m.sort {
+        Sort::Size => "size",
+        Sort::Name => "name",
+    };
+    let filter = if m.filter.is_empty() {
+        String::new()
+    } else {
+        format!(" filter: {}", clean(&m.filter))
+    };
+    let narrow = area.width < 60;
+    let (title, header, widths, rows): (String, Vec<&str>, Vec<Constraint>, Vec<Vec<Cell>>) =
+        match m.tab {
+            Tab::Explorer => {
+                let crumbs: Vec<String> = m.crumbs.iter().map(|c| clean(&c.name)).collect();
+                let parent = m.crumbs.last().map_or(0, |c| c.size);
+                let rows = visible
+                    .iter()
+                    .map(|&i| {
+                        let e = &m.entries[i];
+                        let name = if e.is_dir {
+                            format!("{}/", clean(&e.name))
+                        } else {
+                            clean(&e.name)
+                        };
+                        let clean_bytes = if e.cleanable_bytes > 0 {
+                            format!("{} *", format_size(e.cleanable_bytes))
+                        } else {
+                            String::new()
+                        };
+                        let mut cells = vec![
+                            Cell::from(format!("{:>10}", format_size(e.size))),
+                            Cell::from(format!(
+                                "{} {:>3}%",
+                                m.bar(e.size, parent, 10),
+                                percent(e.size, parent)
+                            )),
+                            Cell::from(name),
+                        ];
+                        if !narrow {
+                            cells.push(Cell::from(clean_bytes));
+                        }
+                        cells
+                    })
+                    .collect();
+                let title = format!(" {} ", m.path(&crumbs.join("/").replacen("//", "/", 1)));
+                let mut widths = vec![
+                    Constraint::Length(10),
+                    Constraint::Length(17),
+                    Constraint::Fill(1),
+                ];
+                let mut header = vec!["size", "share", "name"];
+                if !narrow {
+                    widths.push(Constraint::Length(13));
+                    header.push("cleanable");
+                }
+                if narrow {
+                    widths[1] = Constraint::Length(0);
+                }
+                (title, header, widths, rows)
+            }
+            Tab::Cleanup | Tab::Caches => {
+                let list = m.list();
+                let rows = visible
+                    .iter()
+                    .map(|&i| {
+                        let c = &list[i];
+                        let mark = if m.marked.contains(&c.path) {
+                            "[x]"
+                        } else {
+                            "[ ]"
+                        };
+                        let (word, color) = safety(c.safety);
+                        let mut cells = vec![
+                            Cell::from(mark),
+                            Cell::from(format!("{:>10}", format_size(c.size))),
+                        ];
+                        if !narrow {
+                            cells.push(Cell::from(Span::from(word).fg(color)));
+                            cells.push(Cell::from(clean(&c.rule_name)));
+                        }
+                        cells.push(Cell::from(m.path(&c.path)));
+                        cells
+                    })
+                    .collect();
+                let name = if m.tab == Tab::Caches {
+                    "Tool caches"
+                } else {
+                    "Cleanup candidates"
+                };
+                let loading = m.tab == Tab::Caches && m.caches.is_none();
+                let note = if loading && m.summary.is_some() {
+                    " (measuring)"
+                } else {
+                    ""
+                };
+                let title = format!(" {name}{note}  sort: {sort}{filter} ");
+                let (header, widths) = if narrow {
+                    (
+                        vec!["", "size", "path"],
+                        vec![
+                            Constraint::Length(3),
+                            Constraint::Length(10),
+                            Constraint::Fill(1),
+                        ],
+                    )
+                } else {
+                    (
+                        vec!["", "size", "safety", "rule", "path"],
+                        vec![
+                            Constraint::Length(3),
+                            Constraint::Length(10),
+                            Constraint::Length(7),
+                            Constraint::Length(14),
+                            Constraint::Fill(1),
+                        ],
+                    )
+                };
+                (title, header, widths, rows)
+            }
+            Tab::Rules => {
+                let rules = m.rules.as_deref().unwrap_or_default();
+                let rows = visible
+                    .iter()
+                    .map(|&i| {
+                        let r = &rules[i];
+                        let (word, color) = safety(r.safety);
+                        let mut cells = vec![
+                            Cell::from(if r.enabled { "[x]" } else { "[ ]" }),
+                            Cell::from(clean(&r.id)),
+                        ];
+                        if !narrow {
+                            cells.push(Cell::from(Span::from(word).fg(color)));
+                            cells.push(Cell::from(format!("{:>5}", r.found_count)));
+                        }
+                        cells.push(Cell::from(format!("{:>10}", format_size(r.found_bytes))));
+                        cells
+                    })
+                    .collect();
+                let (header, widths) = if narrow {
+                    (
+                        vec!["on", "rule", "found"],
+                        vec![
+                            Constraint::Length(3),
+                            Constraint::Fill(1),
+                            Constraint::Length(10),
+                        ],
+                    )
+                } else {
+                    (
+                        vec!["on", "rule", "safety", "count", "found"],
+                        vec![
+                            Constraint::Length(3),
+                            Constraint::Fill(1),
+                            Constraint::Length(7),
+                            Constraint::Length(5),
+                            Constraint::Length(10),
+                        ],
+                    )
+                };
+                (format!(" Rules{filter} "), header, widths, rows)
+            }
+            Tab::History => {
+                let history = m.history.as_deref().unwrap_or_default();
+                let rows = visible
+                    .iter()
+                    .map(|&i| {
+                        let h = &history[i];
+                        let method = format!("{:?}", h.method).to_lowercase();
+                        let ok = if h.ok {
+                            Span::from("ok")
+                        } else {
+                            Span::from("failed").red()
+                        };
+                        let mut cells = Vec::new();
+                        if !narrow {
+                            cells.push(Cell::from(
+                                h.at.replace('T', " ").trim_end_matches('Z').to_owned(),
+                            ));
+                            cells.push(Cell::from(method));
+                        }
+                        cells.extend([
+                            Cell::from(format!("{:>10}", format_size(h.freed_bytes))),
+                            Cell::from(ok),
+                            Cell::from(m.path(&h.path)),
+                        ]);
+                        cells
+                    })
+                    .collect();
+                let (header, widths) = if narrow {
+                    (
+                        vec!["freed", "", "path"],
+                        vec![
+                            Constraint::Length(10),
+                            Constraint::Length(6),
+                            Constraint::Fill(1),
+                        ],
+                    )
+                } else {
+                    (
+                        vec!["at (UTC)", "method", "freed", "", "path"],
+                        vec![
+                            Constraint::Length(19),
+                            Constraint::Length(7),
+                            Constraint::Length(10),
+                            Constraint::Length(6),
+                            Constraint::Fill(1),
+                        ],
+                    )
+                };
+                (format!(" History{filter} "), header, widths, rows)
+            }
+            Tab::Overview => return,
+        };
+    let block = m.block(title);
+    let inner = block.inner(area);
+    let body = Rect {
+        y: inner.y + 1,
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+    m.areas.list = body;
+    let start = offset(m.sel(), body.height);
+    let empty = rows.is_empty();
+    let rows = rows.into_iter().enumerate().skip(start).map(|(i, cells)| {
+        let row = Row::new(cells);
+        if i == m.sel() && !m.jobs_focus {
+            row.add_modifier(Modifier::REVERSED)
+        } else {
+            row
+        }
+    });
+    let table = Table::new(rows, widths)
+        .header(Row::new(header).add_modifier(Modifier::UNDERLINED).dim())
+        .column_spacing(1)
+        .block(block);
+    frame.render_widget(table, area);
+    if empty {
+        let text = match m.tab {
+            _ if !m.filter.is_empty() => "Nothing matches the filter.",
+            Tab::Rules | Tab::History => "Loading.",
+            _ if m.summary.is_none() => "No scan yet. Press r to scan.",
+            Tab::Caches if m.caches.is_none() => "Measuring the tool caches.",
+            _ => "Nothing to clean here.",
+        };
+        frame.render_widget(Paragraph::new(text).dim(), body);
+    }
+}
+
+fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
+    let mut lines: Vec<Line> = Vec::new();
+    let mut add = |k: &str, v: String| {
+        lines.push(Line::from(vec![
+            Span::from(format!("{k}: ")).bold(),
+            Span::from(v),
+        ]))
+    };
+    match (m.tab, m.current()) {
+        (Tab::Explorer, Some(i)) => {
+            let e = &m.entries[i];
+            add("name", clean(&e.name));
+            add("size", format_size(e.size));
+            add("entries", e.descendants.to_string());
+            add("cleanable", format_size(e.cleanable_bytes));
+            if let Some(eco) = &e.ecosystem {
+                add("candidate", clean(eco));
+            }
+        }
+        (Tab::Cleanup | Tab::Caches, Some(i)) => {
+            let c = &m.list()[i];
+            add("rule", clean(&c.rule_name));
+            add("safety", safety(c.safety).0.to_owned());
+            add("action", "move to Trash".to_owned());
+            if let Some(cmd) = &c.clean_cmd {
+                add("command", clean(cmd));
+            }
+            add("restore", clean(&c.restore));
+            add("path", m.path(&c.path));
+        }
+        (Tab::Rules, Some(i)) => {
+            let r = &m.rules.as_deref().unwrap_or_default()[i];
+            add("name", clean(&r.name));
+            add("ecosystem", clean(&r.ecosystem));
+            add("kind", format!("{:?}", r.kind).to_lowercase());
+            add("safety", safety(r.safety).0.to_owned());
+            for (k, v) in [
+                ("markers", &r.markers),
+                ("dirs", &r.dirs),
+                ("paths", &r.paths),
+            ] {
+                if !v.is_empty() {
+                    add(k, clean(&v.join(", ")));
+                }
+            }
+            if let Some(cmd) = &r.clean_cmd {
+                add("command", clean(cmd));
+            }
+            add(
+                "found",
+                format!("{} in {}", format_size(r.found_bytes), r.found_count),
+            );
+        }
+        (Tab::History, Some(i)) => {
+            let h = &m.history.as_deref().unwrap_or_default()[i];
+            add("at", h.at.clone());
+            add("rule", clean(&h.rule_id));
+            add("result", if h.ok { "ok".into() } else { "failed".into() });
+            if let Some(e) = &h.error {
+                add("error", clean(e));
+            }
+            add("path", m.path(&h.path));
+        }
+        _ => {}
+    }
+    if matches!(m.tab, Tab::Cleanup | Tab::Caches) {
+        let (n, bytes) = m.marked_bytes();
+        lines.push(Line::from(""));
+        lines.push(Line::from(format!("Marked: {} {}", items(n), format_size(bytes))).bold());
+    }
+    let title = if wide {
+        " Details "
+    } else {
+        " Details (Esc closes) "
+    };
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(m.block(title)),
+        area,
+    );
+}
+
+fn render_jobs(frame: &mut Frame, m: &Model, area: Rect) {
+    let block = m.block(if m.jobs_focus {
+        " Jobs (c cancel, Esc back) "
+    } else {
+        " Jobs (J) "
+    });
+    let height = block.inner(area).height;
+    let start = offset(m.job_selected, height);
+    let lines: Vec<Line> = m
+        .jobs
+        .iter()
+        .enumerate()
+        .skip(start)
+        .map(|(i, j)| {
+            let action = match j.action {
+                JobAction::Trash => "trash",
+                JobAction::Delete => "delete",
+                JobAction::Command => "command",
+                JobAction::Uninstall => "uninstall",
+            };
+            let state = match j.state {
+                JobState::Queued => Span::from("queued"),
+                JobState::Running => Span::from(format!("{} running", m.spin())).cyan(),
+                JobState::Done => {
+                    Span::from(format!("ok, {} freed", format_size(j.freed_bytes))).green()
+                }
+                JobState::Failed => Span::from(format!(
+                    "failed: {}",
+                    clean(j.error.as_deref().unwrap_or(""))
+                ))
+                .red(),
+                JobState::Cancelled => Span::from("cancelled").dim(),
+            };
+            let line = Line::from(vec![
+                Span::from(format!("{action:<8}{}  ", m.path(&j.path))),
+                state,
+            ]);
+            if m.jobs_focus && i == m.job_selected {
+                line.add_modifier(Modifier::REVERSED)
+            } else {
+                line
+            }
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// A centered box of at most `width` x `height`.
+fn popup(area: Rect, width: u16, height: u16) -> Rect {
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    }
+}
+
+fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
+    let Some(c) = &m.confirm else { return };
+    let size = format_size(c.bytes);
+    let (title, lines) = match &c.pending {
+        Pending::Quit => (
+            " Quit ",
+            vec![
+                Line::from(format!("{} still running.", plural(m.active_jobs(), "job"))),
+                Line::from("Quit anyway? A running job stops."),
+                Line::from(""),
+                Line::from("[y] quit   [n] stay").bold(),
+            ],
+        ),
+        // The TUI asks no uninstall; it goes to the Trash too.
+        Pending::Jobs(JobAction::Trash | JobAction::Uninstall, paths) => (
+            " Move to Trash ",
+            vec![
+                Line::from(format!("Move {} to the Trash?", items(paths.len()))),
+                Line::from(format!("This frees {size}.")),
+                Line::from(""),
+                Line::from("[y] yes   [n] no").bold(),
+            ],
+        ),
+        Pending::Jobs(JobAction::Command, paths) => (
+            " Run clean command ",
+            vec![
+                Line::from(format!("Run the clean command of {}?", items(paths.len()))),
+                Line::from(format!("This frees up to {size}.")),
+                Line::from(""),
+                Line::from("[y] yes   [n] no").bold(),
+            ],
+        ),
+        Pending::Jobs(JobAction::Delete, paths) => (
+            " ! Delete permanently ",
+            vec![
+                Line::from(format!("Delete {} permanently?", items(paths.len()))).bold(),
+                Line::from(format!("This frees {size}. You cannot undo it.")),
+                Line::from(format!("Type {DELETE_WORD} and press Enter:")),
+                Line::from(format!("> {}_", clean(&c.typed))).bold(),
+                Line::from("Esc cancels.").dim(),
+            ],
+        ),
+    };
+    let rect = popup(area, 46, lines.len() as u16 + 2);
+    frame.render_widget(Clear, rect);
+    let block = m.block(title).border_style(Style::new().red());
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(block),
+        rect,
+    );
+}
+
+const HELP: [(&str, &str); 18] = [
+    ("1-6, Tab", "switch tab"),
+    ("j/k, arrows", "move"),
+    ("Enter, l", "open folder or details"),
+    ("h, Backspace", "back to the parent folder"),
+    ("space", "mark, or switch a rule"),
+    ("a", "mark all, or none"),
+    ("d", "move to the Trash"),
+    ("D", "delete permanently"),
+    ("x", "run the clean command"),
+    ("/", "filter"),
+    ("s", "sort by size or name"),
+    ("r", "scan again"),
+    ("J", "focus the jobs"),
+    ("c", "cancel the job"),
+    ("Esc", "close, or stop the scan"),
+    ("?", "this help"),
+    ("q, Ctrl+C", "quit"),
+    ("mouse", "click a tab or row, scroll"),
+];
+
+fn render_help(frame: &mut Frame, m: &Model, area: Rect) {
+    let lines: Vec<Line> = HELP
+        .iter()
+        .map(|(k, v)| Line::from(format!("{k:<13} {v}")))
+        .collect();
+    let rect = popup(area, 44, lines.len() as u16 + 2);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Paragraph::new(lines).block(m.block(" Keys (any key closes) ")),
+        rect,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::tests::{job, rule, scanned};
+    use crate::model::{Action, Loaded};
+    use dclean_app::{DiskUsage, HistoryEntry, HistoryMethod, JobState};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn draw(m: &mut Model, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
+        terminal.draw(|f| render(f, m)).expect("draw");
+        terminal.backend().to_string()
+    }
+
+    /// A model with data in every tab.
+    fn full() -> Model {
+        let mut m = scanned();
+        m.update(Action::Loaded(Loaded::Disk(DiskUsage {
+            total_bytes: 500 << 30,
+            used_bytes: 88 << 30,
+            free_bytes: 412 << 30,
+            mount: "/".into(),
+        })));
+        m.update(Action::Loaded(Loaded::Caches(vec![
+            crate::model::tests::candidate("/home/u/.gradle/caches", "Gradle", 1 << 30, None),
+        ])));
+        m.update(Action::Loaded(Loaded::Rules(vec![
+            rule("node-modules", true),
+            rule("gradle", false),
+        ])));
+        m.update(Action::Loaded(Loaded::History(vec![HistoryEntry {
+            at: "2026-12-07T10:00:00Z".into(),
+            path: "/home/u/old/node_modules".into(),
+            method: HistoryMethod::Trash,
+            freed_bytes: 300 << 20,
+            ok: true,
+            error: None,
+            rule_id: "node-modules".into(),
+            ecosystem: "Node.js".into(),
+            project: None,
+        }])));
+        m.update(Action::App(dclean_app::Event::JobUpdated(job(
+            1,
+            JobState::Done,
+        ))));
+        m.update(Action::App(dclean_app::Event::JobUpdated(job(
+            2,
+            JobState::Queued,
+        ))));
+        m.marked.insert("/home/u/code/dclean/target".into());
+        m
+    }
+
+    #[test]
+    fn sanitize_replaces_control_characters() {
+        assert_eq!(clean("a\u{1b}[31mb\nc\u{7f}"), "a?[31mb?c?");
+        assert_eq!(clean("caf\u{e9}"), "caf\u{e9}");
+    }
+
+    #[test]
+    fn snapshot_overview() {
+        insta::assert_snapshot!(draw(&mut full(), 80, 24));
+    }
+
+    fn tabs(width: u16, height: u16) {
+        for tab in Tab::ALL {
+            let mut m = full();
+            m.update(Action::Tab(tab));
+            let name = format!(
+                "{}_{width}x{height}",
+                tab.title().replace(' ', "_").to_lowercase()
+            );
+            insta::assert_snapshot!(name, draw(&mut m, width, height));
+        }
+    }
+
+    #[test]
+    fn snapshot_tabs_80x24() {
+        tabs(80, 24);
+        // From 100 columns the details pane shows next to the list.
+        let mut m = full();
+        m.update(Action::Tab(Tab::Cleanup));
+        insta::assert_snapshot!("cleanup_110x24", draw(&mut m, 110, 24));
+    }
+
+    #[test]
+    fn snapshot_tabs_40x12() {
+        tabs(40, 12);
+    }
+
+    #[test]
+    fn snapshot_delete_confirm() {
+        let mut m = full();
+        m.update(Action::Tab(Tab::Cleanup));
+        m.update(Action::Delete);
+        m.update(Action::Input('d'));
+        insta::assert_snapshot!(draw(&mut m, 80, 24));
+    }
+
+    #[test]
+    fn snapshot_help() {
+        let mut m = full();
+        m.update(Action::Help);
+        insta::assert_snapshot!(draw(&mut m, 80, 24));
+    }
+}

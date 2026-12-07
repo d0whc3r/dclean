@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/ui.rs
+expression: "draw(&mut m, width, height)"
+---
+" dclean [4 Tool caches]  412.0 GiB free "
+"+ Tool caches  sort: size -------------+"
+"|    size       path                   |"
+"|[ ]    1.0 GiB /home/u/.gradle/caches |"
+"|                                      |"
+"|                                      |"
+"|                                      |"
+"+--------------------------------------+"
+"+ Jobs (J) ----------------------------+"
+"|trash   /home/u/code/web/node_modules |"
+"+--------------------------------------+"
+" space mark  a all  d trash  D delete  x"

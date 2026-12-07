@@ -104,6 +104,14 @@ enum Command {
         #[arg(long)]
         no_open: bool,
     },
+    /// Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first.
+    Tui {
+        /// Folder to scan. Defaults to the first of `scan.roots` in the config.
+        path: Option<PathBuf>,
+        /// Do not capture the mouse, so the terminal can select text.
+        #[arg(long)]
+        no_mouse: bool,
+    },
     /// Show or change the configuration.
     Config {
         #[command(subcommand)]
@@ -482,6 +490,14 @@ fn main() -> Result<()> {
                 open_browser(url);
             }
         })?,
+        Command::Tui { path, no_mouse } => {
+            dclean_tui::run(
+                config,
+                dir,
+                path.map(|p| p.display().to_string()),
+                !no_mouse,
+            )?;
+        }
         Command::Config { action } => match action {
             ConfigAction::Path => println!("{}", dir.display()),
             ConfigAction::Init => println!("{}", dclean_core::init_config(&dir)?.display()),

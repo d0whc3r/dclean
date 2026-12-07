@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/ui.rs
+expression: "draw(&mut m, width, height)"
+---
+" dclean [6 History]      412.0 GiB free "
+"+ History -----------------------------+"
+"|freed             path                |"
+"| 300.0 MiB ok     /home/u/old/node_mod|"
+"|                                      |"
+"|                                      |"
+"|                                      |"
+"+--------------------------------------+"
+"+ Jobs (J) ----------------------------+"
+"|trash   /home/u/code/web/node_modules |"
+"+--------------------------------------+"
+" 1-6 tab  j/k move  Enter details  / fil"

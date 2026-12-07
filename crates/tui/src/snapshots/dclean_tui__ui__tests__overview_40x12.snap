@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/ui.rs
+expression: "draw(&mut m, width, height)"
+---
+" dclean [1 Overview]     412.0 GiB free "
+"+ Overview ----------------------------+"
+"|Root:        /home/u                  |"
+"|Scanned:     20.0 GiB in 120000       |"
+"|entries (1.5 s), 3 unreadable         |"
+"|Cleanable:   10.0 GiB in 2 candidates |"
+"|Tool caches: 1.0 GiB in 1 caches      |"
+"+--------------------------------------+"
+"+ Jobs (J) ----------------------------+"
+"|trash   /home/u/code/web/node_modules |"
+"+--------------------------------------+"
+" 1-6 tab  r rescan  J jobs  ? help  q qu"

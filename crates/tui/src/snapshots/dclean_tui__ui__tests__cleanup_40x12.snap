@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/ui.rs
+expression: "draw(&mut m, width, height)"
+---
+" dclean [3 Cleanup]      412.0 GiB free "
+"+ Cleanup candidates  sort: size ------+"
+"|    size       path                   |"
+"|[x]    8.0 GiB /home/u/code/dclean/tar|"
+"|[ ]    2.0 GiB /home/u/code/web/node_m|"
+"|                                      |"
+"|                                      |"
+"+--------------------------------------+"
+"+ Jobs (J) ----------------------------+"
+"|trash   /home/u/code/web/node_modules |"
+"+--------------------------------------+"
+" space mark  a all  d trash  D delete  x"
