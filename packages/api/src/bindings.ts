@@ -59,11 +59,6 @@ export type Candidate = {
 	project: string | null,
 };
 
-export type CleanConfig = {
-	method?: Method,
-	prefer_clean_cmd?: boolean,
-};
-
 export type CleanResult = {
 	path: string,
 	ok: boolean,
@@ -80,7 +75,6 @@ export type CommandOutput = {
 
 export type Config = {
 	scan?: ScanConfig,
-	clean?: CleanConfig,
 	protected?: string[],
 	ignored?: string[],
 	rules?: RulesConfig,

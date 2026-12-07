@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 
 pub use clean::{Candidate, cache_candidates, clean, project_candidates, run_clean_cmd};
 pub use config::{
-    CleanConfig, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,
-    init as init_config,
+    Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir, init as init_config,
 };
 use rules::load_rules;
 pub use rules::{Rule, RuleFile, Safety, all_rules};

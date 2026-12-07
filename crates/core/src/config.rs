@@ -12,7 +12,6 @@ pub const EXAMPLE: &str = include_str!("config.example.toml");
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub scan: ScanConfig,
-    pub clean: CleanConfig,
     pub protected: Vec<String>,
     pub ignored: Vec<String>,
     pub rules: RulesConfig,
@@ -23,13 +22,6 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct ScanConfig {
     pub roots: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
-#[serde(default, deny_unknown_fields)]
-pub struct CleanConfig {
-    pub method: Method,
-    pub prefer_clean_cmd: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, specta::Type)]
@@ -58,15 +50,6 @@ impl Default for ScanConfig {
     fn default() -> Self {
         Self {
             roots: vec!["~/projects".into()],
-        }
-    }
-}
-
-impl Default for CleanConfig {
-    fn default() -> Self {
-        Self {
-            method: Method::Trash,
-            prefer_clean_cmd: true,
         }
     }
 }

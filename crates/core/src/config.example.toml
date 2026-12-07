@@ -11,13 +11,6 @@ ignored = []
 # Folders the app scans when you do not name one. "~/" is the home directory.
 roots = ["~/projects"]
 
-[clean]
-# "trash" moves folders to the system Trash (can be undone).
-# "delete" removes them permanently. The app always asks before a permanent delete.
-method = "trash"
-# Run the tool's own clean command (for example `cargo clean`) when a rule has one.
-prefer_clean_cmd = true
-
 [rules]
 # Ids of rules to switch off, for example ["python-venv"].
 # Add your own or your team's rules as *.toml files in the rules.d folder next to this file.
