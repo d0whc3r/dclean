@@ -151,9 +151,15 @@ fn failure(status: StatusCode, message: impl Into<String>) -> Response {
 async fn stream_events(
     State(s): State<Shared>,
 ) -> Sse<impl Stream<Item = Result<sse::Event, Infallible>>> {
-    // A client that lags behind drops the missed events; the next progress event catches up.
-    let stream = BroadcastStream::new(s.events.subscribe())
-        .filter_map(Result::ok)
+    // Subscribe before the first snapshot, so no event falls between the two. A (re)connected
+    // client gets the current state first, and a lagging client gets it again in place of the
+    // events it missed, so it never misses the end of a scan.
+    // ponytail: `get_state` takes the app's std mutex on the async thread; the lock is brief.
+    let snapshot = move |app: &App| Event::ScanFinished(app.get_state());
+    let live = BroadcastStream::new(s.events.subscribe());
+    let first = tokio_stream::once(snapshot(&s.app));
+    let stream = first
+        .chain(live.map(move |event| event.unwrap_or_else(|_lagged| snapshot(&s.app))))
         .filter_map(|event| {
             serde_json::to_string(&event)
                 .ok()
@@ -371,6 +377,42 @@ mod tests {
             .await,
             StatusCode::BAD_REQUEST
         );
+    }
+
+    #[tokio::test]
+    async fn lagged_client_gets_snapshot() {
+        let dir = std::env::temp_dir().join(format!("dclean-server-{}", std::process::id()));
+        let (events, _) = broadcast::channel(4);
+        let app = App::new(Config::default(), dir, Arc::new(|_| {}));
+        let req = Request::get(format!("/api/events?token={TOKEN}"))
+            .header(header::HOST, "127.0.0.1:4321")
+            .body(Body::empty())
+            .unwrap();
+        let res = router(app, events.clone(), TOKEN, 4321)
+            .oneshot(req)
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        // Overflow the buffer of 4 before the client reads anything.
+        for entries in 0..10 {
+            let progress = dclean_app::ScanProgress {
+                entries,
+                bytes: 0,
+                current: String::new(),
+            };
+            events.send(Event::ScanProgress(progress)).unwrap();
+        }
+        let mut body = res.into_body().into_data_stream();
+        let mut next = async || {
+            let frame = body.next().await.unwrap().unwrap();
+            let text = String::from_utf8(frame.to_vec()).unwrap();
+            let json = text.trim().strip_prefix("data: ").unwrap().to_owned();
+            serde_json::from_str::<Event>(&json).unwrap()
+        };
+        // The snapshot on connect, then the snapshot for the lag, then the events still buffered.
+        assert!(matches!(next().await, Event::ScanFinished(s) if !s.scanning));
+        assert!(matches!(next().await, Event::ScanFinished(s) if !s.scanning));
+        assert!(matches!(next().await, Event::ScanProgress(p) if p.entries == 6));
     }
 
     #[tokio::test]

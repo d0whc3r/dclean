@@ -46,10 +46,12 @@ Each event is one JSON object `{ type, data }`: `type` is the kind of the event,
 | `type` | `data` | When |
 | --- | --- | --- |
 | `scan_progress` | `{ entries: number, bytes: number, current: string }` | At most 10 times a second during a scan. |
-| `scan_finished` | `AppState` | When a scan ends, with an error or after a cancel too. |
+| `scan_finished` | `AppState` | When a scan ends, with an error or after a cancel too. On HTTP, also as a snapshot of the current state (see below), so `scanning` can be `true`. |
 | `gui_command` | `GuiRequest` | When an MCP `gui_*` tool sends a request. See [MCP link](#mcp-link). |
 
 Tauri: `listen('app_event', ...)`. HTTP: `GET /api/events` (SSE), one unnamed message per event, with `data: <json>`. `client.ts` delivers each event to the listeners of its `type`.
+
+The SSE stream sends a `scan_finished` snapshot of the current state first, on each connect and reconnect. A client that falls more than 256 events behind loses the missed events and gets a new snapshot in their place. So an SSE client never misses the end of a scan.
 
 ## Types
 
