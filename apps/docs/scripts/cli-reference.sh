@@ -18,7 +18,8 @@ section() {
   local level="$1" name="$2"
   shift 2
   local help
-  help="$("$bin" "$@" --help)"
+  # oxfmt strips trailing spaces, so the page matches the formatted file.
+  help="$("$bin" "$@" --help | sed 's/[[:space:]]*$//')"
   printf '\n%s `%s`\n\n```text\n%s\n```\n' "$level" "$name" "$help"
   while read -r sub; do
     section "$level#" "$name $sub" "$@" "$sub"
