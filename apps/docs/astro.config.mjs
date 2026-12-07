@@ -23,6 +23,7 @@ export default defineConfig({
       head: [
         { tag: 'link', attrs: { rel: 'icon', href: '/dclean/favicon.ico', sizes: '32x32' } },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/dclean/apple-touch-icon.png' } },
+        { tag: 'link', attrs: { rel: 'manifest', href: '/dclean/manifest.webmanifest' } },
       ],
       social: [{ icon: 'github', label: 'GitHub', href: repo }],
       editLink: { baseUrl: `${repo}/edit/main/apps/docs/` },
