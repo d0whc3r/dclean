@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use dclean_app::{App, AppError, ExcludeKind, disk_usage_of};
 use dclean_core::{Config, Method, config_dir, expand_home, format_size};
 use serde::Serialize;
@@ -89,6 +89,12 @@ enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Print the shell completion script, for example: `dclean completions zsh`.
+    #[command(hide = true)]
+    Completions { shell: clap_complete::Shell },
+    /// Write the man pages (`dclean.1` and one page per subcommand) into a folder.
+    #[command(hide = true)]
+    Man { dir: PathBuf },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -405,6 +411,13 @@ fn main() -> Result<()> {
                 .exclude_path(&absolute(&path)?, ExcludeKind::Ignore)
                 .map_err(err)?,
         },
+        Command::Completions { shell } => {
+            clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());
+        }
+        Command::Man { dir } => {
+            std::fs::create_dir_all(&dir)?;
+            clap_mangen::generate_to(Cli::command(), &dir)?;
+        }
     }
     Ok(())
 }

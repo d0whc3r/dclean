@@ -45,6 +45,25 @@ dclean config show   # print the effective config
 
 Read the [config reference](/dclean/reference/config/).
 
+## Install shell completions and man pages
+
+`dclean completions <shell>` prints the completion script for `bash`, `zsh`, `fish`, `elvish`, or `powershell`. Write it where your shell loads completions:
+
+```sh
+dclean completions bash > ~/.local/share/bash-completion/completions/dclean
+dclean completions zsh > ~/.zfunc/_dclean   # with fpath=(~/.zfunc $fpath) in ~/.zshrc
+dclean completions fish > ~/.config/fish/completions/dclean.fish
+```
+
+`dclean man <folder>` writes the man pages into the folder: `dclean.1` and one page for each subcommand, such as `dclean-scan.1`.
+
+```sh
+dclean man ~/.local/share/man/man1
+man dclean
+```
+
+The help of `dclean` does not list these two commands, because they are for setup only.
+
 ## Start the other surfaces
 
 - `dclean web` starts the [web UI](/dclean/guides/web-ui/).
