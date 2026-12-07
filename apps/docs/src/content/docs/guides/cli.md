@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-The `dclean` CLI scans folders and shows what you can clean. It does not clean: use the [desktop app](/dclean/guides/desktop/) or the [web UI](/dclean/guides/web-ui/) for that. The [CLI reference](/dclean/reference/cli/) lists every option.
+The `dclean` CLI scans folders, shows what you can clean, and cleans it with `dclean clean`. It moves folders to the Trash by default. The [desktop app](/dclean/guides/desktop/) and the [web UI](/dclean/guides/web-ui/) do the same with a visual review. The [CLI reference](/dclean/reference/cli/) lists every option.
 
 ## Scan a folder
 
@@ -18,6 +18,14 @@ Without a path, `dclean scan` scans the first folder of `scan.roots` in the conf
 ```sh
 dclean scan ~/projects --top 30
 ```
+
+## Clean a folder
+
+```sh
+dclean clean ~/projects/web/node_modules
+```
+
+An enabled rule must match each path, and dclean refuses a symlink or a path that the config protects or ignores. The folder goes to the Trash by default. To delete it permanently, add `--method delete`; dclean then asks for confirmation, or you pass `--yes`. To run the official clean command of the rule instead, such as `cargo clean`, add `--command`.
 
 ## List the tool caches
 
@@ -33,7 +41,12 @@ The output shows each global cache that exists on this machine, with its size, s
 dclean rules
 ```
 
-The output shows each enabled rule: the built-in rules and the rules in `rules.d`, without the rules that you switched off.
+The output shows each rule, the built-in rules and the rules in `rules.d`, with its state and what the last scan found. To count what each rule finds on this machine, add `--scan PATH`. To switch a rule off or on:
+
+```sh
+dclean rules disable python-venv
+dclean rules enable python-venv
+```
 
 ## Manage the config
 
@@ -41,9 +54,20 @@ The output shows each enabled rule: the built-in rules and the rules in `rules.d
 dclean config path   # print the config folder
 dclean config init   # write config.toml with comments and an empty rules.d
 dclean config show   # print the effective config
+dclean config protect ~/projects/keep   # never propose this folder or anything inside it
+dclean config ignore ~/projects/old/node_modules   # drop this one folder from the list
 ```
 
 Read the [config reference](/dclean/reference/config/).
+
+## Show the history and the free space
+
+```sh
+dclean history
+dclean df ~/projects
+```
+
+`dclean history` lists the cleanups, and `dclean df` shows the total, used, and free space of the volume of a folder. Add `--json` to `scan`, `caches`, `rules`, and `history` for output that a script can read.
 
 ## Install shell completions and man pages
 
