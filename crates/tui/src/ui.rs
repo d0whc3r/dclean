@@ -1,7 +1,7 @@
 //! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
 
 use dclean_app::{Candidate, JobAction, JobState};
-use dclean_core::{Safety, format_size};
+use dclean_core::{RuleOrigin, Safety, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -10,6 +10,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::model::{CleanupRow, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
+use crate::rules::origin_word;
 
 /// The width from which the details pane shows next to the list.
 const WIDE: u16 = 100;
@@ -223,7 +224,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
             Tab::Cleanup | Tab::Caches => {
                 "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
             }
-            Tab::Rules => "1-6 tab  j/k move  space on/off  / filter  ? help  q quit",
+            Tab::Rules => "o origin  A approve  t test  e edit  C clone  D remove  ? help",
             Tab::History => "1-6 tab  j/k move  Enter details  / filter  ? help  q quit",
         };
         Line::from(format!(" {keys}")).dim()
@@ -609,6 +610,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                             Cell::from(clean(&r.id)),
                         ];
                         if !narrow {
+                            cells.push(Cell::from(origin_word(r.origin)));
                             cells.push(Cell::from(Span::from(word).fg(color)));
                             cells.push(Cell::from(format!("{:>5}", r.found_count)));
                         }
@@ -627,17 +629,36 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                     )
                 } else {
                     (
-                        vec!["on", "rule", "safety", "count", "found"],
+                        vec!["on", "rule", "origin", "safety", "count", "found"],
                         vec![
                             Constraint::Length(3),
                             Constraint::Fill(1),
+                            Constraint::Length(8),
                             Constraint::Length(7),
                             Constraint::Length(5),
                             Constraint::Length(10),
                         ],
                     )
                 };
-                (format!(" Rules{filter} "), header, widths, rows)
+                let origin = m
+                    .rule_origin
+                    .map(|o| format!(" [{}]", origin_word(o)))
+                    .unwrap_or_default();
+                let proposed = rules
+                    .iter()
+                    .filter(|r| r.origin == RuleOrigin::Proposed)
+                    .count();
+                let waiting = if proposed > 0 {
+                    format!(" - {proposed} proposed, A approves")
+                } else {
+                    String::new()
+                };
+                (
+                    format!(" Rules{origin}{filter}{waiting} "),
+                    header,
+                    widths,
+                    rows,
+                )
             }
             Tab::History => {
                 let history = m.history.as_deref().unwrap_or_default();
@@ -781,6 +802,13 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
             add("name", clean(&r.name));
             add("ecosystem", clean(&r.ecosystem));
             add("kind", format!("{:?}", r.kind).to_lowercase());
+            add(
+                "origin",
+                match &r.file {
+                    Some(file) => format!("{} (rules.d/{})", origin_word(r.origin), clean(file)),
+                    None => origin_word(r.origin).to_owned(),
+                },
+            );
             add("safety", safety(r.safety).0.to_owned());
             for (k, v) in [
                 ("markers", &r.markers),
@@ -953,6 +981,21 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 Line::from("Esc cancels.").dim(),
             ],
         ),
+        Pending::DeleteRule { id, origin } => (
+            " Remove rule ",
+            vec![
+                Line::from(match origin {
+                    RuleOrigin::Override => {
+                        format!("Reset the rule {} to the built-in rule?", clean(id))
+                    }
+                    RuleOrigin::Proposed => format!("Discard the proposed rule {}?", clean(id)),
+                    _ => format!("Delete the rule {}?", clean(id)),
+                }),
+                Line::from("Its file in rules.d goes away."),
+                Line::from(""),
+                Line::from("[y] yes   [n] no").bold(),
+            ],
+        ),
         Pending::Jobs(JobAction::Delete | JobAction::EmptyTrash, paths) => (
             " ! Delete permanently ",
             vec![
@@ -975,7 +1018,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
     );
 }
 
-const HELP: [(&str, &str); 19] = [
+const HELP: [(&str, &str); 21] = [
     ("1-6, Tab", "switch tab"),
     ("j/k, arrows", "move"),
     ("Enter, l", "open folder or details"),
@@ -983,7 +1026,7 @@ const HELP: [(&str, &str); 19] = [
     ("space", "mark, or switch a rule"),
     ("a", "mark all, or none"),
     ("d", "move to the Trash"),
-    ("D", "delete permanently"),
+    ("D", "delete, or remove a rule"),
     ("E", "empty the Trash"),
     ("x", "run the clean command"),
     ("/", "filter"),
@@ -991,6 +1034,8 @@ const HELP: [(&str, &str); 19] = [
     ("r", "scan again"),
     ("J", "focus the jobs"),
     ("c", "cancel the job"),
+    ("o, t", "rules: origin filter, test"),
+    ("A, e, C", "rules: approve, edit, clone"),
     ("Esc", "close, or stop the scan"),
     ("?", "this help"),
     ("q, Ctrl+C", "quit"),

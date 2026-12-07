@@ -2,6 +2,7 @@
 //! gets the app events over the same channel as the keys.
 
 mod model;
+mod rules;
 mod ui;
 
 use std::io::{IsTerminal, stdin, stdout};
@@ -13,8 +14,8 @@ use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use anyhow::{Result, bail};
-use dclean_app::{AnalysisFilter, App, HistoryFilter};
-use dclean_core::{Config, all_rules};
+use dclean_app::{AnalysisFilter, App, AppError, HistoryFilter, edit_in_editor};
+use dclean_core::{Config, Rule, all_rules, parse_rules, rule_toml};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
@@ -28,6 +29,8 @@ use model::{Action, Effect, Load, Loaded, Model};
 const TICK: Duration = Duration::from_millis(100);
 /// Passive idle refresh interval for the disk meter (cached-mount `statvfs`, zero disk wear).
 const DISK_POLL: Duration = Duration::from_secs(20);
+/// How long the input thread waits for a key before it checks whether an editor runs.
+const INPUT_POLL: Duration = Duration::from_millis(50);
 /// The history rows to show.
 const HISTORY_ROWS: u32 = 500;
 
@@ -84,10 +87,26 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
         }));
     }
     let keys = tx.clone();
+    let input = Input {
+        mouse,
+        paused: Arc::new(AtomicBool::new(false)),
+    };
+    let paused = Arc::clone(&input.paused);
     thread::Builder::new()
         .name("dclean-tui-input".into())
         .spawn(move || {
-            while let Ok(e) = event::read() {
+            loop {
+                // An editor owns the terminal: its keys are not for the TUI.
+                if paused.load(Ordering::Relaxed) {
+                    thread::sleep(INPUT_POLL);
+                    continue;
+                }
+                match event::poll(INPUT_POLL) {
+                    Ok(false) => continue,
+                    Ok(true) => {}
+                    Err(_) => break,
+                }
+                let Ok(e) = event::read() else { break };
                 if keys.send(Msg::Term(e)).is_err() {
                     break;
                 }
@@ -97,7 +116,7 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     perform(Effect::Scan(root), &app, &tx);
     perform(Effect::Load(Load::Disk), &app, &tx);
     perform(Effect::Load(Load::Trash), &app, &tx);
-    let result = event_loop(&mut terminal, &mut model, &app, &rx, &tx, &stop);
+    let result = event_loop(&mut terminal, &mut model, &app, &rx, &tx, &stop, &input);
     if mouse {
         let _ = execute!(stdout(), DisableMouseCapture);
     }
@@ -112,6 +131,7 @@ fn event_loop(
     rx: &Receiver<Msg>,
     tx: &Sender<Msg>,
     stop: &AtomicBool,
+    input: &Input,
 ) -> Result<()> {
     let mut dirty = true;
     let mut last_disk_poll = Instant::now();
@@ -150,7 +170,17 @@ fn event_loop(
         };
         if let Some(action) = action {
             for effect in model.update(action) {
-                perform(effect, app, tx);
+                match effect {
+                    Effect::EditRule { id, clone } => {
+                        let loaded = edit_rule(terminal, input, app, &id, clone)?;
+                        let saved = matches!(loaded, Loaded::Info(_));
+                        let _ = tx.send(Msg::Loaded(loaded));
+                        if saved {
+                            perform(Effect::Load(Load::Rules), app, tx);
+                        }
+                    }
+                    effect => perform(effect, app, tx),
+                }
             }
             dirty = true;
         }
@@ -181,12 +211,17 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                 Effect::CancelScan => app.cancel_scan(),
                 Effect::Jobs(items) => drop(app.start_jobs(items)),
                 Effect::CancelJob(id) => app.cancel_job(id).unwrap_or_else(error),
-                Effect::SetRule(id, on) => match app.set_rule_enabled(&id, on) {
-                    Ok(()) => [Load::Rules, Load::Candidates, Load::Caches]
-                        .into_iter()
-                        .for_each(|l| send(load(&app, l))),
+                Effect::SetRule(id, on) => {
+                    after_rule_change(&app, app.set_rule_enabled(&id, on), &send);
+                }
+                Effect::ApproveRule(id) => after_rule_change(&app, app.approve_rule(&id), &send),
+                Effect::DeleteRule(id) => after_rule_change(&app, app.delete_rule(&id), &send),
+                Effect::TestRule(id) => match app.rule(&id).and_then(|rule| app.test_rule(&rule)) {
+                    Ok(test) => send(Loaded::RuleTest(id, test)),
                     Err(e) => error(e),
                 },
+                // The event loop runs it: the editor needs the terminal.
+                Effect::EditRule { .. } => {}
                 Effect::Exclude(items) => {
                     for (path, kind) in items {
                         if let Err(e) = app.exclude_path(&path, kind) {
@@ -203,6 +238,76 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
     if let Err(e) = spawned {
         eprintln!("dclean: cannot start a thread: {e}");
     }
+}
+
+/// Reads the rules and the candidates again after a rule change, or shows its error.
+fn after_rule_change(app: &App, result: Result<(), AppError>, send: &dyn Fn(Loaded)) {
+    match result {
+        Ok(()) => [Load::Rules, Load::Candidates, Load::Caches]
+            .into_iter()
+            .for_each(|l| send(load(app, l))),
+        Err(e) => send(Loaded::Error(e.message)),
+    }
+}
+
+/// How the TUI reads the terminal.
+struct Input {
+    mouse: bool,
+    /// True while an editor runs, so the input thread leaves the keys to it.
+    paused: Arc<AtomicBool>,
+}
+
+/// Opens the rule `id` as TOML in the editor of the user and saves the result. A clone starts
+/// with the id `<id>-copy`. An unchanged text saves nothing.
+fn edit_rule(
+    terminal: &mut DefaultTerminal,
+    input: &Input,
+    app: &App,
+    id: &str,
+    clone: bool,
+) -> Result<Loaded> {
+    let before = app.rule(id).and_then(|rule| {
+        let rule = if clone {
+            Rule {
+                id: format!("{id}-copy"),
+                ..rule
+            }
+        } else {
+            rule
+        };
+        Ok(rule_toml(&rule)?)
+    });
+    let before = match before {
+        Ok(text) => text,
+        Err(e) => return Ok(Loaded::Error(e.message)),
+    };
+    input.paused.store(true, Ordering::Relaxed);
+    // The input thread ends its poll before the editor reads the keys.
+    thread::sleep(INPUT_POLL * 2);
+    if input.mouse {
+        execute!(stdout(), DisableMouseCapture)?;
+    }
+    ratatui::restore();
+    let edited = edit_in_editor(&before, id);
+    *terminal = ratatui::init();
+    if input.mouse {
+        execute!(stdout(), EnableMouseCapture)?;
+    }
+    input.paused.store(false, Ordering::Relaxed);
+    terminal.clear()?;
+    let saved = edited.and_then(|after| {
+        if after == before {
+            return Ok(Loaded::Error("no change, nothing saved".into()));
+        }
+        let mut rules = parse_rules(&after)?;
+        if rules.len() != 1 {
+            return Err(AppError::new("give one [[rule]]"));
+        }
+        let rule = rules.remove(0);
+        app.save_rule(&rule)?;
+        Ok(Loaded::Info(format!("saved the rule {}", rule.id)))
+    });
+    Ok(saved.unwrap_or_else(|e| Loaded::Error(e.message)))
 }
 
 fn load(app: &App, load: Load) -> Loaded {

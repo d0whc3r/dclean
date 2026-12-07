@@ -1,6 +1,9 @@
 import type { RuleView } from '@dclean/api'
+import { Badge } from '@dclean/ui/components/badge'
 
 import { formatBytes, formatCount } from '@/lib/format'
+
+import { ORIGIN_LABEL } from './filters'
 
 /** What a rule matches: its cache paths, or its folders next to its markers. */
 export function Matches({ rule }: { rule: RuleView }) {
@@ -30,5 +33,24 @@ export function Found({ rule }: { rule: RuleView }) {
       <span className="text-muted-foreground">{rule.found_count === 1 ? 'dir,' : 'dirs,'}</span>{' '}
       {formatBytes(rule.found_bytes)}
     </>
+  )
+}
+
+const ORIGIN_VARIANT = {
+  builtin: 'secondary',
+  override: 'outline',
+  custom: 'outline',
+  proposed: 'default',
+} as const
+
+/** Where a rule comes from, with its file in rules.d as the title. */
+export function OriginBadge({ rule }: { rule: RuleView }) {
+  return (
+    <Badge
+      variant={ORIGIN_VARIANT[rule.origin]}
+      title={rule.file === null ? 'Built into dclean' : `rules.d/${rule.file}`}
+    >
+      {ORIGIN_LABEL[rule.origin]}
+    </Badge>
   )
 }

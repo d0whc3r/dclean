@@ -7,10 +7,10 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use dclean_app::{
-    Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest, RuleView,
-    ScanProgress, ScanSummary, TreeEntry,
+    Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest, RuleTest,
+    RuleView, ScanProgress, ScanSummary, TreeEntry,
 };
-use dclean_core::{Safety, TrashStatus};
+use dclean_core::{RuleOrigin, Safety, TrashStatus};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -117,6 +117,14 @@ pub enum Effect {
     CancelJob(u32),
     SetRule(String, bool),
     Exclude(Vec<(String, ExcludeKind)>),
+    ApproveRule(String),
+    DeleteRule(String),
+    TestRule(String),
+    /// Opens the rule as TOML in the editor of the user; a clone gets a new id first.
+    EditRule {
+        id: String,
+        clone: bool,
+    },
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -143,6 +151,9 @@ pub enum Loaded {
     Trash(TrashStatus),
     Stale(BTreeMap<String, u64>),
     Children(u32, Vec<TreeEntry>),
+    RuleTest(String, RuleTest),
+    /// A line for the status bar.
+    Info(String),
     Error(String),
 }
 
@@ -154,6 +165,11 @@ pub enum Pending {
     /// Empties the Trash of `items` entries; [`Confirm::bytes`] holds its size.
     EmptyTrash {
         items: u64,
+    },
+    /// Removes the file of a user rule: a custom or proposed rule goes, an override resets.
+    DeleteRule {
+        id: String,
+        origin: RuleOrigin,
     },
     Quit,
 }
@@ -205,6 +221,12 @@ pub enum Action {
     CancelJob,
     Help,
     Esc,
+    RuleOrigin,
+    ApproveRule,
+    TestRule,
+    EditRule,
+    CloneRule,
+    DeleteRule,
     /// A character typed into the filter or a confirmation.
     Input(char),
     Erase,
@@ -249,6 +271,8 @@ pub struct Model {
     /// `None` until the caches are measured.
     pub caches: Option<Vec<Candidate>>,
     pub rules: Option<Vec<RuleView>>,
+    /// Shows only the rules of this origin in the Rules tab.
+    pub rule_origin: Option<RuleOrigin>,
     pub history: Option<Vec<HistoryEntry>>,
     pub jobs: Vec<Job>,
     /// The marked candidate paths, in the Cleanup and Tool caches tabs.
@@ -296,6 +320,7 @@ impl Model {
             candidates: Vec::new(),
             caches: None,
             rules: None,
+            rule_origin: None,
             history: None,
             jobs: Vec::new(),
             marked: BTreeSet::new(),
@@ -347,7 +372,10 @@ impl Model {
             }
             Tab::Rules => {
                 let rules = self.rules.as_deref().unwrap_or_default();
-                pick(rules.len(), &|i| keep(&[&rules[i].id, &rules[i].name]))
+                pick(rules.len(), &|i| {
+                    self.rule_origin.is_none_or(|o| rules[i].origin == o)
+                        && keep(&[&rules[i].id, &rules[i].name])
+                })
             }
             Tab::History => {
                 let history = self.history.as_deref().unwrap_or_default();
@@ -470,7 +498,7 @@ impl Model {
         }
     }
 
-    fn set_sel(&mut self, sel: usize) {
+    pub(crate) fn set_sel(&mut self, sel: usize) {
         let n = self.row_count();
         self.selected[self.tab.index()] = sel.min(n.saturating_sub(1));
     }
@@ -598,7 +626,14 @@ impl Model {
                 _ => None,
             };
         }
+        let rules = self.tab == Tab::Rules && !self.jobs_focus;
         Some(match key.code {
+            KeyCode::Char('o') if rules => Action::RuleOrigin,
+            KeyCode::Char('A') if rules => Action::ApproveRule,
+            KeyCode::Char('t') if rules => Action::TestRule,
+            KeyCode::Char('e') if rules => Action::EditRule,
+            KeyCode::Char('C') if rules => Action::CloneRule,
+            KeyCode::Char('D') if rules => Action::DeleteRule,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Char(c @ '1'..='6') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
             KeyCode::Tab => Action::NextTab,
@@ -785,6 +820,12 @@ impl Model {
             Action::Trash => self.ask(JobAction::Trash),
             Action::Delete => self.ask(JobAction::Delete),
             Action::EmptyTrash => self.ask_empty_trash(),
+            Action::RuleOrigin => self.next_rule_origin(),
+            Action::ApproveRule => return self.approve_rule(),
+            Action::TestRule => return self.rule_effect(Effect::TestRule),
+            Action::EditRule => return self.edit_rule(false),
+            Action::CloneRule => return self.edit_rule(true),
+            Action::DeleteRule => self.ask_delete_rule(),
             Action::Command => self.ask(JobAction::Command),
             Action::PreferCommand => self.ask_prefer_command(),
             Action::Ignore => return self.exclude_targets(ExcludeKind::Ignore),
@@ -1140,6 +1181,7 @@ impl Model {
                 path: String::new(),
                 action: JobAction::EmptyTrash,
             }])],
+            Pending::DeleteRule { id, .. } => vec![Effect::DeleteRule(id)],
         }
     }
 
@@ -1286,7 +1328,10 @@ impl Model {
                 self.entries = entries;
             }
             Loaded::Children(..) => {}
-            Loaded::Error(e) => self.message = Some(e),
+            Loaded::RuleTest(id, test) => {
+                self.message = Some(crate::rules::describe_test(&id, &test));
+            }
+            Loaded::Info(text) | Loaded::Error(text) => self.message = Some(text),
         }
         self.sort_lists();
         self.set_sel(self.sel());
@@ -1355,9 +1400,118 @@ pub(crate) mod tests {
             clean_cmd: None,
             restore: "npm install".into(),
             enabled,
+            min_age_days: 0,
+            min_size: 0,
+            command_only: false,
+            origin: RuleOrigin::Builtin,
+            file: None,
             found_bytes: 0,
             found_count: 0,
         }
+    }
+
+    /// A rule from a file in rules.d.
+    fn user_rule(id: &str, origin: RuleOrigin) -> RuleView {
+        RuleView {
+            origin,
+            file: Some(format!("{id}.toml")),
+            ..rule(id, origin != RuleOrigin::Proposed)
+        }
+    }
+
+    fn on_rules(rules: Vec<RuleView>) -> Model {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Tab(Tab::Rules));
+        m.update(Action::Loaded(Loaded::Rules(rules)));
+        m
+    }
+
+    #[test]
+    fn rules_origin_key_filters_the_rules() {
+        let mut m = on_rules(vec![
+            rule("node", true),
+            user_rule("zig", RuleOrigin::Custom),
+            user_rule("bazel", RuleOrigin::Proposed),
+        ]);
+        assert_eq!(m.visible().len(), 3);
+        press(&mut m, "o");
+        assert_eq!(m.rule_origin, Some(RuleOrigin::Builtin));
+        assert_eq!(m.visible(), vec![0]);
+        press(&mut m, "oo");
+        assert_eq!(m.visible(), vec![1], "custom");
+        press(&mut m, "o");
+        assert_eq!(m.visible(), vec![2], "proposed");
+        press(&mut m, "o");
+        assert_eq!((m.rule_origin, m.visible().len()), (None, 3));
+    }
+
+    #[test]
+    fn rules_keys_approve_test_edit_clone_a_rule() {
+        let mut m = on_rules(vec![
+            user_rule("bazel", RuleOrigin::Proposed),
+            rule("node", true),
+        ]);
+        assert!(matches!(
+            press(&mut m, "A").as_slice(),
+            [Effect::ApproveRule(id)] if id == "bazel"
+        ));
+        assert!(press(&mut m, "e").is_empty(), "a proposal is not edited");
+        assert!(m.message.as_deref().unwrap().contains("approve"));
+        assert!(matches!(
+            press(&mut m, "C").as_slice(),
+            [Effect::EditRule { id, clone: true }] if id == "bazel"
+        ));
+        m.update(Action::Down);
+        assert!(
+            press(&mut m, "A").is_empty(),
+            "a built-in rule needs no approval"
+        );
+        assert!(matches!(
+            press(&mut m, "t").as_slice(),
+            [Effect::TestRule(id)] if id == "node"
+        ));
+        assert!(matches!(
+            press(&mut m, "e").as_slice(),
+            [Effect::EditRule { id, clone: false }] if id == "node"
+        ));
+        m.update(Action::Loaded(Loaded::RuleTest(
+            "node".into(),
+            RuleTest {
+                scanned: true,
+                count: 2,
+                bytes: 2048,
+                paths: Vec::new(),
+            },
+        )));
+        assert_eq!(m.message.as_deref(), Some("node finds 2 folders, 2.0 KiB"));
+    }
+
+    #[test]
+    fn rules_delete_asks_with_the_rule_name_and_refuses_a_builtin_rule() {
+        let mut m = on_rules(vec![
+            rule("node", true),
+            user_rule("cargo", RuleOrigin::Override),
+        ]);
+        press(&mut m, "D");
+        assert!(
+            m.confirm.is_none(),
+            "a built-in rule was offered for removal"
+        );
+        assert!(m.message.as_deref().unwrap().contains("built in"));
+        m.update(Action::Down);
+        press(&mut m, "D");
+        let pending = m.confirm.as_ref().map(|c| c.pending.clone());
+        assert_eq!(
+            pending,
+            Some(Pending::DeleteRule {
+                id: "cargo".into(),
+                origin: RuleOrigin::Override
+            })
+        );
+        assert!(matches!(
+            m.update(Action::Input('y')).as_slice(),
+            [Effect::DeleteRule(id)] if id == "cargo"
+        ));
     }
 
     /// A model after a scan, with two candidates on the Cleanup tab.

@@ -7,14 +7,18 @@ import { useDataTable } from '@/components/data-table/useDataTable'
 
 import { useSetRuleEnabled } from './rule-actions'
 import { ruleColumns } from './rule-columns'
+import type { OnEdit } from './RuleActions'
 
-const PINNING = { start: ['enabled'], end: [] }
+const PINNING = { start: ['enabled'], end: ['actions'] }
 
 /** The table of rules, with a switch that turns each rule on or off, and its search and column menu. */
-export function RuleTable({ rules }: { rules: RuleView[] }) {
+export function RuleTable({ rules, onEdit }: { rules: RuleView[]; onEdit: OnEdit }) {
   'use no memo'
   const { mutate } = useSetRuleEnabled()
-  const columns = useMemo(() => ruleColumns((id, enabled) => mutate({ id, enabled })), [mutate])
+  const columns = useMemo(
+    () => ruleColumns((id, enabled) => mutate({ id, enabled }), onEdit),
+    [mutate, onEdit],
+  )
   const model = useDataTable({
     id: 'rules',
     rows: rules,

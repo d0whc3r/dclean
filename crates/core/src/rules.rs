@@ -17,7 +17,7 @@ pub enum Safety {
     Dangerous,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 pub struct Rule {
     pub id: String,
     pub name: String,
@@ -65,6 +65,8 @@ fn is_false(value: &bool) -> bool {
     !value
 }
 
+const MAX_ID_LEN: usize = 64;
+
 /// The id of the built-in rule for a folder with a valid `CACHEDIR.TAG` that no other rule
 /// matches.
 pub const CACHEDIR_TAG_RULE: &str = "cachedir-tag";
@@ -85,6 +87,65 @@ impl Rule {
 
     pub fn is_project_rule(&self) -> bool {
         !self.markers.is_empty()
+    }
+
+    /// Checks a rule from a person or an AI client before it is written to `rules.d`.
+    pub fn validate(&self) -> Result<(), Error> {
+        let fail = |why: String| Err(Error::Other(format!("rule {:?}: {why}", self.id)));
+        let id_ok = !self.id.is_empty()
+            && self.id.len() <= MAX_ID_LEN
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !id_ok {
+            return fail(format!(
+                "the id needs 1 to {MAX_ID_LEN} lowercase letters, digits, or dashes"
+            ));
+        }
+        if self.name.trim().is_empty() {
+            return fail("the name is empty".into());
+        }
+        let project = !self.markers.is_empty() || !self.dirs.is_empty();
+        if project && !self.paths.is_empty() {
+            return fail(
+                "give markers and dirs (project rule) or paths (cache rule), not both".into(),
+            );
+        }
+        if project && (self.markers.is_empty() || self.dirs.is_empty()) {
+            return fail("a project rule needs markers and dirs".into());
+        }
+        if !project && self.paths.is_empty() {
+            return fail("give markers and dirs (project rule) or paths (cache rule)".into());
+        }
+        for name in self.markers.iter().chain(&self.dirs) {
+            let bare = name.strip_prefix('*').unwrap_or(name);
+            if bare.is_empty() || bare.contains('/') || [".", ".."].contains(&bare) {
+                return fail(format!("{name:?} is not a file or folder name"));
+            }
+        }
+        let home = crate::expand_home("~");
+        for path in &self.paths {
+            let rooted = path == "~" || path.starts_with('/') || path.starts_with("~/");
+            if !rooted || path.contains('*') {
+                return fail(format!("{path:?} is not an absolute path or a path in ~/"));
+            }
+            let full = crate::expand_home(path);
+            let parent_dir = full
+                .components()
+                .any(|c| c == std::path::Component::ParentDir);
+            // A top folder such as /home or /opt holds the data of other tools or other people.
+            let top = full.components().count() <= 2;
+            if parent_dir || top || home.starts_with(&full) {
+                return fail(format!(
+                    "{path:?} is a top folder or the home folder, holds it, or uses .."
+                ));
+            }
+        }
+        if self.clean_cmd.as_ref().is_some_and(|c| c.trim().is_empty()) {
+            return fail("the clean command is empty".into());
+        }
+        Ok(())
     }
 
     pub(crate) fn matches_marker(&self, name: &str) -> bool {
@@ -117,7 +178,80 @@ pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Er
 
 /// Like [`load_rules`], but keeps the rules that are switched off.
 pub fn all_rules(rules_dir: &Path) -> Result<Vec<Rule>, Error> {
-    let mut rules = builtin_rules();
+    Ok(sourced_rules(rules_dir)?
+        .into_iter()
+        .map(|s| s.rule)
+        .collect())
+}
+
+/// The file name prefix of a rule that an AI client proposed through the MCP server.
+pub const PROPOSED_PREFIX: &str = "proposed-";
+
+/// Where a rule comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleOrigin {
+    /// Built into dclean, not changed by a file in `rules.d`.
+    Builtin,
+    /// A file in `rules.d` replaces the built-in rule with the same id.
+    Override,
+    /// A file in `rules.d` adds the rule.
+    Custom,
+    /// A `proposed-*.toml` file in `rules.d`, written by the MCP server.
+    Proposed,
+}
+
+/// A rule with its origin and, for a rule from `rules.d`, the name of its file.
+#[derive(Debug, Clone)]
+pub struct SourcedRule {
+    pub rule: Rule,
+    pub origin: RuleOrigin,
+    pub file: Option<String>,
+}
+
+/// Like [`all_rules`], with the origin of each rule. A file in `rules.d` that is read later
+/// (by name) replaces a rule with the same id.
+pub fn sourced_rules(rules_dir: &Path) -> Result<Vec<SourcedRule>, Error> {
+    let mut rules: Vec<SourcedRule> = builtin_rules()
+        .into_iter()
+        .map(|rule| SourcedRule {
+            rule,
+            origin: RuleOrigin::Builtin,
+            file: None,
+        })
+        .collect();
+    let builtin = rules.len();
+    for file in rule_files(rules_dir)? {
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        for rule in read_rule_file(&file)?.rule {
+            let at = rules.iter().position(|r| r.rule.id == rule.id);
+            let origin = if name.starts_with(PROPOSED_PREFIX) {
+                RuleOrigin::Proposed
+            } else if at.is_some_and(|i| i < builtin) {
+                RuleOrigin::Override
+            } else {
+                RuleOrigin::Custom
+            };
+            let sourced = SourcedRule {
+                rule,
+                origin,
+                file: Some(name.clone()),
+            };
+            match at {
+                Some(i) => rules[i] = sourced,
+                None => rules.push(sourced),
+            }
+        }
+    }
+    Ok(rules)
+}
+
+/// The `*.toml` files of `rules_dir`, sorted by name. A missing folder has none.
+pub(crate) fn rule_files(rules_dir: &Path) -> Result<Vec<PathBuf>, Error> {
     let mut files: Vec<PathBuf> = match std::fs::read_dir(rules_dir) {
         Ok(entries) => entries
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -127,17 +261,12 @@ pub fn all_rules(rules_dir: &Path) -> Result<Vec<Rule>, Error> {
         Err(e) => return Err(Error::io(rules_dir, e)),
     };
     files.sort();
-    for file in files {
-        let text = std::fs::read_to_string(&file).map_err(|e| Error::io(&file, e))?;
-        let parsed: RuleFile = toml::from_str(&text).map_err(|e| Error::parse(&file, e))?;
-        for rule in parsed.rule {
-            match rules.iter_mut().find(|r| r.id == rule.id) {
-                Some(existing) => *existing = rule,
-                None => rules.push(rule),
-            }
-        }
-    }
-    Ok(rules)
+    Ok(files)
+}
+
+pub(crate) fn read_rule_file(file: &Path) -> Result<RuleFile, Error> {
+    let text = std::fs::read_to_string(file).map_err(|e| Error::io(file, e))?;
+    toml::from_str(&text).map_err(|e| Error::parse(file, e))
 }
 
 #[derive(Debug, Clone, Copy)]

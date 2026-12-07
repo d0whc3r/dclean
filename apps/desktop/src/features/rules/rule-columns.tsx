@@ -6,10 +6,36 @@ import { RuleCell } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { sortBySafety } from '@/lib/safety'
 
-import { Found, Matches } from './RuleCells'
+import { RuleActions, type OnEdit } from './RuleActions'
+import { Found, Matches, OriginBadge } from './RuleCells'
+
+const ORIGIN_COLUMN: DataColumn<RuleView> = {
+  id: 'origin',
+  header: 'Origin',
+  meta: { label: 'Origin', priority: 2 },
+  size: 104,
+  enableResizing: false,
+  accessorFn: (rule) => rule.origin,
+  sortFn: 'text',
+  cell: ({ row }) => <OriginBadge rule={row.original} />,
+}
+
+function actionsColumn(onEdit: OnEdit): DataColumn<RuleView> {
+  return {
+    id: 'actions',
+    header: () => <span className="sr-only">Actions</span>,
+    meta: { label: 'Actions' },
+    size: 48,
+    enableResizing: false,
+    enableHiding: false,
+    enableSorting: false,
+    cell: ({ row }) => <RuleActions rule={row.original} onEdit={onEdit} />,
+  }
+}
 
 export function ruleColumns(
   onEnabled: (id: string, enabled: boolean) => void,
+  onEdit: OnEdit,
 ): DataColumn<RuleView>[] {
   return [
     {
@@ -43,6 +69,7 @@ export function ruleColumns(
         <RuleCell ecosystem={row.original.ecosystem}>{row.original.name}</RuleCell>
       ),
     },
+    ORIGIN_COLUMN,
     {
       id: 'matches',
       header: 'Matches',
@@ -98,5 +125,6 @@ export function ruleColumns(
         </span>
       ),
     },
+    actionsColumn(onEdit),
   ]
 }

@@ -1,6 +1,6 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::{Config, Safety};
+use dclean_core::{Config, RuleOrigin, Safety};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -107,8 +107,31 @@ pub struct RuleView {
     pub clean_cmd: Option<String>,
     pub restore: String,
     pub enabled: bool,
+    pub min_age_days: u32,
+    pub min_size: u64,
+    pub command_only: bool,
+    pub origin: RuleOrigin,
+    /// The file in `rules.d` that defines the rule; `None` for a built-in rule.
+    pub file: Option<String>,
     pub found_bytes: u64,
     pub found_count: u64,
+}
+
+/// What a draft rule finds now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RuleTest {
+    /// False for a project rule before the first scan: there is no tree to match.
+    pub scanned: bool,
+    pub count: u64,
+    pub bytes: u64,
+    /// The largest matches, at most 100.
+    pub paths: Vec<RuleMatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RuleMatch {
+    pub path: String,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

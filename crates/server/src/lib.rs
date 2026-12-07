@@ -17,7 +17,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
 use dclean_app::{AnalysisFilter, App, AppError, Event, ExcludeKind, HistoryFilter, JobRequest};
-use dclean_core::{Config, Method};
+use dclean_core::{Config, Method, Rule};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -202,6 +202,21 @@ struct DiskArgs {
 }
 
 #[derive(Deserialize)]
+struct RuleArgs {
+    rule: Rule,
+}
+
+#[derive(Deserialize)]
+struct RuleIdArgs {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct TextArgs {
+    text: String,
+}
+
+#[derive(Deserialize)]
 struct TrashArgs {
     #[serde(default)]
     refresh: bool,
@@ -322,6 +337,12 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             let a: RuleEnabledArgs = args(value)?;
             reply(app.set_rule_enabled(&a.id, a.enabled)?)
         }
+        "save_rule" => reply(app.save_rule(&args::<RuleArgs>(value)?.rule)?),
+        "delete_rule" => reply(app.delete_rule(&args::<RuleIdArgs>(value)?.id)?),
+        "approve_rule" => reply(app.approve_rule(&args::<RuleIdArgs>(value)?.id)?),
+        "test_rule" => reply(app.test_rule(&args::<RuleArgs>(value)?.rule)?),
+        "export_rule" => reply(app.export_rule(&args::<RuleIdArgs>(value)?.id)?),
+        "import_rules" => reply(app.import_rules(&args::<TextArgs>(value)?.text)?),
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage(args::<DiskArgs>(value)?.path.as_deref())?),
         "trash_status" => reply(app.trash_status(args::<TrashArgs>(value)?.refresh)),

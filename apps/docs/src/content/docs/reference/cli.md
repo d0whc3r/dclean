@@ -177,6 +177,13 @@ Usage: dclean rules [OPTIONS] [COMMAND]
 Commands:
   enable   Switch a rule on: remove it from `[rules] disabled` in config.toml
   disable  Switch a rule off: add it to `[rules] disabled` in config.toml
+  add      Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml
+  clone    Copy a rule under a new id. The same id makes an override of a built-in rule
+  edit     Edit a rule as TOML in $VISUAL or $EDITOR, and save it when it is valid
+  test     Show what a draft rule from a TOML file (or stdin) finds now, and write nothing
+  remove   Remove a custom or proposed rule, or reset an override to the built-in rule
+  approve  Switch on a rule that the MCP server proposed, and move it to rules.d/<id>.toml
+  export   Print a rule as the TOML of a file in rules.d
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -210,6 +217,109 @@ Arguments:
   <ID>
 
 Options:
+  -h, --help  Print help
+```
+
+#### `dclean rules add`
+
+```text
+Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml
+
+Usage: dclean rules add [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  The TOML file; `-` or nothing reads stdin
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+#### `dclean rules clone`
+
+```text
+Copy a rule under a new id. The same id makes an override of a built-in rule
+
+Usage: dclean rules clone <ID> <NEW_ID>
+
+Arguments:
+  <ID>
+  <NEW_ID>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean rules edit`
+
+```text
+Edit a rule as TOML in $VISUAL or $EDITOR, and save it when it is valid
+
+Usage: dclean rules edit <ID>
+
+Arguments:
+  <ID>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean rules test`
+
+```text
+Show what a draft rule from a TOML file (or stdin) finds now, and write nothing
+
+Usage: dclean rules test [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  The TOML file with one [[rule]]; `-` or nothing reads stdin
+
+Options:
+      --scan <SCAN>  Scan this folder first: a project rule matches only a scanned tree
+      --json
+  -h, --help         Print help
+```
+
+#### `dclean rules remove`
+
+```text
+Remove a custom or proposed rule, or reset an override to the built-in rule
+
+Usage: dclean rules remove <ID>
+
+Arguments:
+  <ID>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean rules approve`
+
+```text
+Switch on a rule that the MCP server proposed, and move it to rules.d/<id>.toml
+
+Usage: dclean rules approve <ID>
+
+Arguments:
+  <ID>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean rules export`
+
+```text
+Print a rule as the TOML of a file in rules.d
+
+Usage: dclean rules export [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+
+Options:
+      --json
   -h, --help  Print help
 ```
 

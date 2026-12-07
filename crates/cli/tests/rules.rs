@@ -1,0 +1,135 @@
+//! `dclean rules` on the rules.d of a temporary config folder.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const ZIG: &str = r#"[[rule]]
+id = "myzig"
+name = "Zig output"
+ecosystem = "zig"
+safety = "safe"
+markers = ["build.zig"]
+dirs = ["zig-out"]
+restore = "zig build"
+"#;
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("dclean-cli-rules-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("projects/web/zig-out")).unwrap();
+    fs::write(dir.join("projects/web/build.zig"), "").unwrap();
+    fs::write(dir.join("projects/web/zig-out/bin"), vec![1u8; 8 << 10]).unwrap();
+    dir
+}
+
+/// `dclean rules <args>` with the config of `dir`, `stdin` as input, and `env` set.
+fn rules(dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dclean"))
+        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env_remove("VISUAL")
+        .envs(env.iter().copied())
+        .arg("rules")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn rules_d(dir: &Path) -> PathBuf {
+    dir.join("config/dclean/rules.d")
+}
+
+#[test]
+fn add_test_export_edit_clone_and_remove_a_rule() {
+    let dir = temp("flow");
+    let projects = dir.join("projects").display().to_string();
+
+    let test = rules(&dir, &["test", "--json", "--scan", &projects], ZIG, &[]);
+    assert!(test.status.success(), "{test:?}");
+    let found: serde_json::Value = serde_json::from_slice(&test.stdout).unwrap();
+    assert_eq!(found["count"], 1);
+    assert!(!rules_d(&dir).exists(), "a test wrote a rule");
+
+    let add = rules(&dir, &["add", "--json"], ZIG, &[]);
+    assert!(add.status.success(), "{add:?}");
+    assert!(rules_d(&dir).join("myzig.toml").is_file());
+
+    let export = rules(&dir, &["export", "myzig"], "", &[]);
+    assert!(String::from_utf8_lossy(&export.stdout).contains("id = \"myzig\""));
+
+    let edit = rules(
+        &dir,
+        &["edit", "myzig"],
+        "",
+        &[("EDITOR", "sed -i.bak s/Zig\\ output/Zig\\ build/")],
+    );
+    assert!(edit.status.success(), "{edit:?}");
+    let saved = fs::read_to_string(rules_d(&dir).join("myzig.toml")).unwrap();
+    assert!(saved.contains("Zig build"), "{saved}");
+
+    let clone = rules(&dir, &["clone", "myzig", "myzig-two"], "", &[]);
+    assert!(clone.status.success(), "{clone:?}");
+    assert!(rules_d(&dir).join("myzig-two.toml").is_file());
+
+    let list = rules(&dir, &["--json"], "", &[]);
+    let list: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    let origin = |id: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == id)
+            .map(|r| r["origin"].clone())
+    };
+    assert_eq!(origin("myzig"), Some("custom".into()));
+    assert_eq!(origin("cargo"), Some("builtin".into()));
+
+    for id in ["myzig", "myzig-two"] {
+        assert!(rules(&dir, &["remove", id], "", &[]).status.success());
+    }
+    assert!(!rules(&dir, &["remove", "cargo"], "", &[]).status.success());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_invalid_rule_exits_1_with_the_reason_and_writes_nothing() {
+    let dir = temp("invalid");
+    let home = ZIG
+        .replace("markers = [\"build.zig\"]\n", "")
+        .replace("dirs = [\"zig-out\"]", "paths = [\"~\"]");
+    let add = rules(&dir, &["add"], &home, &[]);
+    assert_eq!(add.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&add.stderr).contains("home folder"),
+        "{add:?}"
+    );
+    assert!(!rules_d(&dir).exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn approve_switches_on_a_proposed_rule() {
+    let dir = temp("approve");
+    fs::create_dir_all(rules_d(&dir)).unwrap();
+    fs::write(
+        rules_d(&dir).join("proposed-myzig.toml"),
+        format!("{ZIG}enabled = false\n"),
+    )
+    .unwrap();
+    let approve = rules(&dir, &["approve", "myzig"], "", &[]);
+    assert!(approve.status.success(), "{approve:?}");
+    assert!(!rules_d(&dir).join("proposed-myzig.toml").exists());
+    let saved = fs::read_to_string(rules_d(&dir).join("myzig.toml")).unwrap();
+    assert!(saved.contains("enabled = true"), "{saved}");
+    fs::remove_dir_all(dir).unwrap();
+}

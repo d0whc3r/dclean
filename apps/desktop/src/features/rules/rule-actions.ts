@@ -48,3 +48,23 @@ export function useSetRuleEnabled() {
     },
   })
 }
+
+/**
+ * A change of the rule files in `rules.d`: save, delete, approve, or import. On success it shows
+ * `done` and reads the rules, the candidates, and the state again; the caller shows the error.
+ */
+export function useRuleChange<T>(
+  change: (input: T) => Promise<unknown>,
+  done: (input: T) => string,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: change,
+    onSuccess: (_result, input) => {
+      toast(done(input))
+      for (const query of [rulesQuery, candidatesQuery, stateQuery]) {
+        void queryClient.invalidateQueries({ queryKey: query.queryKey })
+      }
+    },
+  })
+}

@@ -3,6 +3,7 @@ mod config;
 mod rules;
 mod trash;
 mod tree;
+mod user_rules;
 mod worktree;
 
 use std::path::{Path, PathBuf};
@@ -15,9 +16,10 @@ pub use config::{
     Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir, init as init_config,
 };
 use rules::load_rules;
-pub use rules::{Rule, RuleFile, Safety, all_rules};
+pub use rules::{Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules};
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{Tree, scan, scan_with};
+pub use user_rules::{approve_rule, delete_rule, parse_rules, proposed_file, rule_toml, save_rule};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

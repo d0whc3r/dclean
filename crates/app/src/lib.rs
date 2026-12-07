@@ -2,11 +2,13 @@
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
 mod apps;
+mod editor;
 mod folders;
 mod gui_link;
 mod history;
 pub mod ipc;
 mod jobs;
+mod rules;
 mod trash;
 mod types;
 
@@ -20,11 +22,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::Roots;
 use dclean_core::{
-    Candidate as Found, Config, Method, Rule, Tree, all_rules, cache_candidates, candidate_at,
+    Candidate as Found, Config, Method, Rule, SourcedRule, Tree, cache_candidates, candidate_at,
     clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan, scan_with,
+    sourced_rules,
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
+pub use editor::edit_in_editor;
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
@@ -101,7 +105,7 @@ struct State {
     /// Counts the reports of the UI.
     ui_reports: u64,
     /// Every rule, also the ones switched off; `None` until read, and again after a change.
-    rules: Option<Vec<Rule>>,
+    rules: Option<Vec<SourcedRule>>,
     /// The last uninstall plan of each app: an uninstall job accepts only their items.
     plans: Vec<Plan>,
 }
@@ -187,9 +191,9 @@ impl State {
     }
 
     /// The cached rules; reads `rules.d` in `dir` when the cache is empty.
-    fn rule_book(&mut self, dir: &Path) -> Result<&[Rule], AppError> {
+    fn rule_book(&mut self, dir: &Path) -> Result<&[SourcedRule], AppError> {
         if self.rules.is_none() {
-            self.rules = Some(all_rules(&dir.join("rules.d"))?);
+            self.rules = Some(sourced_rules(&dir.join("rules.d"))?);
         }
         Ok(self.rules.as_deref().unwrap_or_default())
     }
@@ -199,6 +203,7 @@ impl State {
         Ok(self
             .rule_book(dir)?
             .iter()
+            .map(|s| &s.rule)
             .filter(|r| r.is_on(&disabled))
             .cloned()
             .collect())
@@ -340,7 +345,12 @@ impl App {
 
     /// Every rule, also the ones switched off, to describe the candidates.
     fn rule_book(&self) -> Result<Vec<Rule>, AppError> {
-        Ok(self.lock().rule_book(&self.0.dir)?.to_vec())
+        let mut st = self.lock();
+        Ok(st
+            .rule_book(&self.0.dir)?
+            .iter()
+            .map(|s| s.rule.clone())
+            .collect())
     }
 
     pub fn get_state(&self) -> AppState {
@@ -385,7 +395,7 @@ impl App {
             .canonicalize()
             .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
         // A scan reads rules.d again, so a rule file edited by hand takes effect.
-        let book = all_rules(&self.0.dir.join("rules.d"))?;
+        let book = sourced_rules(&self.0.dir.join("rules.d"))?;
         let mut st = self.lock();
         st.rules = Some(book);
         let rules = st.enabled_rules(&self.0.dir)?;
@@ -563,42 +573,6 @@ impl App {
         }
     }
 
-    pub fn list_rules(&self) -> Result<Vec<RuleView>, AppError> {
-        let rules = self.rule_book()?;
-        let st = self.lock();
-        Ok(rules
-            .into_iter()
-            .map(|r| {
-                let found = st
-                    .found
-                    .iter()
-                    .chain(&st.caches)
-                    .filter(|c| c.rule_id == r.id);
-                let (found_count, found_bytes) =
-                    found.fold((0, 0), |(n, b), c| (n + 1, b + c.size));
-                RuleView {
-                    enabled: r.is_on(&st.config.rules.disabled),
-                    kind: if r.is_project_rule() {
-                        RuleKind::Project
-                    } else {
-                        RuleKind::Cache
-                    },
-                    id: r.id,
-                    name: r.name,
-                    ecosystem: r.ecosystem,
-                    safety: r.safety,
-                    markers: r.markers,
-                    dirs: r.dirs,
-                    paths: r.paths,
-                    clean_cmd: r.clean_cmd,
-                    restore: r.restore,
-                    found_bytes,
-                    found_count,
-                }
-            })
-            .collect())
-    }
-
     /// Makes `path` a candidate without a scan, so [`App::clean`] and [`App::run_clean_command`]
     /// accept it. An enabled rule must match it. For the CLI.
     pub fn add_candidate(&self, path: &str) -> Result<Candidate, AppError> {
@@ -732,7 +706,7 @@ impl App {
         if !list.iter().any(|p| p == path) {
             list.push(path.into());
         }
-        let rules = all_rules(&self.0.dir.join("rules.d"))?;
+        let rules = sourced_rules(&self.0.dir.join("rules.d"))?;
         config.save_to(&self.0.dir)?;
         let state = {
             let mut st = self.lock();
@@ -769,7 +743,7 @@ impl App {
         if !enabled {
             config.rules.disabled.push(id.into());
         }
-        let rules = all_rules(&self.0.dir.join("rules.d"))?;
+        let rules = sourced_rules(&self.0.dir.join("rules.d"))?;
         config.save_to(&self.0.dir)?;
         let state = {
             let mut st = self.lock();

@@ -10,6 +10,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 ## Contents
 
 - [Operations](#operations)
+  - [Rule validation](#rule-validation)
 - [Events](#events)
 - [Types](#types)
 - [HTTP transport](#http-transport)
@@ -29,7 +30,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
 | `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. A folder with a valid `CACHEDIR.TAG` that no other rule matches has the rule `cachedir-tag`, named "Tagged cache, no rule". A prunable worktree entry has the rule `git-worktree-prunable`, and a folder whose `.git` file points to a missing worktree entry has the rule `git-worktree-orphan` (report only). |
 | `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on the first call after a scan, a rule switch, or an exclusion; later calls return the same result. |
-| `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with how much each one found in the last scan. |
+| `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with the origin and file of each one and how much each one found in the last scan. `origin` is `builtin`, `override` (a file in `rules.d` replaces the built-in rule with the same id), `custom` (a file in `rules.d` adds the rule), or `proposed` (a `proposed-*.toml` file that the MCP server wrote). |
 | `clean` | `{ paths: string[], method: 'trash' \| 'delete' }` | `CleanResult[]` | Cleans candidates of the last scan or the caches. A path that is not a candidate is refused, and so is a candidate of a rule with `command_only = true`: `run_clean_command` cleans it. |
 | `run_clean_command` | `{ path: string }` | `CommandOutput` | Runs the official clean command of the rule of that candidate. |
 | `start_jobs` | `{ items: JobRequest[] }` | `Job[]` | Queues one job per item and returns them in order. Each job runs on its own thread, at most 4 at once; the rest wait in the queue. A job cleans as `clean` or `run_clean_command` do and records the history the same way. An `uninstall` job moves one item of the last `plan_uninstall` result of its app to the Trash (see `plan_uninstall`). An `empty_trash` job empties the Trash folders of `trash_status`, ignores the path of its item, takes the path of the home Trash, and records the history with the method `delete` and the rule and ecosystem `trash`; the MCP server cannot start one. An item whose path is inside, contains, or equals the path of a queued or running job is refused, and so is a path that is not a candidate (for `uninstall`, a path that is not an item of a plan): it comes back as a `failed` job with the reason in `error`. Each change comes as a `job_updated` event. |
@@ -39,6 +40,12 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `plan_uninstall` | `{ id: string }` | `Plan` | The dry run of the uninstall of an app (id without case): the app and its leftovers, each with a size, a confidence, and `needs_root`. It changes nothing on disk. The app keeps the last plan of each app; an `uninstall` job accepts only its items. The job checks `dev` and `ino` again, never follows a symlink, fails an item with `needs_root` (dclean runs no root action yet), and records the history with the method `trash`, the app id as `rule_id`, and the ecosystem `app`. A flatpak or a snap has its package manager command in `command`, and dclean does not run it. |
 | `exclude_path` | `{ path: string, kind: 'protect' \| 'ignore' }` | `null` | Adds the path to `protected` or `ignored` in config.toml. |
 | `set_rule_enabled` | `{ id: string, enabled: boolean }` | `null` | Adds the rule to `[rules] disabled` in config.toml, or removes it. A rule switched off loses its candidates at once; a rule switched on finds them at the next scan. A rule that its file in `rules.d` switches off is refused. |
+| `save_rule` | `{ rule: Rule }` | `null` | Writes the rule alone to `rules.d/<id>.toml`: a new rule, a change of a user rule, or an override of a built-in rule. Refuses an invalid rule (see [Rule validation](#rule-validation)), a proposal (approve or delete it first), and a rule that a file with other rules defines. The rule loses its candidates at once and finds them again at the next scan. |
+| `delete_rule` | `{ id: string }` | `null` | Removes the file of a custom or proposed rule, or of an override, which brings back the built-in rule. Refuses a built-in rule and a rule of a file with other rules. |
+| `approve_rule` | `{ id: string }` | `null` | Writes a proposed rule with `enabled = true` to `rules.d/<id>.toml` and removes its `proposed-*.toml` file. |
+| `test_rule` | `{ rule: Rule }` | `RuleTest` | What a draft rule finds now, without a write: a project rule in the tree of the last scan (`scanned: false` before the first scan), a cache rule at its paths on disk. Returns the count, the bytes, and the 100 largest paths. Refuses an invalid rule. |
+| `export_rule` | `{ id: string }` | `string` | The rule as the TOML text of a file in `rules.d`. |
+| `import_rules` | `{ text: string }` | `string[]` | Saves each `[[rule]]` of a TOML text as `save_rule` does, and returns their ids. It checks every rule before it writes the first one. |
 | `get_config` | none | `ConfigView` | The effective config and the config folder. |
 | `disk_usage` | `{ path: string \| null }` | `DiskUsage` | Total, used, and free bytes of the volume of the path (the root when `null`), from `statvfs`, and its mount point. |
 | `trash_status` | `{ refresh: boolean }` | `TrashStatus` | The size and item count of the Trash: the home Trash, and the Trash of the volume of the scan root when it is another volume. A folder that cannot be read, for example without Full Disk Access on macOS, gives `accessible: false`. Measured once, and again after a `trash`, `uninstall`, or `empty_trash` job, or when `refresh` is true. |
@@ -46,6 +53,10 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `analysis` | `{ filter: AnalysisFilter \| null }` | `Analysis` | The metrics of the Analysis section, computed from `history.db` (see [Analysis metrics](#analysis-metrics)). Each filter field narrows the cleanups: `since` and `until` (Unix seconds), `method`, `ecosystem`, `rule_id`, `ok`, and `project` (text that the project folder contains). |
 | `list_folders` | `{ path: string \| null }` | `FolderList` | The sub-folders of an absolute path (the home folder when `null`), sorted by name, for the folder browser of the web UI. It lists no files and does not follow symlinks: it skips a symlink to a folder and refuses a symlink as `path`. The desktop app picks a folder with the native dialog of `tauri-plugin-dialog` (`api.pickFolder`) and does not need it. |
 | `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
+
+### Rule validation
+
+`save_rule`, `import_rules`, `test_rule`, and the MCP tool `propose_rule` check a rule with `Rule::validate` in `dclean-core`. The `id` has 1 to 64 lowercase letters, digits, or dashes, and the `name` is not empty. A project rule has `markers` and `dirs` and no `paths`; a cache rule has `paths` and no `markers` or `dirs`. A marker or a dir is a file or folder name: no `/`, not `.` or `..` (a marker can start with `*` to match a suffix). A path starts with `/` or `~/`, has no `*` and no `..`, and is not a top folder (such as `/home`), the home folder, or a folder that holds the home folder. A `clean_cmd` is not empty.
 
 ## History store
 
@@ -92,7 +103,9 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null }`
 - `PathCrumb { node, name }`
 - `Candidate { path, size, rule_id, rule_name, ecosystem, safety: 'safe' | 'caution' | 'dangerous', marker: string | null, clean_cmd: string | null, restore: string, project: string | null }`
-- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, restore, enabled, found_bytes, found_count }`
+- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, command_only, origin: 'builtin' | 'override' | 'custom' | 'proposed', file: string | null, found_bytes, found_count }`
+- `Rule { id, name, ecosystem, safety, markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, command_only }`: the fields of a rule in a file in `rules.d`.
+- `RuleTest { scanned, count, bytes, paths: { path, bytes }[] }`
 - `CleanResult { path, ok: boolean, freed_bytes, error: string | null }`
 - `CommandOutput { command, status: number | null, stdout, stderr }`
 - `ConfigView { dir: string, config: Config }`

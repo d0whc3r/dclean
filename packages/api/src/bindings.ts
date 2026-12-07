@@ -23,6 +23,12 @@ export const commands = {
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
 	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
+	saveRule: (rule: Rule, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("save_rule", { rule }, options)),
+	deleteRule: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("delete_rule", { id }, options)),
+	approveRule: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("approve_rule", { id }, options)),
+	testRule: (rule: Rule, options?: InvokeOptions) => typedError<RuleTest, AppError>(__TAURI_INVOKE("test_rule", { rule }, options)),
+	exportRule: (id: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("export_rule", { id }, options)),
+	importRules: (text: string, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("import_rules", { text }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (path: string | null, options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", { path }, options)),
 	trashStatus: (refresh: boolean, options?: InvokeOptions) => typedError<TrashStatus, AppError>(__TAURI_INVOKE("trash_status", { refresh }, options)),
@@ -348,6 +354,34 @@ export type Regrowth = {
 	cleanable_bytes: number,
 };
 
+export type Rule = {
+	id: string,
+	name: string,
+	/**  Groups rules in the UI: js, rust, go, apple, python, jvm, brew. */
+	ecosystem?: string,
+	safety: Safety,
+	/**  Project rule: sibling entries that identify the project. */
+	markers?: string[],
+	/**  Project rule: artifact directory names. */
+	dirs?: string[],
+	/**  Global rule: cache locations, "~/" is the home directory. */
+	paths?: string[],
+	clean_cmd: string | null,
+	/**  How the content comes back after a cleanup, shown to the user. */
+	restore?: string,
+	/**  A rule file can ship a rule switched off, for example a rule proposed by an AI client. */
+	enabled?: boolean,
+	/**  Skips a candidate modified fewer than this many days ago. 0 keeps every candidate. */
+	min_age_days?: number,
+	/**  Skips a candidate smaller than this many bytes. 0 keeps every candidate. */
+	min_size?: number,
+	/**
+	 *  The rule cleans only with `clean_cmd`. dclean never moves or deletes the folder by path.
+	 *  Without `clean_cmd`, the rule only reports the folder.
+	 */
+	command_only?: boolean,
+};
+
 /**  The failed cleanups of one rule. */
 export type RuleFailures = {
 	rule_id: string,
@@ -358,6 +392,32 @@ export type RuleFailures = {
 };
 
 export type RuleKind = "project" | "cache";
+
+export type RuleMatch = {
+	path: string,
+	bytes: number,
+};
+
+/**  Where a rule comes from. */
+export type RuleOrigin = 
+/**  Built into dclean, not changed by a file in `rules.d`. */
+"builtin" | 
+/**  A file in `rules.d` replaces the built-in rule with the same id. */
+"override" | 
+/**  A file in `rules.d` adds the rule. */
+"custom" | 
+/**  A `proposed-*.toml` file in `rules.d`, written by the MCP server. */
+"proposed";
+
+/**  What a draft rule finds now. */
+export type RuleTest = {
+	/**  False for a project rule before the first scan: there is no tree to match. */
+	scanned: boolean,
+	count: number,
+	bytes: number,
+	/**  The largest matches, at most 100. */
+	paths: RuleMatch[],
+};
 
 export type RuleView = {
 	id: string,
@@ -371,6 +431,12 @@ export type RuleView = {
 	clean_cmd: string | null,
 	restore: string,
 	enabled: boolean,
+	min_age_days: number,
+	min_size: number,
+	command_only: boolean,
+	origin: RuleOrigin,
+	/**  The file in `rules.d` that defines the rule; `None` for a built-in rule. */
+	file: string | null,
 	found_bytes: number,
 	found_count: number,
 };

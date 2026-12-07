@@ -1,6 +1,7 @@
 mod apps;
 mod cleanup;
 mod jobs;
+mod rules;
 mod trash;
 
 use std::collections::BTreeSet;
@@ -95,7 +96,7 @@ enum Command {
     /// List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one.
     Rules {
         #[command(subcommand)]
-        action: Option<RulesAction>,
+        action: Option<rules::RulesAction>,
         /// Scan this folder and measure the global caches first, so the found counts are filled.
         #[arg(long)]
         scan: Option<PathBuf>,
@@ -183,14 +184,6 @@ enum Via {
     Trash,
     Delete,
     Command,
-}
-
-#[derive(Subcommand)]
-enum RulesAction {
-    /// Switch a rule on: remove it from `[rules] disabled` in config.toml.
-    Enable { id: String },
-    /// Switch a rule off: add it to `[rules] disabled` in config.toml.
-    Disable { id: String },
 }
 
 #[derive(Subcommand)]
@@ -730,10 +723,7 @@ fn main() -> Result<()> {
         Command::Rules {
             action: Some(action),
             ..
-        } => match action {
-            RulesAction::Enable { id } => app.set_rule_enabled(&id, true).map_err(err)?,
-            RulesAction::Disable { id } => app.set_rule_enabled(&id, false).map_err(err)?,
-        },
+        } => rules::run(&app, action)?,
         Command::Rules {
             action: None,
             scan,
@@ -754,10 +744,11 @@ fn main() -> Result<()> {
                     r.paths.join(", ")
                 };
                 println!(
-                    "{:<22} {:<3} {:<9} {:>4} {:>10}  {}",
+                    "{:<22} {:<3} {:<9} {:<8} {:>4} {:>10}  {}",
                     r.id,
                     if r.enabled { "on" } else { "off" },
                     safety(r.safety),
+                    format!("{:?}", r.origin).to_lowercase(),
                     r.found_count,
                     format_size(r.found_bytes),
                     target

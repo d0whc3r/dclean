@@ -1,4 +1,3 @@
-import { SafetyBadge } from '@dclean/ui/patterns/safety'
 import { useQuery } from '@tanstack/react-query'
 
 import { ViewHead } from '@/components/ViewHead'
@@ -6,18 +5,10 @@ import { SectionPending } from '@/features/shell/NoScan'
 import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { rulesQuery } from './queries'
-import { RuleTabs } from './RuleTabs'
+import { RuleWorkspace } from './RuleWorkspace'
+import { SafetyLevels } from './SafetyLevels'
 
-const LEVELS = [
-  { safety: 'safe', text: 'The tool creates it again by itself on the next build or install.' },
-  { safety: 'caution', text: 'It comes back, but with a large download or some lost local state.' },
-  {
-    safety: 'dangerous',
-    text: 'It can hold data that does not come back. Hidden from cleanup unless you show it.',
-  },
-] as const
-
-/** The rules that say when a folder is a cache or a build artifact. Each rule has a switch. */
+/** The rules that say when a folder is a cache or a build artifact, and their editor. */
 export function Rules() {
   const rules = useQuery({ ...rulesQuery, throwOnError: throwWhenEmpty }).data
   if (rules === undefined) {
@@ -31,17 +22,8 @@ export function Rules() {
         beside the folder, so <span className="measured">target</span> counts only next to{' '}
         <span className="measured">Cargo.toml</span>.
       </ViewHead>
-      <dl className="m-0 grid grid-cols-3 gap-px overflow-hidden rounded-xl border bg-border max-md:grid-cols-1">
-        {LEVELS.map((level) => (
-          <div key={level.safety} className="grid content-start gap-2 bg-card p-4">
-            <dt>
-              <SafetyBadge safety={level.safety} />
-            </dt>
-            <dd className="m-0 text-foreground/80">{level.text}</dd>
-          </div>
-        ))}
-      </dl>
-      <RuleTabs rules={rules} />
+      <SafetyLevels />
+      <RuleWorkspace rules={rules} />
       <p className="text-xs text-muted-foreground">
         Project rules come from kondo (MIT). Tool cache paths are not yet checked against each
         tool’s documentation.

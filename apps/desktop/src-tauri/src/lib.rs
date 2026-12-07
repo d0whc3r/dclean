@@ -7,9 +7,9 @@ use dclean_app::ipc::GuiState;
 use dclean_app::{
     Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult, CommandOutput,
     ConfigView, DiskUsage, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
-    HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleView, TreeEntry,
+    HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, TreeEntry,
 };
-use dclean_core::{Method, TrashStatus};
+use dclean_core::{Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
@@ -151,6 +151,42 @@ async fn set_rule_enabled(app: State<'_, App>, id: String, enabled: bool) -> Res
 
 #[tauri::command]
 #[specta::specta]
+async fn save_rule(app: State<'_, App>, rule: Rule) -> Result<(), AppError> {
+    blocking(&app, move |a| a.save_rule(&rule)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn delete_rule(app: State<'_, App>, id: String) -> Result<(), AppError> {
+    blocking(&app, move |a| a.delete_rule(&id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn approve_rule(app: State<'_, App>, id: String) -> Result<(), AppError> {
+    blocking(&app, move |a| a.approve_rule(&id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn test_rule(app: State<'_, App>, rule: Rule) -> Result<RuleTest, AppError> {
+    blocking(&app, move |a| a.test_rule(&rule)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn export_rule(app: State<'_, App>, id: String) -> Result<String, AppError> {
+    blocking(&app, move |a| a.export_rule(&id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn import_rules(app: State<'_, App>, text: String) -> Result<Vec<String>, AppError> {
+    blocking(&app, move |a| a.import_rules(&text)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_config(app: State<'_, App>) -> Result<ConfigView, AppError> {
     blocking(&app, |a| Ok(a.get_config())).await
 }
@@ -221,6 +257,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             plan_uninstall,
             exclude_path,
             set_rule_enabled,
+            save_rule,
+            delete_rule,
+            approve_rule,
+            test_rule,
+            export_rule,
+            import_rules,
             get_config,
             disk_usage,
             trash_status,

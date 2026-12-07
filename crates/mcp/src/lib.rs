@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use dclean_app::ipc::{self, GuiRequest, GuiResponse};
 use dclean_app::{App, AppError, Filter, JobAction, JobRequest};
-use dclean_core::{Config, McpConfig, Method, Rule, RuleFile, expand_home, format_size};
+use dclean_core::{
+    Config, McpConfig, Method, Rule, RuleFile, expand_home, format_size, proposed_file,
+};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
@@ -228,17 +230,6 @@ impl Server {
         description = "Propose a new cleanup rule. Writes rules.d/proposed-<id>.toml in the dclean config folder with enabled = false, so it has no effect until the user reviews it and sets enabled = true. A project rule needs markers and dirs; a global rule needs paths. Never overwrites a file."
     )]
     async fn propose_rule(&self, Parameters(args): Parameters<RuleArgs>) -> ToolResult {
-        let id_ok = !args.id.is_empty()
-            && args
-                .id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if !id_ok {
-            return Err("id must use only lowercase letters, digits, and dashes".into());
-        }
-        if (args.markers.is_empty() || args.dirs.is_empty()) && args.paths.is_empty() {
-            return Err("give markers and dirs (project rule) or paths (global rule)".into());
-        }
         let rule = Rule {
             safety: parse("safety", &args.safety)?,
             id: args.id,
@@ -254,8 +245,9 @@ impl Server {
             min_size: 0,
             command_only: false,
         };
+        rule.validate().map_err(|e| e.to_string())?;
         let rules_dir = self.dir.join("rules.d");
-        let file = rules_dir.join(format!("proposed-{}.toml", rule.id));
+        let file = rules_dir.join(proposed_file(&rule.id));
         let text =
             toml::to_string_pretty(&RuleFile { rule: vec![rule] }).map_err(|e| e.to_string())?;
         let target = file.clone();
