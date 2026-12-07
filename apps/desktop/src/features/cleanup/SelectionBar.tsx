@@ -49,7 +49,7 @@ export function SelectionBar({
   const mixedCommands = withCommand > 0 && withCommand < items.length
 
   return (
-    <div className="sticky bottom-4 z-[200] flex flex-wrap items-center justify-between gap-3 rounded-xl border border-input bg-muted py-3 ps-4 pe-3">
+    <div className="sticky bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-input bg-muted py-3 ps-4 pe-3">
       <div className="flex flex-wrap items-center gap-3">
         <p role="status" className="text-sm">
           <span className="measured">{formatCount(items.length)}</span> selected,{' '}

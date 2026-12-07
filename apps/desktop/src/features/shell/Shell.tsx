@@ -36,7 +36,7 @@ export function Shell() {
   }
   return (
     <div className="grid min-h-dvh grid-rows-[auto_1fr]">
-      <div className="sticky top-0 z-[300]">
+      <div className="sticky top-0 z-40">
         <TopBar state={state.data} progress={progress} />
         <Tabs />
       </div>
