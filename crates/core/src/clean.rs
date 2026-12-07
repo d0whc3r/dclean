@@ -106,6 +106,52 @@ pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
     found
 }
 
+/// `path` with its parent resolved, so a symlink in the last component stays a symlink.
+fn real_parent(path: &Path) -> Option<PathBuf> {
+    Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
+}
+
+/// The candidate at `path`, without a scan of its parent: a cache path of a global rule, or an
+/// artifact folder of a project rule next to a marker of that rule. Refuses a symlink and an
+/// excluded path.
+pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Candidate, Error> {
+    let refuse = |why: &str| Error::Other(format!("{}: {why}", path.display()));
+    let path = real_parent(path).ok_or_else(|| refuse("no such folder"))?;
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
+    if !meta.is_dir() {
+        return Err(refuse("not a folder (a symlink is never cleaned)"));
+    }
+    if config.is_excluded(&path) {
+        return Err(refuse("the config protects or ignores it"));
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy());
+    let parent = path.parent().ok_or_else(|| refuse("no parent folder"))?;
+    let siblings: Vec<String> = std::fs::read_dir(parent)
+        .map_err(|e| Error::io(parent, e))?
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    let (rule, marker) = rules
+        .iter()
+        .find_map(|r| {
+            if r.paths
+                .iter()
+                .any(|p| real_parent(&crate::expand_home(p)).as_ref() == Some(&path))
+            {
+                return Some((r, None));
+            }
+            if !r.dirs.iter().any(|d| Some(d.as_str()) == name.as_deref()) {
+                return None;
+            }
+            let marker = siblings.iter().find(|s| r.matches_marker(s))?;
+            Some((r, Some(marker.clone())))
+        })
+        .ok_or_else(|| refuse("no enabled rule matches it"))?;
+    let size = scan(&path).map_err(|e| Error::io(&path, e))?.nodes[0].size;
+    let mut candidate = Candidate::new(path.clone(), size, rule).ok_or_else(|| refuse("gone"))?;
+    candidate.marker = marker;
+    Ok(candidate)
+}
+
 /// Checks that `candidate` is still the same real folder that the scan saw.
 fn verify(candidate: &Candidate) -> Result<(), Error> {
     let meta =
@@ -159,6 +205,51 @@ pub fn run_clean_cmd(candidate: &Candidate, rule: &Rule) -> Result<std::process:
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn candidate_at_needs_a_rule_a_marker_and_a_real_folder() {
+        let dir = std::env::temp_dir().join(format!("dclean-at-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("app/node_modules/dep")).unwrap();
+        fs::write(dir.join("app/package.json"), "{}").unwrap();
+        fs::write(dir.join("app/node_modules/dep/a.js"), vec![1u8; 8192]).unwrap();
+        fs::create_dir_all(dir.join("bare/node_modules")).unwrap();
+        fs::create_dir_all(dir.join("link")).unwrap();
+        fs::write(dir.join("link/package.json"), "{}").unwrap();
+        std::os::unix::fs::symlink(dir.join("app/node_modules"), dir.join("link/node_modules"))
+            .unwrap();
+        let rules = crate::rules::builtin_rules();
+        // The config holds real paths; the temp folder is a symlink on macOS.
+        let protect = Config {
+            protected: vec![
+                dir.join("app")
+                    .canonicalize()
+                    .unwrap()
+                    .display()
+                    .to_string(),
+            ],
+            ..Config::default()
+        };
+
+        let found = candidate_at(&dir.join("app/node_modules"), &rules, &Config::default());
+        let no_marker = candidate_at(&dir.join("bare/node_modules"), &rules, &Config::default());
+        let symlink = candidate_at(&dir.join("link/node_modules"), &rules, &Config::default());
+        let excluded = candidate_at(&dir.join("app/node_modules"), &rules, &protect);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let found = found.unwrap();
+        assert_eq!(found.rule_id, "node");
+        assert_eq!(found.marker.as_deref(), Some("package.json"));
+        assert!(found.size >= 8192);
+        assert!(
+            no_marker
+                .unwrap_err()
+                .to_string()
+                .contains("no enabled rule")
+        );
+        assert!(symlink.unwrap_err().to_string().contains("symlink"));
+        assert!(excluded.unwrap_err().to_string().contains("protects"));
+    }
 
     #[test]
     fn delete_checks_identity_and_ignores_exclusions() {

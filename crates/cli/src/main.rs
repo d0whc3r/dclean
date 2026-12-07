@@ -1,11 +1,12 @@
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
-use clap::{Parser, Subcommand};
-
-use dclean_app::App;
-use dclean_core::{Config, config_dir, format_size};
+use anyhow::{Result, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use dclean_app::{App, AppError, ExcludeKind, disk_usage_of};
+use dclean_core::{Config, Method, config_dir, expand_home, format_size};
+use serde::Serialize;
 
 /// Find and clean developer caches and build artifacts.
 #[derive(Parser)]
@@ -21,14 +22,57 @@ enum Command {
     Scan {
         /// Folder to scan. Defaults to the first of `scan.roots` in the config.
         path: Option<PathBuf>,
+        /// Show the entries of this folder inside the scan instead of the root. A relative path
+        /// starts at the scanned folder.
+        #[arg(long)]
+        at: Option<PathBuf>,
         /// Number of entries to show in each list.
         #[arg(short, long, default_value_t = 15)]
         top: usize,
+        /// Print JSON: the state, the entries, and the candidates.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Clean artifact folders or global caches, without a full scan. An enabled rule must match
+    /// each path. The Trash is the default.
+    Clean {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value_t = CleanMethod::Trash)]
+        method: CleanMethod,
+        /// Run the official clean command of the rule instead, for example `cargo clean`.
+        #[arg(long, conflicts_with = "method")]
+        command: bool,
+        /// Do not ask before a permanent delete.
+        #[arg(long)]
+        yes: bool,
     },
     /// Show the size of the global tool caches that exist on this machine.
-    Caches,
-    /// List the enabled cleanup rules (built-in plus rules.d).
-    Rules,
+    Caches {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one.
+    Rules {
+        #[command(subcommand)]
+        action: Option<RulesAction>,
+        /// Scan this folder and measure the global caches first, so the found counts are filled.
+        #[arg(long)]
+        scan: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the cleanups of this process. The history is not kept between runs yet, so a new
+    /// `dclean` process starts with an empty history.
+    History {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the total, used, and free space of the volume of a folder.
+    Df {
+        /// Defaults to the first of `scan.roots` in the config.
+        path: Option<PathBuf>,
+    },
     /// Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config.
     Mcp,
     /// Serve the dclean UI on 127.0.0.1 and open it in the browser.
@@ -40,11 +84,27 @@ enum Command {
         #[arg(long)]
         no_open: bool,
     },
-    /// Show or create the configuration.
+    /// Show or change the configuration.
     Config {
         #[command(subcommand)]
         action: ConfigAction,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CleanMethod {
+    /// Move to the Trash.
+    Trash,
+    /// Delete permanently.
+    Delete,
+}
+
+#[derive(Subcommand)]
+enum RulesAction {
+    /// Switch a rule on: remove it from `[rules] disabled` in config.toml.
+    Enable { id: String },
+    /// Switch a rule off: add it to `[rules] disabled` in config.toml.
+    Disable { id: String },
 }
 
 #[derive(Subcommand)]
@@ -55,10 +115,45 @@ enum ConfigAction {
     Init,
     /// Print the effective configuration.
     Show,
+    /// Add a folder to `protected`: dclean never proposes it or anything inside it.
+    Protect { path: PathBuf },
+    /// Add a folder to `ignored`: dclean never proposes this exact folder.
+    Ignore { path: PathBuf },
 }
 
 fn safety(s: dclean_core::Safety) -> String {
     format!("{s:?}").to_lowercase()
+}
+
+/// An [`AppError`] as an `anyhow` error, for `?`.
+fn err(e: AppError) -> anyhow::Error {
+    anyhow::anyhow!(e.message)
+}
+
+fn print_json(value: &impl Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+/// The path as an absolute string with `~/` expanded; the real path when it exists.
+fn absolute(path: &std::path::Path) -> Result<String> {
+    let path = expand_home(&path.to_string_lossy());
+    let path = path
+        .canonicalize()
+        .or_else(|_| std::path::absolute(&path))?;
+    Ok(path.display().to_string())
+}
+
+/// Asks on the terminal; refuses without one.
+fn confirm(question: &str) -> Result<bool> {
+    if !std::io::stdin().is_terminal() {
+        bail!("{question}: no terminal to ask, add --yes to confirm");
+    }
+    eprint!("{question} [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
 }
 
 /// Opens `url` in the default browser. A failure only prints a note: the URL is on screen.
@@ -73,23 +168,44 @@ fn open_browser(url: &str) {
     }
 }
 
-/// An [`AppError`](dclean_app::AppError) as an `anyhow` error, for `?`.
-fn err(e: dclean_app::AppError) -> anyhow::Error {
-    anyhow::anyhow!(e.message)
-}
-
 fn main() -> Result<()> {
     let dir = config_dir();
     let config = Config::load_from(&dir)?;
     let app = App::new(config.clone(), dir.clone(), Arc::new(|_| {}));
+    let root = || expand_home(config.scan.roots.first().map_or("~", String::as_str));
     match Cli::parse().command {
-        Command::Scan { path, top } => {
+        Command::Scan {
+            path,
+            at,
+            top,
+            json,
+        } => {
             let state = app
                 .scan(path.map(|p| p.display().to_string()))
                 .map_err(err)?;
             let summary = state
                 .summary
+                .clone()
                 .ok_or_else(|| anyhow::anyhow!("the scan has no summary"))?;
+            let shown = match &at {
+                Some(at) => {
+                    let at = PathBuf::from(&state.root).join(expand_home(&at.to_string_lossy()));
+                    app.entry_at(&at.display().to_string()).map_err(err)?
+                }
+                None => app.entry_at(&state.root).map_err(err)?,
+            };
+            let mut entries = app.list_children(shown.node).map_err(err)?;
+            entries.truncate(top);
+            let mut candidates = app.list_candidates().map_err(err)?;
+            candidates.truncate(top);
+            if json {
+                return print_json(&serde_json::json!({
+                    "state": state,
+                    "entry": shown,
+                    "entries": entries,
+                    "candidates": candidates,
+                }));
+            }
             println!(
                 "{}  {}  ({} entries, {} unreadable)",
                 format_size(summary.total_bytes),
@@ -97,9 +213,15 @@ fn main() -> Result<()> {
                 summary.entries,
                 summary.unreadable
             );
-
-            println!("\nBiggest entries:");
-            for e in app.list_children(0).map_err(err)?.into_iter().take(top) {
+            match &at {
+                Some(at) => println!(
+                    "\nBiggest entries in {} ({}):",
+                    at.display(),
+                    format_size(shown.size)
+                ),
+                None => println!("\nBiggest entries:"),
+            }
+            for e in entries {
                 println!(
                     "{:>10}  {}{}",
                     format_size(e.size),
@@ -113,7 +235,7 @@ fn main() -> Result<()> {
                 format_size(summary.cleanable_bytes),
                 summary.candidates
             );
-            for c in app.list_candidates().map_err(err)?.into_iter().take(top) {
+            for c in candidates {
                 println!(
                     "{:>10}  {:<9} {:<14} {}",
                     format_size(c.size),
@@ -123,8 +245,73 @@ fn main() -> Result<()> {
                 );
             }
         }
-        Command::Caches => {
-            for c in app.list_caches().map_err(err)? {
+        Command::Clean {
+            paths,
+            method,
+            command,
+            yes,
+        } => {
+            let mut candidates = Vec::new();
+            for p in &paths {
+                candidates.push(app.add_candidate(&absolute(p)?).map_err(err)?);
+            }
+            for c in &candidates {
+                println!(
+                    "{:>10}  {:<9} {:<14} {}",
+                    format_size(c.size),
+                    safety(c.safety),
+                    c.rule_id,
+                    c.path
+                );
+            }
+            let mut failed = 0;
+            if command {
+                for c in &candidates {
+                    let out = app.run_clean_command(&c.path).map_err(err)?;
+                    print!("{}", out.stdout);
+                    eprint!("{}", out.stderr);
+                    if out.status != Some(0) {
+                        failed += 1;
+                        eprintln!("{}: `{}` failed", c.path, out.command);
+                    }
+                }
+            } else {
+                let method = match method {
+                    CleanMethod::Trash => Method::Trash,
+                    CleanMethod::Delete => Method::Delete,
+                };
+                if matches!(method, Method::Delete) && !yes {
+                    let total = candidates.iter().map(|c| c.size).sum();
+                    let question = format!(
+                        "Delete {} folders ({}) permanently",
+                        candidates.len(),
+                        format_size(total)
+                    );
+                    if !confirm(&question)? {
+                        bail!("nothing deleted");
+                    }
+                }
+                let paths: Vec<String> = candidates.into_iter().map(|c| c.path).collect();
+                for r in app.clean(&paths, method) {
+                    match r.error {
+                        None => println!("freed {}  {}", format_size(r.freed_bytes), r.path),
+                        Some(e) => {
+                            failed += 1;
+                            eprintln!("{}: {e}", r.path);
+                        }
+                    }
+                }
+            }
+            if failed > 0 {
+                bail!("{failed} of {} paths failed", paths.len());
+            }
+        }
+        Command::Caches { json } => {
+            let caches = app.list_caches().map_err(err)?;
+            if json {
+                return print_json(&caches);
+            }
+            for c in caches {
                 println!(
                     "{:>10}  {:<9} {:<22} {}",
                     format_size(c.size),
@@ -134,20 +321,71 @@ fn main() -> Result<()> {
                 );
             }
         }
-        Command::Rules => {
-            for r in app
-                .list_rules()
-                .map_err(err)?
-                .into_iter()
-                .filter(|r| r.enabled)
-            {
+        Command::Rules {
+            action: Some(action),
+            ..
+        } => match action {
+            RulesAction::Enable { id } => app.set_rule_enabled(&id, true).map_err(err)?,
+            RulesAction::Disable { id } => app.set_rule_enabled(&id, false).map_err(err)?,
+        },
+        Command::Rules {
+            action: None,
+            scan,
+            json,
+        } => {
+            if let Some(path) = scan {
+                app.scan(Some(path.display().to_string())).map_err(err)?;
+                app.list_caches().map_err(err)?;
+            }
+            let rules = app.list_rules().map_err(err)?;
+            if json {
+                return print_json(&rules);
+            }
+            for r in rules {
                 let target = if r.paths.is_empty() {
                     r.dirs.join(", ")
                 } else {
                     r.paths.join(", ")
                 };
-                println!("{:<22} {:<9} {}", r.id, safety(r.safety), target);
+                println!(
+                    "{:<22} {:<3} {:<9} {:>4} {:>10}  {}",
+                    r.id,
+                    if r.enabled { "on" } else { "off" },
+                    safety(r.safety),
+                    r.found_count,
+                    format_size(r.found_bytes),
+                    target
+                );
             }
+        }
+        Command::History { json } => {
+            // ponytail: the history lives in memory, so a new process prints nothing; a
+            // persistent store (epic #11-B) makes this useful.
+            let history = app.history();
+            if json {
+                return print_json(&history);
+            }
+            for h in history {
+                println!(
+                    "{}  {:<7} {:>10}  {}  {}",
+                    h.at,
+                    format!("{:?}", h.method).to_lowercase(),
+                    format_size(h.freed_bytes),
+                    if h.ok { "ok" } else { "failed" },
+                    h.path
+                );
+            }
+        }
+        Command::Df { path } => {
+            let path = path.map_or_else(root, |p| expand_home(&p.to_string_lossy()));
+            let usage = disk_usage_of(&path).map_err(err)?;
+            println!(
+                "{}: {} used of {}, {} free",
+                usage.mount,
+                format_size(usage.used_bytes),
+                format_size(usage.total_bytes),
+                format_size(usage.free_bytes)
+            );
         }
         Command::Mcp => dclean_mcp::run(config, dir)?,
         Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
@@ -160,6 +398,12 @@ fn main() -> Result<()> {
             ConfigAction::Path => println!("{}", dir.display()),
             ConfigAction::Init => println!("{}", dclean_core::init_config(&dir)?.display()),
             ConfigAction::Show => print!("{}", toml::to_string_pretty(&config)?),
+            ConfigAction::Protect { path } => app
+                .exclude_path(&absolute(&path)?, ExcludeKind::Protect)
+                .map_err(err)?,
+            ConfigAction::Ignore { path } => app
+                .exclude_path(&absolute(&path)?, ExcludeKind::Ignore)
+                .map_err(err)?,
         },
     }
     Ok(())

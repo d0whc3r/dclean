@@ -87,7 +87,7 @@ impl Rule {
         !self.markers.is_empty()
     }
 
-    fn matches_marker(&self, name: &str) -> bool {
+    pub(crate) fn matches_marker(&self, name: &str) -> bool {
         self.markers.iter().any(|m| match m.strip_prefix('*') {
             Some(suffix) => name.ends_with(suffix),
             None => m == name,

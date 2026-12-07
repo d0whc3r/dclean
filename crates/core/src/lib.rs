@@ -6,7 +6,9 @@ mod worktree;
 
 use std::path::{Path, PathBuf};
 
-pub use clean::{Candidate, cache_candidates, clean, project_candidates, run_clean_cmd};
+pub use clean::{
+    Candidate, cache_candidates, candidate_at, clean, project_candidates, run_clean_cmd,
+};
 pub use config::{
     Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir, init as init_config,
 };

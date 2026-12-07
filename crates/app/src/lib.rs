@@ -13,8 +13,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_core::{
-    Candidate as Found, Config, Method, Rule, Tree, all_rules, cache_candidates, clean, config_dir,
-    expand_home, project_candidates, run_clean_cmd, scan, scan_with,
+    Candidate as Found, Config, Method, Rule, Tree, all_rules, cache_candidates, candidate_at,
+    clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan, scan_with,
 };
 
 pub use gui_link::GuiLink;
@@ -497,6 +497,23 @@ impl App {
             .collect())
     }
 
+    /// Makes `path` a candidate without a scan, so [`App::clean`] and [`App::run_clean_command`]
+    /// accept it. An enabled rule must match it. For the CLI.
+    pub fn add_candidate(&self, path: &str) -> Result<Candidate, AppError> {
+        let (rules, config) = {
+            let mut st = self.lock();
+            (st.enabled_rules(&self.0.dir)?, st.config.clone())
+        };
+        let found = candidate_at(&expand_home(path), &rules, &config)?;
+        let shown = view(&found, &self.rule_book()?);
+        let mut st = self.lock();
+        if st.find(&found.path).is_none() {
+            st.found.push(found);
+            st.update_summary();
+        }
+        Ok(shown)
+    }
+
     /// Cleans candidates of the last scan or of the last `list_caches`. Other paths are refused.
     pub fn clean(&self, paths: &[String], method: Method) -> Vec<CleanResult> {
         paths.iter().map(|p| self.clean_one(p, method)).collect()
@@ -637,22 +654,27 @@ impl App {
     /// Total, used, and free bytes of the volume of the root, from `df`.
     pub fn disk_usage(&self) -> Result<DiskUsage, AppError> {
         let root = self.lock().root.clone();
-        let output = Command::new("df").arg("-kP").arg(&root).output()?;
-        if !output.status.success() {
-            return Err(AppError::new(format!(
-                "df {}: {}",
-                root.display(),
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-        parse_df(&String::from_utf8_lossy(&output.stdout))
-            .ok_or_else(|| AppError::new("cannot read the output of df"))
+        disk_usage_of(&root)
     }
 
     /// The cleanups of this session, newest first.
     pub fn history(&self) -> Vec<HistoryEntry> {
         self.lock().history.iter().rev().cloned().collect()
     }
+}
+
+/// Total, used, and free bytes of the volume of `path`, from `df`.
+pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
+    let output = Command::new("df").arg("-kP").arg(path).output()?;
+    if !output.status.success() {
+        return Err(AppError::new(format!(
+            "df {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    parse_df(&String::from_utf8_lossy(&output.stdout))
+        .ok_or_else(|| AppError::new("cannot read the output of df"))
 }
 
 fn view(c: &Found, rules: &[Rule]) -> Candidate {
@@ -667,7 +689,11 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
         marker: c.marker.clone(),
         clean_cmd: rule.and_then(|r| r.clean_cmd.clone()),
         restore: rule.map(|r| r.restore.clone()).unwrap_or_default(),
-        project: c.node.and(c.path.parent()).map(|p| p.display().to_string()),
+        project: c
+            .marker
+            .as_ref()
+            .and(c.path.parent())
+            .map(|p| p.display().to_string()),
     }
 }
 
@@ -830,6 +856,32 @@ mod tests {
             after_scan > first,
             "a scan must make the next call measure again"
         );
+    }
+
+    #[test]
+    fn a_candidate_added_by_path_is_cleaned_with_history() {
+        let dir = std::env::temp_dir().join(format!("dclean-add-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/package.json"), "{}").unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+
+        let refused = app.add_candidate(&dir.join("web").display().to_string());
+        let added = app
+            .add_candidate(&dir.join("web/node_modules").display().to_string())
+            .unwrap();
+        let listed = app.list_candidates().unwrap();
+        let results = app.clean(std::slice::from_ref(&added.path), Method::Delete);
+        let history = app.history();
+        let gone = !dir.join("web/node_modules").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(refused.is_err(), "a project folder is not an artifact");
+        assert!(added.project.as_deref().unwrap().ends_with("web"));
+        assert_eq!(listed.len(), 1);
+        assert!(results[0].ok && gone);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].method, HistoryMethod::Delete);
     }
 
     #[test]
