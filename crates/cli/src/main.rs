@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use dclean_app::{App, AppError, ExcludeKind, disk_usage_of};
+use dclean_app::{App, AppError, ExcludeKind, HistoryFilter, HistoryMethod, disk_usage_of};
 use dclean_core::{Config, Method, config_dir, expand_home, format_size};
 use serde::Serialize;
 
@@ -64,9 +64,20 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show the cleanups of this process. The history is not kept between runs yet, so a new
-    /// `dclean` process starts with an empty history.
+    /// Show the cleanups of the app, the CLI, and the MCP server, newest first.
     History {
+        /// Only the cleanups of this last period: a number and a unit, `s`, `m`, `h`, or `d`,
+        /// for example `30d`.
+        #[arg(long, value_parser = parse_age)]
+        since: Option<u64>,
+        #[arg(long, value_enum)]
+        method: Option<Via>,
+        /// Only the cleanups that worked (`true`) or failed (`false`).
+        #[arg(long)]
+        ok: Option<bool>,
+        /// Show at most this many cleanups.
+        #[arg(long)]
+        limit: Option<u32>,
         #[arg(long)]
         json: bool,
     },
@@ -110,6 +121,36 @@ enum CleanMethod {
     Trash,
     /// Delete permanently.
     Delete,
+}
+
+/// How a cleanup was done, for `dclean history --method`.
+#[derive(Clone, Copy, ValueEnum)]
+enum Via {
+    Trash,
+    Delete,
+    Command,
+}
+
+/// Parses an age such as `30d` into the Unix time that long ago, in seconds.
+fn parse_age(text: &str) -> Result<u64, String> {
+    let split = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number
+        .parse()
+        .map_err(|_| format!("{text}: start with a number, for example 30d"))?;
+    let seconds = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86_400,
+        _ => return Err(format!("{text}: end with s, m, h, or d")),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Ok(now.saturating_sub(number.saturating_mul(seconds)))
 }
 
 #[derive(Subcommand)]
@@ -371,10 +412,25 @@ fn main() -> Result<()> {
                 );
             }
         }
-        Command::History { json } => {
-            // ponytail: the history lives in memory, so a new process prints nothing; a
-            // persistent store (epic #11-B) makes this useful.
-            let history = app.history();
+        Command::History {
+            since,
+            method,
+            ok,
+            limit,
+            json,
+        } => {
+            let method = method.map(|m| match m {
+                Via::Trash => HistoryMethod::Trash,
+                Via::Delete => HistoryMethod::Delete,
+                Via::Command => HistoryMethod::Command,
+            });
+            let filter = HistoryFilter {
+                since,
+                method,
+                ok,
+                limit,
+            };
+            let history = app.history(&filter).map_err(err)?;
             if json {
                 return print_json(&history);
             }
@@ -428,4 +484,19 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_age_reads_units_and_refuses_bad_text() {
+        let now = parse_age("0s").unwrap();
+        let day = parse_age("1d").unwrap();
+        assert!((86_400..=86_401).contains(&(now - day)));
+        assert!(parse_age("30").is_err());
+        assert!(parse_age("d").is_err());
+        assert!(parse_age("3w").is_err());
+    }
 }

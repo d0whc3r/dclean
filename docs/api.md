@@ -39,9 +39,16 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `set_rule_enabled` | `{ id: string, enabled: boolean }` | `null` | Adds the rule to `[rules] disabled` in config.toml, or removes it. A rule switched off loses its candidates at once; a rule switched on finds them at the next scan. A rule that its file in `rules.d` switches off is refused. |
 | `get_config` | none | `ConfigView` | The effective config and the config folder. |
 | `disk_usage` | none | `DiskUsage` | Total, used, and free bytes of the volume of the root. |
-| `history` | none | `HistoryEntry[]` | The cleanups of this session, newest first. |
+| `history` | `{ filter: HistoryFilter \| null }` | `HistoryEntry[]` | The cleanups that match the filter, newest first. The app, the CLI, and the MCP server record each cleanup in `history.db` in the config folder (see [History store](#history-store)). |
 | `list_folders` | `{ path: string \| null }` | `FolderList` | The sub-folders of an absolute path (the home folder when `null`), sorted by name, for the folder browser of the web UI. It lists no files and does not follow symlinks: it skips a symlink to a folder and refuses a symlink as `path`. The desktop app picks a folder with the native dialog of `tauri-plugin-dialog` (`api.pickFolder`) and does not need it. |
 | `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
+
+## History store
+
+`history.db` is an SQLite database in the config folder, in WAL mode, so the app, `dclean web`, the CLI, and the MCP server can write at the same time. `PRAGMA user_version` holds the schema version; `crates/app/src/history.rs` migrates an older file when it opens it. When the file cannot open, the app writes the error to stderr and keeps the history of that run in memory.
+
+- `events`: one row for each cleanup: `at` (Unix seconds), `path`, `method`, `freed_bytes`, `ok`, `error`, `rule_id`, `ecosystem`, and `project`.
+- `scan_snapshots`: one row for each finished scan: `at`, `root`, `total_bytes`, `cleanable_bytes`, `candidates`, and `ecosystems` (a JSON object of the cleanable bytes for each ecosystem).
 
 ## Events
 
@@ -73,7 +80,8 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `ConfigView { dir: string, config: Config }`
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
 - `FolderList { path, parent: string | null, folders: Folder[] }` and `Folder { name, path, readable: boolean }`. `parent` is `null` at `/`; `readable` is `false` when dclean cannot list the folder.
-- `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean }`
+- `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean, error: string | null, rule_id, ecosystem, project: string | null }`
+- `HistoryFilter { since?: number (Unix seconds), method?: 'trash' | 'delete' | 'command', ok?: boolean, limit?: number }`: each field is optional, and a missing or null field does not filter.
 - `JobRequest { path: string, action: 'trash' | 'delete' | 'command' }`
 - `Job { id: number, path, action, state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled', freed_bytes, error: string | null, output: string[] }`. `output` holds the last 200 lines of a clean command, stdout and stderr together.
 - `Filter { query, safety: Safety[], ecosystem, min_bytes }`, each field nullable, in `crates/app/src/types.rs`. In a request, `null` keeps that filter; an empty `ecosystem` means all ecosystems. The GUI link carries it typed, so the link refuses a filter of another shape.

@@ -41,7 +41,7 @@ function Excluded() {
   )
 }
 
-/** The cleanups of this session, and the paths that dclean leaves alone. */
+/** The recorded cleanups, and the paths that dclean leaves alone. */
 export function History() {
   const entries = useQuery({ ...historyQuery, throwOnError: throwWhenEmpty }).data
   if (entries === undefined) {

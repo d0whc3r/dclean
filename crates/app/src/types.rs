@@ -164,6 +164,23 @@ pub struct HistoryEntry {
     pub method: HistoryMethod,
     pub freed_bytes: u64,
     pub ok: bool,
+    pub error: Option<String>,
+    pub rule_id: String,
+    pub ecosystem: String,
+    /// The project folder of a project candidate; null for a global cache.
+    pub project: Option<String>,
+}
+
+/// The filters of `history`. A missing or null field does not filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct HistoryFilter {
+    /// Only the cleanups at or after this Unix time, in seconds.
+    pub since: Option<u64>,
+    pub method: Option<HistoryMethod>,
+    pub ok: Option<bool>,
+    /// At most this many entries, the newest.
+    pub limit: Option<u32>,
 }
 
 /// What a job does with its candidate.

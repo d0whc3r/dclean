@@ -57,7 +57,7 @@ const COLUMNS: DataColumn<HistoryEntry>[] = [
   },
 ]
 
-/** The table of the cleanups of this session, or a link to Cleanup when there is none. */
+/** The table of the recorded cleanups, or a link to Cleanup when there is none. */
 export function Cleanups({ entries }: { entries: HistoryEntry[] }) {
   if (entries.length === 0) {
     return (

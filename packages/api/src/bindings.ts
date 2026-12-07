@@ -23,7 +23,7 @@ export const commands = {
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", undefined, options)),
-	history: (options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", undefined, options)),
+	history: (filter: HistoryFilter | null, options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", { filter }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };
@@ -163,6 +163,21 @@ export type HistoryEntry = {
 	method: HistoryMethod,
 	freed_bytes: number,
 	ok: boolean,
+	error: string | null,
+	rule_id: string,
+	ecosystem: string,
+	/**  The project folder of a project candidate; null for a global cache. */
+	project: string | null,
+};
+
+/**  The filters of `history`. A missing or null field does not filter. */
+export type HistoryFilter = {
+	/**  Only the cleanups at or after this Unix time, in seconds. */
+	since?: number | null,
+	method?: HistoryMethod | null,
+	ok?: boolean | null,
+	/**  At most this many entries, the newest. */
+	limit?: number | null,
 };
 
 export type HistoryMethod = "trash" | "delete" | "command";

@@ -19,7 +19,7 @@ Commands:
   clean    Clean artifact folders or global caches, without a full scan. An enabled rule must match each path. The Trash is the default
   caches   Show the size of the global tool caches that exist on this machine
   rules    List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one
-  history  Show the cleanups of this process. The history is not kept between runs yet, so a new `dclean` process starts with an empty history
+  history  Show the cleanups of the app, the CLI, and the MCP server, newest first
   df       Show the total, used, and free space of the volume of a folder
   mcp      Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web      Serve the dclean UI on 127.0.0.1 and open it in the browser
@@ -139,13 +139,17 @@ Options:
 ### `dclean history`
 
 ```text
-Show the cleanups of this process. The history is not kept between runs yet, so a new `dclean` process starts with an empty history
+Show the cleanups of the app, the CLI, and the MCP server, newest first
 
 Usage: dclean history [OPTIONS]
 
 Options:
+      --since <SINCE>    Only the cleanups of this last period: a number and a unit, `s`, `m`, `h`, or `d`, for example `30d`
+      --method <METHOD>  [possible values: trash, delete, command]
+      --ok <OK>          Only the cleanups that worked (`true`) or failed (`false`) [possible values: true, false]
+      --limit <LIMIT>    Show at most this many cleanups
       --json
-  -h, --help  Print help
+  -h, --help             Print help
 ```
 
 ### `dclean df`

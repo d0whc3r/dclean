@@ -3,10 +3,12 @@
 
 mod folders;
 mod gui_link;
+mod history;
 pub mod ipc;
 mod jobs;
 mod types;
 
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -42,6 +44,8 @@ struct Inner {
     ui_reported: Condvar,
     /// The cleanup jobs; apart from `state`, so a job update does not wait for a scan result.
     jobs: Mutex<jobs::Jobs>,
+    /// `history.db`; its own lock keeps the database IO out of `state`.
+    history: Mutex<history::Store>,
 }
 
 /// What a scan needs, read from the state under one lock.
@@ -73,8 +77,6 @@ struct State {
     cache_epoch: u64,
     /// The `cache_epoch` at which `caches` was measured.
     caches_measured: Option<u64>,
-    /// Oldest first.
-    history: Vec<HistoryEntry>,
     /// What the UI showed in its last report; `None` until a UI reports.
     ui: Option<GuiState>,
     /// Counts the reports of the UI.
@@ -169,16 +171,6 @@ impl State {
             .as_ref()
             .ok_or_else(|| AppError::new("no scan yet: start a scan first"))
     }
-
-    fn record(&mut self, path: &Path, method: HistoryMethod, freed_bytes: u64, ok: bool) {
-        self.history.push(HistoryEntry {
-            at: rfc3339(SystemTime::now()),
-            path: path.display().to_string(),
-            method,
-            freed_bytes,
-            ok,
-        });
-    }
 }
 
 /// Finds the node of `path` in `tree` by walking its components from the root.
@@ -209,6 +201,7 @@ impl App {
     pub fn new(config: Config, dir: PathBuf, emit: Emit) -> Self {
         let root = expand_home(config.scan.roots.first().map_or("~", String::as_str));
         Self(Arc::new(Inner {
+            history: Mutex::new(history::Store::open(&dir)),
             dir,
             emit,
             state: Mutex::new(State {
@@ -225,7 +218,6 @@ impl App {
                 caches: Vec::new(),
                 cache_epoch: 0,
                 caches_measured: None,
-                history: Vec::new(),
                 ui: None,
                 ui_reports: 0,
                 rules: None,
@@ -238,6 +230,33 @@ impl App {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn history_store(&self) -> MutexGuard<'_, history::Store> {
+        self.0
+            .history
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records a cleanup of `candidate` in the history.
+    fn record(
+        &self,
+        candidate: &Found,
+        method: HistoryMethod,
+        freed_bytes: u64,
+        error: Option<&str>,
+    ) {
+        let shown = view(candidate, &self.rule_book().unwrap_or_default());
+        self.history_store().record(&history::Cleanup {
+            path: &candidate.path,
+            method,
+            freed_bytes,
+            error,
+            rule_id: &shown.rule_id,
+            ecosystem: &shown.ecosystem,
+            project: shown.project.as_deref(),
+        });
     }
 
     /// Hold it from the read of the config to the update of `state`.
@@ -342,6 +361,7 @@ impl App {
             let found = project_candidates(&tree, &rules, &config);
             (tree, found)
         });
+        let mut snapshot = None;
         let finished = {
             let mut st = self.lock();
             if st.generation != generation {
@@ -362,6 +382,7 @@ impl App {
                     st.tree = Some(tree);
                     st.found = found;
                     st.update_summary();
+                    snapshot = Some(snapshot_of(&st, &rules, &root));
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {
                     st.error = Some("scan cancelled".into());
@@ -370,6 +391,9 @@ impl App {
             }
             st.app_state()
         };
+        if let Some(snapshot) = snapshot {
+            self.history_store().snapshot(&snapshot);
+        }
         emit(Event::ScanFinished(finished.clone()));
         finished
     }
@@ -542,16 +566,18 @@ impl App {
             // ponytail: the tree keeps the old sizes until the next scan; subtract them along the parents if the UI needs live sizes.
             st.forget(&path_buf);
         }
+        drop(st);
         let history_method = match method {
             Method::Trash => HistoryMethod::Trash,
             Method::Delete => HistoryMethod::Delete,
         };
-        st.record(&path_buf, history_method, freed_bytes, result.is_ok());
+        let error = result.err().map(|e| e.to_string());
+        self.record(&candidate, history_method, freed_bytes, error.as_deref());
         CleanResult {
             path: path.into(),
-            ok: result.is_ok(),
+            ok: error.is_none(),
             freed_bytes,
-            error: result.err().map(|e| e.to_string()),
+            error,
         }
     }
 
@@ -559,7 +585,14 @@ impl App {
     pub fn run_clean_command(&self, path: &str) -> Result<CommandOutput, AppError> {
         let (candidate, rule) = self.command_target(&expand_home(path))?;
         let output = run_clean_cmd(&candidate, &rule)?;
-        self.finish_command(&candidate, output.status.success());
+        let error = (!output.status.success()).then(|| {
+            format!(
+                "{} failed: {}",
+                rule.clean_cmd.as_deref().unwrap_or_default(),
+                output.status
+            )
+        });
+        self.finish_command(&candidate, error.as_deref());
         Ok(CommandOutput {
             command: rule.clean_cmd.unwrap_or_default(),
             status: output.status.code(),
@@ -584,7 +617,7 @@ impl App {
 
     /// After a clean command: measures what is left, forgets the candidate when it is gone, and
     /// records the history. Returns the freed bytes.
-    fn finish_command(&self, candidate: &Found, ok: bool) -> u64 {
+    fn finish_command(&self, candidate: &Found, error: Option<&str>) -> u64 {
         let path = &candidate.path;
         let left = if path.exists() {
             scan(path).map_or(0, |t| t.nodes[0].size)
@@ -592,11 +625,10 @@ impl App {
             0
         };
         let freed_bytes = candidate.size.saturating_sub(left);
-        let mut st = self.lock();
         if !path.exists() {
-            st.forget(path);
+            self.lock().forget(path);
         }
-        st.record(path, HistoryMethod::Command, freed_bytes, ok);
+        self.record(candidate, HistoryMethod::Command, freed_bytes, error);
         freed_bytes
     }
 
@@ -671,9 +703,9 @@ impl App {
         disk_usage_of(&root)
     }
 
-    /// The cleanups of this session, newest first.
-    pub fn history(&self) -> Vec<HistoryEntry> {
-        self.lock().history.iter().rev().cloned().collect()
+    /// The cleanups that match `filter`, newest first, from `history.db`.
+    pub fn history(&self, filter: &HistoryFilter) -> Result<Vec<HistoryEntry>, AppError> {
+        Ok(self.history_store().list(filter)?)
     }
 }
 
@@ -689,6 +721,26 @@ pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
     }
     parse_df(&String::from_utf8_lossy(&output.stdout))
         .ok_or_else(|| AppError::new("cannot read the output of df"))
+}
+
+/// The totals of the last scan of `root`, for `scan_snapshots`.
+fn snapshot_of<'a>(st: &State, rules: &[Rule], root: &'a Path) -> history::Snapshot<'a> {
+    let mut ecosystems = BTreeMap::new();
+    for c in &st.found {
+        let ecosystem = rules
+            .iter()
+            .find(|r| r.id == c.rule_id)
+            .map_or("", |r| r.ecosystem.as_str());
+        *ecosystems.entry(ecosystem.to_owned()).or_default() += c.size;
+    }
+    let summary = st.summary.as_ref();
+    history::Snapshot {
+        root,
+        total_bytes: summary.map_or(0, |s| s.total_bytes),
+        cleanable_bytes: summary.map_or(0, |s| s.cleanable_bytes),
+        candidates: summary.map_or(0, |s| s.candidates),
+        ecosystems,
+    }
 }
 
 fn view(c: &Found, rules: &[Rule]) -> Candidate {
@@ -886,7 +938,7 @@ mod tests {
             .unwrap();
         let listed = app.list_candidates().unwrap();
         let results = app.clean(std::slice::from_ref(&added.path), Method::Delete);
-        let history = app.history();
+        let history = app.history(&HistoryFilter::default()).unwrap();
         let gone = !dir.join("web/node_modules").exists();
         std::fs::remove_dir_all(&dir).unwrap();
 

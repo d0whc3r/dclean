@@ -17,6 +17,7 @@ import type {
   GuiRequest,
   GuiState,
   HistoryEntry,
+  HistoryFilter,
   Job,
   JobRequest,
   Method,
@@ -239,7 +240,7 @@ export const api = {
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   getConfig: () => call<ConfigView>('get_config'),
   diskUsage: () => call<DiskUsage>('disk_usage'),
-  history: () => call<HistoryEntry[]>('history'),
+  history: (filter: HistoryFilter = {}) => call<HistoryEntry[]>('history', { filter }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
   pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),

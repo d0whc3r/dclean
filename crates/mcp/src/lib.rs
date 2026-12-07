@@ -443,7 +443,10 @@ mod tests {
             }))
             .await
             .unwrap();
-        let history = server.app.history();
+        let history = server
+            .app
+            .history(&dclean_app::HistoryFilter::default())
+            .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert!(scanned.contains(r#""rule_id": "node""#), "{scanned}");

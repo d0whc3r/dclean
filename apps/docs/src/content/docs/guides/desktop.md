@@ -20,7 +20,7 @@ Start a scan from the top bar. Without a folder, the app scans the first folder 
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |
 | Rules | The built-in rules and your rules, with what each rule found. You can switch a rule on or off. |
-| History | The cleanups of this session. |
+| History | The cleanups of the app, the CLI, and the MCP server, kept between runs. |
 
 ## Clean a folder
 

@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
-use dclean_app::{App, AppError, Event, ExcludeKind, JobRequest};
+use dclean_app::{App, AppError, Event, ExcludeKind, HistoryFilter, JobRequest};
 use dclean_core::{Config, Method};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -233,6 +233,12 @@ struct ExcludeArgs {
 }
 
 #[derive(Deserialize)]
+struct HistoryArgs {
+    #[serde(default)]
+    filter: Option<HistoryFilter>,
+}
+
+#[derive(Deserialize)]
 struct RuleEnabledArgs {
     id: String,
     enabled: bool,
@@ -293,7 +299,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage()?),
-        "history" => reply(app.history()),
+        "history" => reply(app.history(&args::<HistoryArgs>(value)?.filter.unwrap_or_default())?),
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
         )?),
@@ -394,6 +400,31 @@ mod tests {
                 "localhost:4321",
                 Some(TOKEN),
                 r#"{"node":"x"}"#
+            ))
+            .await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn history_accepts_no_filter_and_a_filter() {
+        for body in [
+            "",
+            r#"{"filter":null}"#,
+            r#"{"filter":{"method":"trash","limit":5}}"#,
+        ] {
+            assert_eq!(
+                status(post("history", "localhost:4321", Some(TOKEN), body)).await,
+                StatusCode::OK,
+                "{body}"
+            );
+        }
+        assert_eq!(
+            status(post(
+                "history",
+                "localhost:4321",
+                Some(TOKEN),
+                r#"{"filter":{"method":"burn"}}"#
             ))
             .await,
             StatusCode::BAD_REQUEST

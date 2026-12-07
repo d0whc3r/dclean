@@ -287,7 +287,12 @@ impl App {
             e.group = None;
             e.cancelled
         });
-        let freed_bytes = self.finish_command(&candidate, status.success() && !cancelled);
+        let error = if cancelled {
+            Some("cancelled".to_owned())
+        } else {
+            (!status.success()).then(|| format!("the clean command failed: {status}"))
+        };
+        let freed_bytes = self.finish_command(&candidate, error.as_deref());
         Ok(if cancelled {
             (JobState::Cancelled, freed_bytes, None)
         } else if status.success() {
@@ -316,7 +321,7 @@ fn signal(group: u32, name: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Emit, HistoryMethod};
+    use crate::{Emit, HistoryFilter, HistoryMethod};
     use dclean_core::Config;
     use std::fs;
     use std::path::PathBuf;
@@ -530,7 +535,7 @@ mod tests {
         let events: Vec<Job> = s.events.try_iter().collect();
         let of = |id| -> Vec<Job> { events.iter().filter(|j| j.id == id).cloned().collect() };
         let (command, delete) = (of(jobs[0].id), of(jobs[1].id));
-        let history = s.app.history();
+        let history = s.app.history(&HistoryFilter::default()).unwrap();
         let gone = !Path::new(&s.paths[0]).exists() && !Path::new(&s.paths[1]).exists();
         stop_all(&s);
 

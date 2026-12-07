@@ -6,8 +6,8 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
-    Event, ExcludeKind, FolderList, GuiLink, HistoryEntry, Job, JobRequest, PathCrumb, RuleView,
-    TreeEntry,
+    Event, ExcludeKind, FolderList, GuiLink, HistoryEntry, HistoryFilter, Job, JobRequest,
+    PathCrumb, RuleView, TreeEntry,
 };
 use dclean_core::Method;
 use serde::{Deserialize, Serialize};
@@ -151,8 +151,11 @@ async fn disk_usage(app: State<'_, App>) -> Result<DiskUsage, AppError> {
 
 #[tauri::command]
 #[specta::specta]
-async fn history(app: State<'_, App>) -> Result<Vec<HistoryEntry>, AppError> {
-    blocking(&app, |a| Ok(a.history())).await
+async fn history(
+    app: State<'_, App>,
+    filter: Option<HistoryFilter>,
+) -> Result<Vec<HistoryEntry>, AppError> {
+    blocking(&app, move |a| a.history(&filter.unwrap_or_default())).await
 }
 
 #[tauri::command]
