@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="96 96 832 832">
+  <title>dclean</title>
+  <!-- A disk usage ring on a graphite tile: amber is used space, the gap is the space that dclean frees. -->
+  <rect x="96" y="96" width="832" height="832" rx="186" fill="#15191c"/>
+  <g fill="none" stroke-width="150">
+    <path d="M264.4 477.2A250 250 0 0 1 477.2 264.4" stroke="#2d3135"/>
+    <path d="M512 262A250 250 0 1 1 262 512" stroke="#f7b83d"/>
+  </g>
+</svg>

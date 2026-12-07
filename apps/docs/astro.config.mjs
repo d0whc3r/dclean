@@ -1,0 +1,76 @@
+import starlight from '@astrojs/starlight'
+import { defineConfig } from 'astro/config'
+import starlightImageZoom from 'starlight-image-zoom'
+import starlightLinksValidator from 'starlight-links-validator'
+import starlightLlmsTxt from 'starlight-llms-txt'
+import starlightSidebarTopics from 'starlight-sidebar-topics'
+
+const repo = 'https://github.com/d0whc3r/dclean'
+
+// https://starlight.astro.build/reference/configuration/
+export default defineConfig({
+  site: 'https://d0whc3r.github.io',
+  base: '/dclean',
+  integrations: [
+    starlight({
+      title: 'dclean',
+      description: 'Find and clean developer caches and build artifacts on macOS and Linux.',
+      logo: {
+        light: './src/assets/logo-light.svg',
+        dark: './src/assets/logo-dark.svg',
+      },
+      favicon: '/favicon.svg',
+      head: [
+        { tag: 'link', attrs: { rel: 'icon', href: '/dclean/favicon.ico', sizes: '32x32' } },
+        { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/dclean/apple-touch-icon.png' } },
+      ],
+      social: [{ icon: 'github', label: 'GitHub', href: repo }],
+      editLink: { baseUrl: `${repo}/edit/main/apps/docs/` },
+      customCss: ['./src/styles/theme.css'],
+      lastUpdated: true,
+      plugins: [
+        starlightLinksValidator({
+          // docs/api.md renders inside reference/api.mdx, so the validator does not see its headings.
+          exclude: ({ file, link }) => file.endsWith('/docs/api.md') && link.startsWith('#'),
+        }),
+        starlightImageZoom(),
+        starlightLlmsTxt(),
+        starlightSidebarTopics(
+          [
+            {
+              label: 'User guide',
+              link: '/getting-started/install/',
+              icon: 'open-book',
+              items: [
+                {
+                  label: 'Getting started',
+                  items: [{ autogenerate: { directory: 'getting-started' } }],
+                },
+                { label: 'Guides', items: [{ autogenerate: { directory: 'guides' } }] },
+                { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },
+                { label: 'Examples', items: [{ autogenerate: { directory: 'examples' } }] },
+                {
+                  label: 'Troubleshooting',
+                  items: [{ autogenerate: { directory: 'troubleshooting' } }],
+                },
+              ],
+            },
+            {
+              label: 'Reference',
+              link: '/reference/cli/',
+              icon: 'document',
+              items: [{ autogenerate: { directory: 'reference' } }],
+            },
+            {
+              label: 'Contributor guide',
+              link: '/contributing/setup/',
+              icon: 'setting',
+              items: [{ autogenerate: { directory: 'contributing' } }],
+            },
+          ],
+          { exclude: ['/'] },
+        ),
+      ],
+    }),
+  ],
+})

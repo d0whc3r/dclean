@@ -1,0 +1,43 @@
+---
+title: Rule format
+description: The fields of a cleanup rule, and the list of built-in rules.
+sidebar:
+  order: 3
+---
+
+import RulesTable from '../../../components/RulesTable.astro'
+
+A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rules are in `crates/core/src/rules.toml`. Your rules go in `rules.d/*.toml` in the config folder.
+
+## Fields
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | yes | The unique id. A rule with the id of an earlier rule replaces it. |
+| `name` | string | yes | The name in the UI. |
+| `ecosystem` | string | no | The group in the UI: `js`, `rust`, `go`, `apple`, `python`, `jvm`, or `brew`. |
+| `safety` | string | yes | `safe`, `caution`, or `dangerous`. Read [the safety model](/dclean/concepts/safety/). |
+| `markers` | list of strings | project rule | Names of entries next to the artifact. `*.ext` matches a name ending. |
+| `dirs` | list of strings | project rule | Names of the artifact folders. |
+| `paths` | list of strings | global rule | Cache paths. `~/` is the home folder. dclean skips paths that do not exist. |
+| `clean_cmd` | string | no | The official clean command of the tool, for example `cargo clean`. |
+| `restore` | string | no | How the content comes back. The UI shows it. |
+| `enabled` | boolean | no | `false` switches the rule off. The default is `true`. |
+
+A rule with `markers` is a project rule. A rule without `markers` is a global rule.
+
+## Order of the rule files
+
+dclean reads the built-in rules first, then each `*.toml` file of `rules.d` in name order. A rule with the id of an earlier rule replaces the whole earlier rule. Then dclean drops the rules with `enabled = false` and the ids in `[rules] disabled` of `config.toml`.
+
+## Built-in rules
+
+dclean reads these tables from `rules.toml` when it builds this site.
+
+### Project rules
+
+<RulesTable kind="project" />
+
+### Global rules
+
+<RulesTable kind="cache" />

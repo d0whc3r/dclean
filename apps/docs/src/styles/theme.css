@@ -1,0 +1,31 @@
+/* The colours of the app theme (packages/ui/src/tokens.css): graphite greys and the amber primary.
+ * The app has only a dark theme. The light theme keeps the greys and uses a darker amber for text contrast. */
+
+:root {
+  --sl-color-accent-low: #3a2a07;
+  --sl-color-accent: #f7b83d;
+  --sl-color-accent-high: #fcd98f;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #eceff2;
+  --sl-color-gray-2: #c9cdd2;
+  --sl-color-gray-3: #9da2a8;
+  --sl-color-gray-4: #4a4f55;
+  --sl-color-gray-5: #2d3135;
+  --sl-color-gray-6: #15191c;
+  --sl-color-black: #0d1013;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #fbe6b8;
+  --sl-color-accent: #9a6500;
+  --sl-color-accent-high: #5c3c00;
+  --sl-color-white: #0d1013;
+  --sl-color-gray-1: #15191c;
+  --sl-color-gray-2: #2d3135;
+  --sl-color-gray-3: #4a4f55;
+  --sl-color-gray-4: #9da2a8;
+  --sl-color-gray-5: #c9cdd2;
+  --sl-color-gray-6: #eceff2;
+  --sl-color-gray-7: #f5f6f8;
+  --sl-color-black: #ffffff;
+}

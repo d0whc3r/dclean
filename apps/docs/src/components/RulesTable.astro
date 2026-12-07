@@ -1,0 +1,55 @@
+---
+// The built-in rules, read from crates/core/src/rules.toml at build time, so this table never drifts.
+import { parse } from 'smol-toml'
+
+import rulesToml from '../../../../crates/core/src/rules.toml?raw'
+
+interface Rule {
+  id: string
+  name: string
+  safety: string
+  markers?: string[]
+  dirs?: string[]
+  paths?: string[]
+  clean_cmd?: string
+}
+
+interface Props {
+  kind: 'project' | 'cache'
+}
+
+const { kind } = Astro.props
+// The Rust tests check the shape of rules.toml.
+const { rule } = parse(rulesToml) as unknown as { rule: Rule[] }
+const rules = rule.filter((r) => (kind === 'project') === (r.markers ?? []).length > 0)
+const code = (items: string[] | undefined): string => (items ?? []).join(', ')
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Id</th>
+      <th>Name</th>
+      <th>Safety</th>
+      {kind === 'project' ? <th>Next to</th> : null}
+      <th>{kind === 'project' ? 'Folders' : 'Paths'}</th>
+      <th>Clean command</th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      rules.map((r) => (
+        <tr>
+          <td>
+            <code>{r.id}</code>
+          </td>
+          <td>{r.name}</td>
+          <td>{r.safety}</td>
+          {kind === 'project' ? <td>{code(r.markers)}</td> : null}
+          <td>{code(kind === 'project' ? r.dirs : r.paths)}</td>
+          <td>{r.clean_cmd === undefined ? '' : <code>{r.clean_cmd}</code>}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

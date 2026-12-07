@@ -1,0 +1,42 @@
+---
+title: Use the desktop app
+description: Scan, explore, and clean with the dclean desktop app.
+sidebar:
+  order: 2
+---
+
+The desktop app is a Tauri app with the dclean UI. The [web UI](/dclean/guides/web-ui/) is the same UI in a browser.
+
+## Start a scan
+
+Start a scan from the top bar. Without a folder, the app scans the first folder of `scan.roots` in the config. The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
+
+## The tabs
+
+| Tab | What it shows |
+| --- | --- |
+| Overview | The total size, the cleanable size, the space per ecosystem, and the largest folders. |
+| Explorer | The folder tree of the scan, largest first, with a treemap. |
+| Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
+| Tool caches | The global caches of your tools that exist on this machine. |
+| Rules | The built-in rules and your rules, with what each rule found. You can switch a rule on or off. |
+| History | The cleanups of this session. |
+
+## Clean a folder
+
+1. Open the **Cleanup** tab or the **Tool caches** tab.
+2. Filter the list by text, safety level, ecosystem, or minimum size.
+3. Select one or more folders. The inspector shows what the folder is, how safe it is, and how it comes back.
+4. Choose an action:
+   - **Move to Trash** moves the folders to the Trash. This is the default.
+   - **Run** runs the official clean command of the rule, for example `cargo clean`, and shows its output.
+   - **Delete permanently** removes the folders after a confirmation. You cannot undo it.
+
+## Keep a folder out of the list
+
+The inspector has two more actions:
+
+- **Ignore this folder** removes this one folder from the list.
+- **Protect** a project removes the project folder and everything in it from every list.
+
+Read [Protect and ignore folders](/dclean/guides/protect-and-ignore/).

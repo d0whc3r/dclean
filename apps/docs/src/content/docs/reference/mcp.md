@@ -1,0 +1,42 @@
+---
+title: MCP tools
+description: The tools of the dclean MCP server, their arguments, and what they return.
+sidebar:
+  order: 5
+---
+
+`dclean mcp` serves these tools over stdio. It starts only when `[mcp] enabled = true`. Read [Use dclean from an AI client](/dclean/guides/mcp/) to set it up. The source is `crates/mcp/src/lib.rs`.
+
+## Read tools
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `scan` | `path` | The total size, the entry count, the unreadable count, the 20 biggest children, and the cleanable artifacts (path, size in bytes, `rule_id`, safety). |
+| `list_caches` | none | The global tool caches that exist on this machine (path, size in bytes, `rule_id`, safety), largest first. |
+| `list_rules` | none | The enabled rules: id, name, ecosystem, safety, markers, dirs, paths, `clean_cmd`, restore. |
+| `explain_path` | `path` | The rule that matches the path, its safety and restore text, its size in the last scan, and whether the config protects or ignores it. |
+
+## Write tools
+
+| Tool | Arguments | Effect |
+| --- | --- | --- |
+| `propose_rule` | `id`, `name`, `ecosystem`, `safety`, `markers`, `dirs`, `paths`, `clean_cmd`, `restore` | Writes `rules.d/proposed-<id>.toml` with `enabled = false`. A project rule needs `markers` and `dirs`. A global rule needs `paths`. It never overwrites a file. |
+| `trash` | `paths` | Moves candidates of the last `scan` or `list_caches` to the Trash. Works only when `allow_trash = true`. Returns the result for each path and the bytes freed. |
+
+## GUI tools
+
+These tools drive the open desktop app or `dclean web` through the socket `gui.sock`. They need `gui_link = true`, which is the default.
+
+| Tool | Arguments | Effect |
+| --- | --- | --- |
+| `gui_state` | none | Shows the section, the sections, the root, the filters, and the selection of the UI. |
+| `gui_navigate` | `section` | Switches the UI to a section. `gui_state` lists the section ids. |
+| `gui_set_filter` | `query`, `safety`, `ecosystem`, `min_bytes` | Sets the filters of the Cleanup tab. A missing field keeps that filter. |
+| `gui_select` | `paths` | Selects candidates in the UI, so you can review and clean them there. |
+| `gui_rescan` | `root` | Makes the app scan again. Without `root`, it scans its current root. |
+
+## Limits
+
+- The server never deletes permanently.
+- The server never runs a clean command.
+- In a path argument, `~/` is the home folder.

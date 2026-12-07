@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install setup-rust dev dev-web web cli build build-web clean \
+.PHONY: help install setup-rust dev dev-web web cli build build-web build-docs docs-cli docs-cli-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
 	lint lint-js lint-rust typecheck check ci ci-js ci-rust test test-js test-rust deps audit
 
@@ -31,9 +31,18 @@ build: ## Build the desktop app and its bundles
 build-web: ## Typecheck and build the frontend into apps/desktop/dist
 	pnpm run build
 
+build-docs: ## Build the docs site into apps/docs/dist; a broken link fails the build
+	pnpm --filter @dclean/docs build
+
+docs-cli: ## Write the CLI reference page of the docs site from the clap help
+	apps/docs/scripts/cli-reference.sh
+
+docs-cli-check: docs-cli ## Fail when the CLI reference page does not match the CLI
+	git diff --exit-code -- apps/docs/src/content/docs/reference/cli.md
+
 clean: ## Remove the Rust and frontend builds
 	cargo clean
-	command rm -f -r -- apps/desktop/dist
+	command rm -f -r -- apps/desktop/dist apps/docs/dist
 
 format: format-js format-rust ## Format the frontend files and Rust
 format-js: ## Format with oxfmt
@@ -62,8 +71,8 @@ typecheck: ## Check TypeScript in the root and the workspace packages
 check: format-check lint typecheck ## Run the daily checks without changes
 
 ci: ci-js ci-rust ## Run all the checks of the Quality workflow
-ci-js: format-check-js lint-js typecheck test-js build-web ## Run the JavaScript checks of the Quality workflow
-ci-rust: format-check-rust deps audit lint-rust test-rust ## Run the Rust checks of the Quality workflow
+ci-js: format-check-js lint-js typecheck test-js build-web build-docs ## Run the JavaScript checks of the Quality workflow
+ci-rust: format-check-rust deps audit lint-rust test-rust docs-cli-check ## Run the Rust checks of the Quality workflow
 
 test: test-js test-rust ## Run the frontend and Rust tests
 test-js: ## Run the frontend tests

@@ -13,3 +13,4 @@ packages/api/src/bindings.ts
 apps/desktop/src/routeTree.gen.ts
 packages/api/src/bindings.ts
 packages/ui/src/components/
+apps/docs/.astro/

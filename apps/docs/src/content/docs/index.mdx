@@ -1,0 +1,121 @@
+---
+title: dclean
+description: Find and clean developer caches and build artifacts on macOS and Linux.
+template: splash
+hero:
+  tagline: Get disk space back from build artifacts and tool caches, and keep every project safe.
+  image:
+    file: ../../assets/logo-light.svg
+  actions:
+    - text: Get started
+      link: /dclean/getting-started/install/
+      icon: right-arrow
+    - text: GitHub
+      link: https://github.com/d0whc3r/dclean
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid, Code, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components'
+
+import RulesTable from '../../components/RulesTable.astro'
+
+<Code lang="sh" code="sh install.sh" title="Install the CLI" />
+
+## What dclean does
+
+<CardGrid>
+  <Card title="Shows where the space goes" icon="magnifier">
+    A parallel scan measures each folder, like ncdu. A visual explorer shows the result.
+  </Card>
+  <Card title="Knows why a folder exists" icon="approve-check">
+    A rule proves each match with a marker file, such as `Cargo.toml` next to `target/`.
+  </Card>
+  <Card title="Cleans with care" icon="warning">
+    dclean moves folders to the Trash. It can also run a clean command, such as `cargo clean`.
+  </Card>
+  <Card title="Rules are data" icon="document">
+    The rules are TOML files. Your team can read, share, and extend them in `rules.d`.
+  </Card>
+</CardGrid>
+
+## Four ways to use dclean
+
+<Tabs>
+  <TabItem label="CLI">
+    The `dclean` command scans a folder and lists the biggest entries and the cleanable artifacts.
+
+    ```sh
+    dclean scan ~/projects
+    ```
+
+    Read the [CLI guide](/dclean/guides/cli/).
+
+  </TabItem>
+  <TabItem label="Desktop app">
+    The desktop app shows an overview, a folder explorer, the cleanup list, the tool caches, the rules, and the history.
+
+    Read the [desktop app guide](/dclean/guides/desktop/).
+
+  </TabItem>
+  <TabItem label="Web UI">
+    `dclean web` serves the same UI in your browser, on `127.0.0.1` only.
+
+    ```sh
+    dclean web
+    ```
+
+    Read the [web UI guide](/dclean/guides/web-ui/).
+
+  </TabItem>
+  <TabItem label="MCP server">
+    `dclean mcp` lets an AI client read scans, propose rules, and drive the open UI.
+
+    ```sh
+    claude mcp add dclean -- dclean mcp
+    ```
+
+    Read the [MCP guide](/dclean/guides/mcp/).
+
+  </TabItem>
+</Tabs>
+
+## What it cleans
+
+Project rules find an artifact folder next to a marker file.
+
+<RulesTable kind="project" />
+
+Global rules find the caches of your tools in your home folder.
+
+<RulesTable kind="cache" />
+
+## Safety model
+
+- dclean moves a folder to the Trash by default. Permanent deletion needs an explicit choice.
+- dclean prefers the official clean command of a tool when the rule has one.
+- Before an action, dclean checks that the folder has the same device and inode (`dev` and `ino`) as at scan time. It refuses a folder that changed.
+- dclean never follows symlinks and never crosses mount points.
+
+Read [the safety model](/dclean/concepts/safety/).
+
+## Install
+
+| Platform             | CLI          | Desktop app             |
+| -------------------- | ------------ | ----------------------- |
+| macOS, Apple silicon | `install.sh` | `.dmg` or `.app.tar.gz` |
+| macOS, Intel         | `install.sh` | `.dmg` or `.app.tar.gz` |
+| Linux x86_64         | `install.sh` | AppImage or `.deb`      |
+| Linux arm64          | `install.sh` | Build from source       |
+
+Windows is not supported. Read [Install](/dclean/getting-started/install/).
+
+## FAQ
+
+**Does dclean delete my files?** dclean moves folders to the Trash unless you choose permanent deletion. You can restore a folder from the Trash.
+
+**Does dclean send data anywhere?** No. The scan and the UI run on your machine. `dclean web` listens on `127.0.0.1` only.
+
+**Can I add my own rules?** Yes. Put a TOML file in `rules.d`. Read [Add your own rules](/dclean/guides/custom-rules/).
+
+<LinkCard title="More questions" href="/dclean/troubleshooting/faq/" />
