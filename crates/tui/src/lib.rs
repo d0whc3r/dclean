@@ -1,6 +1,7 @@
 //! `dclean tui`: the terminal UI. It links `dclean-app` in process, as the Tauri shell does, and
 //! gets the app events over the same channel as the keys.
 
+mod apps;
 mod model;
 mod rules;
 mod ui;
@@ -232,6 +233,10 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                         .into_iter()
                         .for_each(|l| send(load(&app, l)));
                 }
+                Effect::PlanApp(id) => match app.plan_uninstall(&id) {
+                    Ok(plan) => send(Loaded::Plan(plan)),
+                    Err(e) => error(e),
+                },
                 Effect::Load(l) => send(load(&app, l)),
             }
         });
@@ -331,6 +336,8 @@ fn load(app: &App, load: Load) -> Loaded {
             )
         }),
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
+        Load::Apps => Ok(Loaded::Apps(app.list_apps())),
+        Load::AppSizes => Ok(Loaded::AppSizes(app.app_sizes())),
     };
     loaded.unwrap_or_else(|e| Loaded::Error(e.message))
 }

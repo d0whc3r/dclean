@@ -20,6 +20,7 @@ export const commands = {
 	listJobs: (options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("list_jobs", undefined, options)),
 	cancelJob: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_job", { id }, options)),
 	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
+	appSizes: (options?: InvokeOptions) => typedError<AppSize[], AppError>(__TAURI_INVOKE("app_sizes", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
 	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
@@ -82,6 +83,18 @@ export type AppError = {
 
 /**  Every app event, as the tagged JSON of [`Event`]. */
 export type AppEvent = Event;
+
+/**  The measured size of an app, by its path. */
+export type AppSize = {
+	path: string,
+	/**
+	 *  The bundle, the flatpak app folder, or the snap files. `None` for a plain desktop entry,
+	 *  whose files a system package spreads over the system.
+	 */
+	app_bytes: number | null,
+	/**  The high and medium confidence leftovers. */
+	leftover_bytes: number,
+};
 
 export type AppState = {
 	root: string,
@@ -260,6 +273,7 @@ export type InstalledApp = {
 	source: Source,
 	/**  The flatpak id or the snap name. */
 	package: string | null,
+	scope: Scope,
 };
 
 export type Job = {
@@ -310,6 +324,8 @@ export type Plan = {
 	items: PlanItem[],
 	/**  The package manager command that removes a flatpak or a snap. dclean does not run it. */
 	command: string | null,
+	/**  A process of the app runs now. */
+	running: boolean,
 };
 
 /**  One path of a [`Plan`]. `dev` and `ino` identify it at plan time. */
@@ -465,6 +481,15 @@ export type ScanSummary = {
 	candidates: number,
 	duration_ms: number,
 };
+
+/**  Who can remove an app. */
+export type Scope = 
+/**  The current user can move it to the Trash. */
+"user" | 
+/**  It needs an administrator, root, or its package manager. */
+"root" | 
+/**  Part of the OS: under `/System` or protected by SIP on macOS. dclean never removes it. */
+"system";
 
 /**  Where an app comes from. */
 export type Source = 

@@ -25,14 +25,15 @@ The UI scans the folder first. Without a folder, it scans the first of `scan.roo
 
 ## Tabs
 
-| Key | Tab         | What it shows                                                                |
-| --- | ----------- | ---------------------------------------------------------------------------- |
-| `1` | Overview    | The scan totals, the free disk space, and the largest candidates.            |
-| `2` | Explorer    | The folders of the scan, largest first, with a size bar for each folder.     |
-| `3` | Cleanup     | The build artifacts that you can clean.                                      |
-| `4` | Tool caches | The global caches of your tools. The UI measures them when you open the tab. |
-| `5` | Rules       | The cleanup rules. Press `space` to switch a rule on or off.                 |
-| `6` | History     | The cleanups of the app, the CLI, and the MCP server, newest first.          |
+| Key | Tab      | What it shows                                                                |
+| --- | -------- | ---------------------------------------------------------------------------- |
+| `1` | Overview | The scan totals, the free disk space, and the largest candidates.            |
+| `2` | Explorer | The folders of the scan, largest first, with a size bar for each folder.     |
+| `3` | Cleanup  | The build artifacts that you can clean.                                      |
+| `4` | Caches   | The global caches of your tools. The UI measures them when you open the tab. |
+| `5` | Rules    | The cleanup rules. Press `space` to switch a rule on or off.                 |
+| `6` | History  | The cleanups of the app, the CLI, and the MCP server, newest first.          |
+| `7` | Apps     | The installed apps with their size, leftovers, total, scope, and kind.       |
 
 The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel, and press `c` to cancel the selected job.
 
@@ -56,6 +57,19 @@ The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel,
 | `q`, `Ctrl+C`    | Quit.                                             |
 
 When no candidate is marked, `d`, `D`, and `x` act on the selected candidate.
+
+## Apps
+
+The Apps tab lists the installed apps, largest first. The UI reads the list first and then measures the sizes, which takes a few seconds the first time.
+
+| Key     | Action                                                                                 |
+| ------- | -------------------------------------------------------------------------------------- |
+| `Enter` | Show the uninstall plan of the app: the app and its leftovers, with a confidence each. |
+| `u`     | Move the high and medium items of the plan to the Trash, after a confirmation.         |
+| `S`     | Show or hide the `system` apps.                                                        |
+| `s`     | Sort by total size or by name.                                                         |
+
+The scope says who can remove an app. A `user` app is yours. A `root` app needs an administrator or its package manager, so dclean does not move it. A `system` app is part of the OS, and dclean never removes it. When the app runs, the plan warns you to quit it first.
 
 ## Clean safely
 

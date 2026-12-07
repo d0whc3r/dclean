@@ -1,20 +1,63 @@
 //! `dclean apps`: list the installed apps, show the uninstall plan of one, and remove it.
 
 use anyhow::{Result, bail};
-use clap::Subcommand;
+use clap::{Args, Subcommand, ValueEnum};
 use dclean_app::{App, JobAction, JobRequest, JobState};
-use dclean_apps::{Confidence, Plan};
+use dclean_apps::{AppSize, Confidence, InstalledApp, Plan, Scope, Source};
 use dclean_core::format_size;
+use serde::Serialize;
 
+use crate::cleanup::parse_size;
 use crate::{confirm, err, print_json};
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ScopeArg {
+    User,
+    Root,
+    System,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum KindArg {
+    Bundle,
+    Desktop,
+    Flatpak,
+    Snap,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SortArg {
+    /// By name.
+    Name,
+    /// By total size, largest first.
+    Size,
+}
+
+#[derive(Args)]
+pub struct ListArgs {
+    /// Only the apps of this scope. `system` apps are part of the OS.
+    #[arg(long)]
+    scope: Option<ScopeArg>,
+    /// Only the apps of this kind.
+    #[arg(long)]
+    kind: Option<KindArg>,
+    /// Only the apps whose total size is at least this, such as 500M or 2G.
+    #[arg(long, value_parser = parse_size)]
+    min_size: Option<u64>,
+    /// Also list the `system` apps, which are hidden by default.
+    #[arg(long)]
+    include_system: bool,
+    #[arg(long, value_enum, default_value_t = SortArg::Name)]
+    sort: SortArg,
+    #[arg(long)]
+    json: bool,
+}
 
 #[derive(Subcommand)]
 pub enum AppsAction {
-    /// List the installed apps: macOS bundles, Linux desktop entries, flatpaks, and snaps.
-    List {
-        #[arg(long)]
-        json: bool,
-    },
+    /// List the installed apps (macOS bundles, Linux desktop entries, flatpaks, and snaps) with
+    /// their size, the size of their leftovers, and their scope. The first run measures every app.
+    List(ListArgs),
     /// Show the uninstall plan of an app: the app and its leftovers, with sizes and confidence.
     Show {
         /// The id of the app, as `dclean apps list` prints it.
@@ -44,6 +87,52 @@ fn lower(value: impl std::fmt::Debug) -> String {
     format!("{value:?}").to_lowercase()
 }
 
+/// One app of `dclean apps list`, with its sizes.
+#[derive(Serialize)]
+struct Listed {
+    #[serde(flatten)]
+    app: InstalledApp,
+    app_bytes: Option<u64>,
+    leftover_bytes: u64,
+    total_bytes: u64,
+}
+
+fn listed(apps: Vec<InstalledApp>, sizes: &[AppSize], args: &ListArgs) -> Vec<Listed> {
+    let scope = args.scope.map(|s| match s {
+        ScopeArg::User => Scope::User,
+        ScopeArg::Root => Scope::Root,
+        ScopeArg::System => Scope::System,
+    });
+    let kind = args.kind.map(|k| match k {
+        KindArg::Bundle => Source::Bundle,
+        KindArg::Desktop => Source::Desktop,
+        KindArg::Flatpak => Source::Flatpak,
+        KindArg::Snap => Source::Snap,
+    });
+    let show_system = args.include_system || scope == Some(Scope::System);
+    let mut rows: Vec<Listed> = apps
+        .into_iter()
+        .filter(|a| show_system || a.scope != Scope::System)
+        .filter(|a| scope.is_none_or(|s| a.scope == s) && kind.is_none_or(|k| a.source == k))
+        .map(|app| {
+            let size = sizes.iter().find(|s| s.path == app.path);
+            let app_bytes = size.and_then(|s| s.app_bytes);
+            let leftover_bytes = size.map_or(0, |s| s.leftover_bytes);
+            Listed {
+                total_bytes: app_bytes.unwrap_or(0) + leftover_bytes,
+                app,
+                app_bytes,
+                leftover_bytes,
+            }
+        })
+        .filter(|r| args.min_size.is_none_or(|min| r.total_bytes >= min))
+        .collect();
+    if args.sort == SortArg::Size {
+        rows.sort_by_key(|r| std::cmp::Reverse(r.total_bytes));
+    }
+    rows
+}
+
 fn print_plan(plan: &Plan) {
     let app = &plan.app;
     println!(
@@ -67,22 +156,32 @@ fn print_plan(plan: &Plan) {
     if let Some(cmd) = &plan.command {
         println!("The package manager removes the app: {cmd}");
     }
+    if plan.running {
+        println!("{} is running: quit it before the uninstall.", app.name);
+    }
 }
 
 pub fn run(app: &App, action: AppsAction) -> Result<()> {
     match action {
-        AppsAction::List { json } => {
-            let apps = app.list_apps();
-            if json {
-                return print_json(&apps);
+        AppsAction::List(args) => {
+            let rows = listed(app.list_apps(), &app.app_sizes(), &args);
+            if args.json {
+                return print_json(&rows);
             }
-            for a in apps {
+            println!(
+                "{:<40} {:<8} {:<6} {:>10} {:>10} {:>10}  NAME",
+                "ID", "KIND", "SCOPE", "APP", "LEFTOVERS", "TOTAL"
+            );
+            for r in rows {
                 println!(
-                    "{:<40} {:<8} {:<12} {}",
-                    a.id,
-                    lower(a.source),
-                    a.version.as_deref().unwrap_or("-"),
-                    a.name
+                    "{:<40} {:<8} {:<6} {:>10} {:>10} {:>10}  {}",
+                    r.app.id,
+                    lower(r.app.source),
+                    lower(r.app.scope),
+                    r.app_bytes.map_or("-".into(), format_size),
+                    format_size(r.leftover_bytes),
+                    format_size(r.total_bytes),
+                    r.app.name
                 );
             }
         }
@@ -98,6 +197,12 @@ pub fn run(app: &App, action: AppsAction) -> Result<()> {
             if !json {
                 print_plan(&plan);
             }
+            if plan.app.scope == Scope::System {
+                bail!(
+                    "{} is a protected system app: it is part of the OS, and dclean never removes it",
+                    plan.app.name
+                );
+            }
             let min = if low {
                 Confidence::Low
             } else {
@@ -108,8 +213,13 @@ pub fn run(app: &App, action: AppsAction) -> Result<()> {
                 bail!("nothing to move");
             }
             let total = selection.iter().map(|i| i.size).sum();
+            let running = if plan.running {
+                format!(" while {} is running", plan.app.name)
+            } else {
+                String::new()
+            };
             let question = format!(
-                "Move {} items ({}) to the Trash",
+                "Move {} items ({}) to the Trash{running}",
                 selection.len(),
                 format_size(total)
             );

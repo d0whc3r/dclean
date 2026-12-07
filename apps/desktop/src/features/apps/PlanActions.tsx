@@ -26,7 +26,10 @@ export function PlanActions({ app, picked }: { app: InstalledApp; picked: PlanIt
         <span className="measured">{formatCount(picked.length)}</span> selected,{' '}
         <span className="measured">{formatBytes(sumSizes(picked))}</span>
       </p>
-      <Button disabled={picked.length === 0 || start.isPending} onClick={() => setConfirming(true)}>
+      <Button
+        disabled={app.scope === 'system' || picked.length === 0 || start.isPending}
+        onClick={() => setConfirming(true)}
+      >
         <Trash2 aria-hidden="true" />
         Uninstall
       </Button>

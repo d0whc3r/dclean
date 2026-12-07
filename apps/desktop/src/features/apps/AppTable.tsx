@@ -1,87 +1,36 @@
-import type { InstalledApp, Source } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
 import { useMemo } from 'react'
 
-import { PathText, StateBlock } from '@/components/data'
+import { StateBlock } from '@/components/data'
 import { DataTable } from '@/components/data-table/DataTable'
-import type { DataColumn } from '@/components/data-table/features'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
 import { useDataTable } from '@/components/data-table/useDataTable'
+import { formatBytes, formatCount } from '@/lib/format'
 
-const SOURCE: Record<Source, string> = {
-  bundle: 'App bundle',
-  desktop: 'Desktop entry',
-  flatpak: 'Flatpak',
-  snap: 'Snap',
-}
+import { appColumns } from './app-columns'
+import { AppFilters } from './AppFilters'
+import type { AppFilter, AppRow } from './filters'
 
-function appColumns(onOpen: (app: InstalledApp) => void): DataColumn<InstalledApp>[] {
-  return [
-    {
-      id: 'name',
-      header: 'App',
-      meta: { label: 'App', grow: true },
-      size: 160,
-      enableResizing: false,
-      enableHiding: false,
-      accessorFn: (app) => app.name,
-      sortFn: 'text',
-      enableGlobalFilter: true,
-      cell: ({ row }) => (
-        <button
-          type="button"
-          onClick={() => onOpen(row.original)}
-          aria-label={`Show the uninstall plan of ${row.original.name}`}
-          className="cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
-        >
-          <span className="block text-foreground">{row.original.name}</span>
-          {row.original.version !== null && (
-            <span className="block measured text-xs text-muted-foreground">
-              {row.original.version}
-            </span>
-          )}
-        </button>
-      ),
-    },
-    {
-      id: 'source',
-      header: 'Kind',
-      meta: { label: 'Kind', priority: 2 },
-      size: 128,
-      minSize: 96,
-      maxSize: 200,
-      accessorFn: (app) => SOURCE[app.source],
-      sortFn: 'text',
-      enableGlobalFilter: true,
-      cell: ({ row }) => SOURCE[row.original.source],
-    },
-    {
-      id: 'path',
-      header: 'Path',
-      meta: { label: 'Path', priority: 1 },
-      size: 240,
-      minSize: 120,
-      maxSize: 600,
-      accessorFn: (app) => app.path,
-      sortFn: 'text',
-      enableGlobalFilter: true,
-      cell: ({ row }) => <PathText path={row.original.path} />,
-    },
-  ]
-}
+const SORT_BY_TOTAL = [{ id: 'total', desc: true }]
 
-const SORT_BY_NAME = [{ id: 'name', desc: false }]
-
-/** The installed apps by name. A click on a row opens its uninstall plan. */
+/** The installed apps, largest first. A click on a row opens its uninstall plan. */
 export function AppTable({
   apps,
+  measured,
+  filter,
+  onFilter,
   current,
   onOpen,
 }: {
-  apps: InstalledApp[]
+  /** The apps that pass `filter`. */
+  apps: AppRow[]
+  /** The sizes are measured. */
+  measured: boolean
+  filter: AppFilter
+  onFilter: (filter: AppFilter) => void
   /** The path of the open app. */
   current: string | null
-  onOpen: (app: InstalledApp) => void
+  onOpen: (app: AppRow) => void
 }) {
   'use no memo'
   const columns = useMemo(() => appColumns(onOpen), [onOpen])
@@ -90,11 +39,23 @@ export function AppTable({
     rows: apps,
     columns,
     getRowId: (app) => app.path,
-    initialSort: SORT_BY_NAME,
+    initialSort: SORT_BY_TOTAL,
   })
+  const shown = model.table.getFilteredRowModel().rows
+  const total = shown.reduce((sum, row) => sum + (row.original.total ?? 0), 0)
   return (
     <Card className="grid gap-3 p-4">
-      <TableToolbar model={model} label="Filter by name, kind, or path" />
+      <TableToolbar model={model} label="Filter by name, id, kind, or path" />
+      <AppFilters filter={filter} onChange={onFilter} />
+      <p role="status" className="text-muted-foreground">
+        <span className="measured text-foreground">{formatCount(shown.length)}</span>{' '}
+        {shown.length === 1 ? 'app' : 'apps'},{' '}
+        {measured ? (
+          <span className="measured text-foreground">{formatBytes(total)}</span>
+        ) : (
+          'measuring the sizes'
+        )}
+      </p>
       <DataTable label="Installed apps" model={model} rowHeight={52} current={current} />
     </Card>
   )

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 dclean-core.workspace = true
+rayon.workspace = true
 serde.workspace = true
 specta.workspace = true
 plist = "1.10"

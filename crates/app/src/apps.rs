@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use dclean_apps::{InstalledApp, Plan, find_app};
+use dclean_apps::{AppSize, InstalledApp, Plan, find_app};
 
 use crate::jobs::Outcome;
 use crate::{App, AppError, HistoryMethod, JobState, history};
@@ -12,6 +12,26 @@ impl App {
     /// The installed apps, by name.
     pub fn list_apps(&self) -> Vec<InstalledApp> {
         dclean_apps::list_apps(&self.0.roots)
+    }
+
+    /// The sizes of the installed apps. Measures, in parallel, only the apps that have no size yet:
+    /// the first call is slow, the next ones read the cache.
+    pub fn app_sizes(&self) -> Vec<AppSize> {
+        let apps = self.list_apps();
+        let missing: Vec<InstalledApp> = {
+            let st = self.lock();
+            apps.iter()
+                .filter(|a| !st.app_sizes.contains_key(&a.path))
+                .cloned()
+                .collect()
+        };
+        let measured = dclean_apps::measure_apps(&missing, &self.0.roots);
+        let mut st = self.lock();
+        st.app_sizes
+            .extend(measured.into_iter().map(|s| (s.path.clone(), s)));
+        apps.iter()
+            .filter_map(|a| st.app_sizes.get(&a.path).cloned())
+            .collect()
     }
 
     /// The dry run of the uninstall of app `id` (without case): the app and its leftovers. It
@@ -58,9 +78,11 @@ impl App {
             .map_or(0, |i| i.size);
         let freed_bytes = if error.is_none() { size } else { 0 };
         if error.is_none() {
-            for p in &mut self.lock().plans {
+            let mut st = self.lock();
+            for p in &mut st.plans {
                 p.items.retain(|i| i.path != path);
             }
+            st.app_sizes.remove(&plan.app.path);
         }
         self.history_store().record(&history::Cleanup {
             path: &path,
@@ -147,6 +169,21 @@ mod tests {
             ]
         );
         assert!(missing.unwrap_err().message.contains("no app with the id"));
+    }
+
+    #[test]
+    fn app_sizes_measure_once_and_cache() {
+        let (dir, app) = fixture("sizes");
+
+        let first = app.app_sizes();
+        fs::write(dir.join("Caches/com.example.fake/more"), "y".repeat(65536)).unwrap();
+        let cached = app.app_sizes();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].path, dir.join("Applications/Fake.app"));
+        assert!(first[0].leftover_bytes > 0);
+        assert_eq!(first, cached, "the second call reads the cache");
     }
 
     /// No item reaches the Trash: each job fails a safety check, so the test never touches the

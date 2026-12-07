@@ -2,7 +2,7 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut m, width, height)"
 ---
-" dclean [1 Overview]                    "
+"[1 Overview] 2  3  4  5  6  7           "
 "+ Overview ----------------------------+"
 "|Root:        /home/u                  |"
 "|Scanned:     20.0 GiB in 120000       |"
@@ -13,4 +13,4 @@ expression: "draw(&mut m, width, height)"
 "+ Jobs (J) ----------------------------+"
 "|trash   /home/u/code/web/node_modules |"
 "+--------------------------------------+"
-" 1-6 tab  r rescan  E em 412.0 GiB free "
+" 1-7 tab  r rescan  E em 412.0 GiB free "

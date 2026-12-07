@@ -2,7 +2,7 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut full(), 80, 24)"
 ---
-" dclean [1 Overview] 2 Explorer  3 Cleanup  4 Tool caches  5 Rules  6 History   "
+"[1 Overview] 2 Explorer  3 Cleanup  4 Caches  5 Rules  6 History  7 Apps        "
 "+ Overview --------------------------------------------------------------------+"
 "|Root:        /home/u                                                          |"
 "|Scanned:     20.0 GiB in 120000 entries (1.5 s), 3 unreadable                 |"
@@ -25,4 +25,4 @@ expression: "draw(&mut full(), 80, 24)"
 "|trash   /home/u/code/web/node_modules  ok, 2.1 GiB freed                      |"
 "|trash   /home/u/code/web/node_modules  queued                                 |"
 "+------------------------------------------------------------------------------+"
-" 1-6 tab  r rescan  E empty Trash  J jobs  ? help  q quit        412.0 GiB free "
+" 1-7 tab  r rescan  E empty Trash  J jobs  ? help  q quit        412.0 GiB free "

@@ -19,7 +19,7 @@ Start a scan from the top bar. Without a folder, the app scans the first folder 
 | Explorer | The folder tree of the scan, largest first, with a treemap. |
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |
-| Apps | The installed apps, and the uninstall plan of each app: the app and its leftovers. |
+| Apps | The installed apps with their size, leftovers, total, scope, and kind, and the uninstall plan of each app: the app and its leftovers. System apps are hidden until you select the System chip, and dclean never removes them. |
 | Rules | The built-in rules and your rules, with what each rule found. You can switch a rule on or off. |
 | History | The cleanups of the app, the CLI, and the MCP server, kept between runs. |
 

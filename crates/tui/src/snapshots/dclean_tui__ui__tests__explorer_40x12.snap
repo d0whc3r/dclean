@@ -2,7 +2,7 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut m, width, height)"
 ---
-" dclean [2 Explorer]                    "
+" 1 [2 Explorer] 3  4  5  6  7           "
 "+ /home/u -----------------------------+"
 "|size        name                      |"
 "|  15.0 GiB  code/                     |"
@@ -13,4 +13,4 @@ expression: "draw(&mut m, width, height)"
 "+ Jobs (J) ----------------------------+"
 "|trash   /home/u/code/web/node_modules |"
 "+--------------------------------------+"
-" 1-6 tab  j/k move  Ente 412.0 GiB free "
+" 1-7 tab  j/k move  Ente 412.0 GiB free "

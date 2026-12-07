@@ -76,3 +76,57 @@ fn apps_show_and_remove_without_confirmation() {
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("no app with the id"));
 }
+
+#[test]
+fn apps_list_shows_sizes_and_scope_and_filters() {
+    let home = std::env::temp_dir().join(format!("dclean-cli-apps-list-{}", std::process::id()));
+    let (app, _) = fake_home(&home);
+
+    let list = dclean(
+        &home,
+        &[
+            "apps", "list", "--scope", "user", "--sort", "size", "--json",
+        ],
+    );
+    let big = dclean(
+        &home,
+        &["apps", "list", "--scope", "user", "--min-size", "1T"],
+    );
+    let bad = dclean(&home, &["apps", "list", "--min-size", "lots"]);
+    fs::remove_dir_all(&home).unwrap();
+
+    let text = String::from_utf8_lossy(&list.stdout);
+    assert!(list.status.success(), "{text}");
+    assert!(
+        text.contains(&format!("\"path\": \"{}\"", app.display())),
+        "{text}"
+    );
+    assert!(text.contains("\"scope\": \"user\""), "{text}");
+    assert!(text.contains("\"leftover_bytes\""), "{text}");
+    assert!(
+        !text.contains("\"scope\": \"system\""),
+        "system apps are hidden: {text}"
+    );
+    assert!(big.status.success());
+    assert!(!String::from_utf8_lossy(&big.stdout).contains("com.example.fake"));
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("--min-size"));
+}
+
+/// Calculator is a protected app of every macOS.
+#[cfg(target_os = "macos")]
+#[test]
+fn apps_remove_refuses_a_system_app() {
+    let home = std::env::temp_dir().join(format!("dclean-cli-apps-sys-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+
+    let list = dclean(&home, &["apps", "list", "--scope", "system"]);
+    let remove = dclean(&home, &["apps", "remove", "com.apple.calculator", "--yes"]);
+    fs::remove_dir_all(&home).unwrap();
+
+    assert!(String::from_utf8_lossy(&list.stdout).contains("com.apple.calculator"));
+    assert!(!remove.status.success());
+    let stderr = String::from_utf8_lossy(&remove.stderr);
+    assert!(stderr.contains("protected system app"), "{stderr}");
+    assert!(Path::new("/System/Applications/Calculator.app").exists());
+}

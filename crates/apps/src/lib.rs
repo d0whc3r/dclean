@@ -10,6 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{expand_home, scan};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -25,6 +26,18 @@ pub enum Source {
     Snap,
 }
 
+/// Who can remove an app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// The current user can move it to the Trash.
+    User,
+    /// It needs an administrator, root, or its package manager.
+    Root,
+    /// Part of the OS: under `/System` or protected by SIP on macOS. dclean never removes it.
+    System,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct InstalledApp {
     /// The bundle id on macOS, the name of the desktop file without `.desktop` on Linux.
@@ -36,6 +49,18 @@ pub struct InstalledApp {
     pub source: Source,
     /// The flatpak id or the snap name.
     pub package: Option<String>,
+    pub scope: Scope,
+}
+
+/// The measured size of an app, by its path.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
+pub struct AppSize {
+    pub path: PathBuf,
+    /// The bundle, the flatpak app folder, or the snap files. `None` for a plain desktop entry,
+    /// whose files a system package spreads over the system.
+    pub app_bytes: Option<u64>,
+    /// The high and medium confidence leftovers.
+    pub leftover_bytes: u64,
 }
 
 /// How sure the match of a leftover is.
@@ -71,6 +96,8 @@ pub struct Plan {
     pub items: Vec<PlanItem>,
     /// The package manager command that removes a flatpak or a snap. dclean does not run it.
     pub command: Option<String>,
+    /// A process of the app runs now.
+    pub running: bool,
 }
 
 /// The result of one selected path of [`uninstall`].
@@ -94,7 +121,11 @@ impl Roots {
     pub fn system() -> Self {
         let lib = expand_home("~/Library");
         Self {
-            app_dirs: vec!["/Applications".into(), expand_home("~/Applications")],
+            app_dirs: vec![
+                "/Applications".into(),
+                expand_home("~/Applications"),
+                "/System/Applications".into(),
+            ],
             leftover_dirs: [
                 "Application Support",
                 "Caches",
@@ -147,10 +178,12 @@ impl Roots {
 
 /// The apps in the app folders of `roots`, by name. The first app with an id hides the next ones.
 pub fn list_apps(roots: &Roots) -> Vec<InstalledApp> {
+    let uid = current_uid();
     let mut apps: Vec<InstalledApp> = Vec::new();
     for dir in &roots.app_dirs {
-        for app in apps_in(dir) {
+        for mut app in apps_in(dir) {
             if !apps.iter().any(|a| a.id == app.id) {
+                app.scope = scope_of(&app, uid);
                 apps.push(app);
             }
         }
@@ -225,6 +258,7 @@ fn read_bundle(path: &Path) -> Option<InstalledApp> {
         path: path.to_path_buf(),
         source: Source::Bundle,
         package: None,
+        scope: Scope::User,
     })
 }
 
@@ -269,7 +303,46 @@ fn read_desktop(path: &Path) -> Option<InstalledApp> {
         path: path.to_path_buf(),
         source,
         package,
+        scope: Scope::User,
     })
+}
+
+/// SIP protects a file with this flag (`SF_RESTRICTED`).
+#[cfg(target_os = "macos")]
+const SF_RESTRICTED: u32 = 0x0008_0000;
+
+#[cfg(target_os = "macos")]
+fn sip_protected(meta: &fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt as _;
+    meta.st_flags() & SF_RESTRICTED != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sip_protected(_: &fs::Metadata) -> bool {
+    false
+}
+
+/// The scope of `app` for the user `uid`.
+// ponytail: Linux has no system scope; mark essential packages (dpkg Priority: required) when users ask.
+fn scope_of(app: &InstalledApp, uid: u32) -> Scope {
+    if app.path.starts_with("/System") {
+        return Scope::System;
+    }
+    let Ok(meta) = fs::symlink_metadata(&app.path) else {
+        return Scope::Root;
+    };
+    let system_package = match app.source {
+        Source::Snap => true,
+        Source::Flatpak => app.path.starts_with("/var/lib/flatpak"),
+        Source::Bundle | Source::Desktop => false,
+    };
+    if sip_protected(&meta) {
+        Scope::System
+    } else if system_package || needs_root(&app.path, &meta, uid) {
+        Scope::Root
+    } else {
+        Scope::User
+    }
 }
 
 /// Lowercase letters and digits only: "Google Chrome" and "google-chrome" match.
@@ -343,6 +416,13 @@ fn size_of(path: &Path, meta: &fs::Metadata) -> u64 {
 /// The dry run of the uninstall of `app`: the app and its leftovers in the leftover folders of
 /// `roots`, with their size. A symlink is never proposed.
 pub fn plan_uninstall(app: &InstalledApp, roots: &Roots) -> Plan {
+    Plan {
+        running: is_running(app, &processes()),
+        ..build_plan(app, roots)
+    }
+}
+
+fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
     let uid = current_uid();
     let item = |path: PathBuf, meta: &fs::Metadata, confidence| PlanItem {
         size: size_of(&path, meta),
@@ -382,7 +462,104 @@ pub fn plan_uninstall(app: &InstalledApp, roots: &Roots) -> Plan {
         app: app.clone(),
         items,
         command,
+        running: false,
     }
+}
+
+/// The command lines of the processes that run now, or none when `ps` fails.
+fn processes() -> Vec<String> {
+    match std::process::Command::new("ps")
+        .args(["-A", "-o", "args="])
+        .output()
+    {
+        Ok(out) => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        Err(e) => {
+            eprintln!("dclean: cannot list the processes with ps: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// A command line of `processes` belongs to `app`: it runs a file of the bundle, it names the
+/// flatpak or the snap, or its program has the name of the desktop entry.
+// ponytail: a desktop entry matches by the name of its file, not by its Exec line; read Exec when it misses apps.
+fn is_running(app: &InstalledApp, processes: &[String]) -> bool {
+    let bundle = format!("{}/", app.path.display());
+    let entry = stem(&app.path);
+    processes.iter().any(|line| match app.source {
+        Source::Bundle => line.starts_with(&bundle),
+        Source::Flatpak | Source::Snap => app
+            .package
+            .as_ref()
+            .is_some_and(|p| line.split_whitespace().any(|w| w.contains(p.as_str()))),
+        Source::Desktop => line
+            .split_whitespace()
+            .next()
+            .and_then(|program| Path::new(program).file_name())
+            .is_some_and(|name| name.to_string_lossy() == entry),
+    })
+}
+
+/// The files of a flatpak or a snap package: the app folder of the flatpak installation that
+/// exports the desktop file, or the `.snap` files of the snap.
+fn package_paths(app: &InstalledApp) -> Vec<PathBuf> {
+    let Some(package) = &app.package else {
+        return Vec::new();
+    };
+    match app.source {
+        Source::Flatpak => {
+            let text = app.path.to_string_lossy();
+            text.find("/exports/")
+                .map(|at| vec![Path::new(&text[..at]).join("app").join(package)])
+                .unwrap_or_default()
+        }
+        Source::Snap => entries(Path::new("/var/lib/snapd/snaps"))
+            .map(|(p, _)| p)
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{package}_")))
+            })
+            .collect(),
+        Source::Bundle | Source::Desktop => Vec::new(),
+    }
+}
+
+/// The size of `app` and of its high and medium confidence leftovers.
+fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
+    let plan = build_plan(app, roots);
+    let app_bytes = match app.source {
+        Source::Bundle => plan
+            .items
+            .iter()
+            .find(|i| i.path == app.path)
+            .map(|i| i.size),
+        Source::Desktop => None,
+        Source::Flatpak | Source::Snap => Some(
+            package_paths(app)
+                .iter()
+                .filter_map(|p| Some(size_of(p, &fs::symlink_metadata(p).ok()?)))
+                .sum(),
+        ),
+    };
+    let leftover_bytes = plan
+        .items
+        .iter()
+        .filter(|i| i.path != app.path && i.confidence >= Confidence::Medium)
+        .map(|i| i.size)
+        .sum();
+    AppSize {
+        path: app.path.clone(),
+        app_bytes,
+        leftover_bytes,
+    }
+}
+
+/// The sizes of `apps`, measured in parallel, in the order of `apps`.
+pub fn measure_apps(apps: &[InstalledApp], roots: &Roots) -> Vec<AppSize> {
+    apps.par_iter().map(|app| measure(app, roots)).collect()
 }
 
 /// Moves the `selection` of `plan` to the Trash. Refuses a path that is not in the plan, an item
@@ -398,6 +575,11 @@ pub fn uninstall(plan: &Plan, selection: &[PathBuf]) -> Vec<Outcome> {
 }
 
 fn trash_item(plan: &Plan, path: &Path) -> Result<(), String> {
+    if plan.app.scope == Scope::System {
+        return Err(
+            "protected: a system app is part of the OS, and dclean never removes it".into(),
+        );
+    }
     let item = plan
         .items
         .iter()
@@ -647,6 +829,124 @@ mod tests {
         let usr = Path::new("/usr");
         let meta = fs::symlink_metadata(usr).unwrap();
         assert!(needs_root(usr, &meta, current_uid()), "root owns /usr");
+    }
+
+    #[test]
+    fn scope_marks_system_root_and_user_apps() {
+        let dir = fixture("scope");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            ..Roots::default()
+        };
+        let mut app = list_apps(&roots).remove(0);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(app.scope, Scope::User, "the user owns {}", bundle.display());
+        let uid = current_uid();
+        app.path = "/System/Applications/Calculator.app".into();
+        assert_eq!(scope_of(&app, uid), Scope::System);
+        // Root owns both; SIP protects /usr on macOS, not /Applications.
+        let root_owned = if cfg!(target_os = "macos") {
+            "/Applications"
+        } else {
+            "/usr"
+        };
+        app.path = root_owned.into();
+        assert_eq!(scope_of(&app, uid), Scope::Root, "root owns {root_owned}");
+    }
+
+    #[test]
+    fn uninstall_refuses_a_system_app() {
+        let dir = fixture("system");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            ..Roots::default()
+        };
+        let mut plan = plan_uninstall(&find_app(&roots, "com.example.Fake").unwrap(), &roots);
+        plan.app.scope = Scope::System;
+
+        let outcome = uninstall(&plan, std::slice::from_ref(&bundle)).remove(0);
+        let kept = bundle.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(outcome.error.unwrap().starts_with("protected"));
+        assert!(kept);
+    }
+
+    #[test]
+    fn size_counts_the_app_and_its_leftovers_without_symlinks() {
+        let dir = fixture("size");
+        fake_bundle(&dir.join("Applications"));
+        let caches = dir.join("Caches");
+        write(&caches.join("com.example.Fake/data"), &"c".repeat(16384));
+        write(&caches.join("FakeAppHelper/log"), &"l".repeat(65536));
+        let outside = dir.join("outside");
+        write(&outside.join("big"), &"s".repeat(1 << 20));
+        let prefs = dir.join("Preferences");
+        fs::create_dir_all(&prefs).unwrap();
+        std::os::unix::fs::symlink(&outside, prefs.join("com.example.Fake")).unwrap();
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            leftover_dirs: vec![caches, prefs],
+        };
+
+        let sizes = measure_apps(&list_apps(&roots), &roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let size = &sizes[0];
+        assert!(size.app_bytes.unwrap() >= 8192, "the bundle is measured");
+        assert!(
+            (16384..65536).contains(&size.leftover_bytes),
+            "only the high leftover counts, not the low one or the symlink: {}",
+            size.leftover_bytes
+        );
+    }
+
+    #[test]
+    fn running_matches_bundle_package_and_desktop_entry() {
+        let app = |path: &str, source, package: Option<&str>| InstalledApp {
+            id: "id".into(),
+            name: "Name".into(),
+            version: None,
+            path: path.into(),
+            source,
+            package: package.map(Into::into),
+            scope: Scope::User,
+        };
+        let ps = [
+            "/Applications/Fake.app/Contents/MacOS/Fake -psn".to_string(),
+            "bwrap --args 41 org.gnome.Maps".to_string(),
+            "/usr/bin/code --type=renderer".to_string(),
+        ];
+
+        assert!(is_running(
+            &app("/Applications/Fake.app", Source::Bundle, None),
+            &ps
+        ));
+        assert!(!is_running(
+            &app("/Applications/Fak.app", Source::Bundle, None),
+            &ps
+        ));
+        let maps = app(
+            "/x/org.gnome.Maps.desktop",
+            Source::Flatpak,
+            Some("org.gnome.Maps"),
+        );
+        assert!(is_running(&maps, &ps));
+        assert!(is_running(
+            &app(
+                "/usr/share/applications/code.desktop",
+                Source::Desktop,
+                None
+            ),
+            &ps
+        ));
+        assert!(!is_running(
+            &app("/usr/share/applications/vim.desktop", Source::Desktop, None),
+            &ps
+        ));
     }
 
     #[test]

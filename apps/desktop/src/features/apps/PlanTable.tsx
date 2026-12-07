@@ -15,22 +15,28 @@ export function PlanTable({
   app,
   items,
   command,
+  running,
 }: {
   app: InstalledApp
   items: PlanItem[]
   /** The package manager command of a flatpak or a snap. */
   command: string | null
+  /** A process of the app runs now. */
+  running: boolean
 }) {
   // The table changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>(() => defaultSelection(items))
+  const locked = app.scope === 'system'
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>(() =>
+    locked ? {} : defaultSelection(items),
+  )
   const model = useDataTable({
     id: 'uninstall-plan',
     rows: items,
     columns: PLAN_COLUMNS,
     getRowId: (item) => item.path,
     options: {
-      enableRowSelection: (row) => canSelect(row.original),
+      enableRowSelection: (row) => !locked && canSelect(row.original),
       state: { rowSelection },
       onRowSelectionChange: setRowSelection,
     },
@@ -48,6 +54,19 @@ export function PlanTable({
           the bundle id or the package name. Check a medium or low match before you pick it.
         </p>
       </div>
+      {locked && (
+        <p
+          role="note"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2"
+        >
+          {app.name} is protected: it is part of the OS, and dclean never removes it.
+        </p>
+      )}
+      {running && !locked && (
+        <p role="alert" className="rounded-lg border bg-muted px-3 py-2">
+          {app.name} is running. Quit it before you uninstall it.
+        </p>
+      )}
       {command !== null && (
         <p className="rounded-lg border bg-muted px-3 py-2">
           dclean does not remove the package. Run{' '}

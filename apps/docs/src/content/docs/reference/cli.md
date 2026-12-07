@@ -481,7 +481,7 @@ Find installed apps and their leftovers, and move an app with its leftovers to t
 Usage: dclean apps <COMMAND>
 
 Commands:
-  list    List the installed apps: macOS bundles, Linux desktop entries, flatpaks, and snaps
+  list    List the installed apps (macOS bundles, Linux desktop entries, flatpaks, and snaps) with their size, the size of their leftovers, and their scope. The first run measures every app
   show    Show the uninstall plan of an app: the app and its leftovers, with sizes and confidence
   remove  Move an app and its high and medium confidence leftovers to the Trash. Prints the plan first and asks before it moves anything. A Trash move frees no space until the Trash is emptied
   help    Print this message or the help of the given subcommand(s)
@@ -493,13 +493,39 @@ Options:
 #### `dclean apps list`
 
 ```text
-List the installed apps: macOS bundles, Linux desktop entries, flatpaks, and snaps
+List the installed apps (macOS bundles, Linux desktop entries, flatpaks, and snaps) with their size, the size of their leftovers, and their scope. The first run measures every app
 
 Usage: dclean apps list [OPTIONS]
 
 Options:
+      --scope <SCOPE>
+          Only the apps of this scope. `system` apps are part of the OS
+
+          [possible values: user, root, system]
+
+      --kind <KIND>
+          Only the apps of this kind
+
+          [possible values: bundle, desktop, flatpak, snap]
+
+      --min-size <MIN_SIZE>
+          Only the apps whose total size is at least this, such as 500M or 2G
+
+      --include-system
+          Also list the `system` apps, which are hidden by default
+
+      --sort <SORT>
+          Possible values:
+          - name: By name
+          - size: By total size, largest first
+
+          [default: name]
+
       --json
-  -h, --help  Print help
+
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 #### `dclean apps show`

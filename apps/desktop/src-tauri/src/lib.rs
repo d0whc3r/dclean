@@ -9,6 +9,7 @@ use dclean_app::{
     ConfigView, DiskUsage, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
     HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, TreeEntry,
 };
+use dclean_apps::AppSize;
 use dclean_core::{Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -125,6 +126,12 @@ async fn cancel_job(app: State<'_, App>, id: u32) -> Result<(), AppError> {
 #[specta::specta]
 async fn list_apps(app: State<'_, App>) -> Result<Vec<InstalledApp>, AppError> {
     blocking(&app, |a| Ok(a.list_apps())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn app_sizes(app: State<'_, App>) -> Result<Vec<AppSize>, AppError> {
+    blocking(&app, |a| Ok(a.app_sizes())).await
 }
 
 #[tauri::command]
@@ -254,6 +261,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_jobs,
             cancel_job,
             list_apps,
+            app_sizes,
             plan_uninstall,
             exclude_path,
             set_rule_enabled,

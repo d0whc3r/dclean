@@ -10,6 +10,7 @@ use dclean_app::{
     Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest, RuleTest,
     RuleView, ScanProgress, ScanSummary, TreeEntry,
 };
+use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, TrashStatus};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -27,16 +28,18 @@ pub enum Tab {
     Caches,
     Rules,
     History,
+    Apps,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [
+    pub const ALL: [Tab; 7] = [
         Tab::Overview,
         Tab::Explorer,
         Tab::Cleanup,
         Tab::Caches,
         Tab::Rules,
         Tab::History,
+        Tab::Apps,
     ];
 
     pub fn title(self) -> &'static str {
@@ -44,9 +47,10 @@ impl Tab {
             Tab::Overview => "Overview",
             Tab::Explorer => "Explorer",
             Tab::Cleanup => "Cleanup",
-            Tab::Caches => "Tool caches",
+            Tab::Caches => "Caches",
             Tab::Rules => "Rules",
             Tab::History => "History",
+            Tab::Apps => "Apps",
         }
     }
 
@@ -125,6 +129,8 @@ pub enum Effect {
         id: String,
         clone: bool,
     },
+    /// The uninstall plan of the app with this id.
+    PlanApp(String),
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -138,6 +144,8 @@ pub enum Load {
     Trash,
     Analysis,
     Children(u32),
+    Apps,
+    AppSizes,
 }
 
 /// The result of a [`Load`].
@@ -152,6 +160,9 @@ pub enum Loaded {
     Stale(BTreeMap<String, u64>),
     Children(u32, Vec<TreeEntry>),
     RuleTest(String, RuleTest),
+    Apps(Vec<InstalledApp>),
+    AppSizes(Vec<AppSize>),
+    Plan(Plan),
     /// A line for the status bar.
     Info(String),
     Error(String),
@@ -227,6 +238,8 @@ pub enum Action {
     EditRule,
     CloneRule,
     DeleteRule,
+    ToggleSystem,
+    Uninstall,
     /// A character typed into the filter or a confirmation.
     Input(char),
     Erase,
@@ -274,11 +287,19 @@ pub struct Model {
     /// Shows only the rules of this origin in the Rules tab.
     pub rule_origin: Option<RuleOrigin>,
     pub history: Option<Vec<HistoryEntry>>,
+    /// `None` until the apps are read.
+    pub apps: Option<Vec<InstalledApp>>,
+    /// `None` until the apps are measured.
+    pub app_sizes: Option<Vec<AppSize>>,
+    /// Shows the `system` apps in the Apps tab.
+    pub show_system: bool,
+    /// The last uninstall plan, of the app that Enter opened.
+    pub plan: Option<Plan>,
     pub jobs: Vec<Job>,
     /// The marked candidate paths, in the Cleanup and Tool caches tabs.
     pub marked: BTreeSet<String>,
     /// The selected row of each tab, an index into its visible rows.
-    pub selected: [usize; 6],
+    pub selected: [usize; 7],
     pub job_selected: usize,
     pub jobs_focus: bool,
     pub filter: String,
@@ -322,9 +343,13 @@ impl Model {
             rules: None,
             rule_origin: None,
             history: None,
+            apps: None,
+            app_sizes: None,
+            show_system: false,
+            plan: None,
             jobs: Vec::new(),
             marked: BTreeSet::new(),
-            selected: [0; 6],
+            selected: [0; 7],
             job_selected: 0,
             jobs_focus: false,
             filter: String::new(),
@@ -380,6 +405,14 @@ impl Model {
             Tab::History => {
                 let history = self.history.as_deref().unwrap_or_default();
                 pick(history.len(), &|i| keep(&[&history[i].path]))
+            }
+            Tab::Apps => {
+                let apps = self.apps.as_deref().unwrap_or_default();
+                pick(apps.len(), &|i| {
+                    let a = &apps[i];
+                    (self.show_system || a.scope != Scope::System)
+                        && keep(&[&a.name, &a.id, &a.path.to_string_lossy()])
+                })
             }
         }
     }
@@ -610,6 +643,13 @@ impl Model {
         if let Some(caches) = &mut self.caches {
             caches.sort_by(|a, b| by(&a.path, &b.path, a.size, b.size));
         }
+        if let Some(mut apps) = self.apps.take() {
+            apps.sort_by(|a, b| {
+                let (ta, tb) = (self.app_total(a), self.app_total(b));
+                by(&a.name.to_lowercase(), &b.name.to_lowercase(), ta, tb)
+            });
+            self.apps = Some(apps);
+        }
     }
 
     /// Maps a key to an action. The filter and the confirmation take the typed characters.
@@ -627,7 +667,10 @@ impl Model {
             };
         }
         let rules = self.tab == Tab::Rules && !self.jobs_focus;
+        let apps = self.tab == Tab::Apps && !self.jobs_focus;
         Some(match key.code {
+            KeyCode::Char('S') if apps => Action::ToggleSystem,
+            KeyCode::Char('u') if apps => Action::Uninstall,
             KeyCode::Char('o') if rules => Action::RuleOrigin,
             KeyCode::Char('A') if rules => Action::ApproveRule,
             KeyCode::Char('t') if rules => Action::TestRule,
@@ -635,7 +678,7 @@ impl Model {
             KeyCode::Char('C') if rules => Action::CloneRule,
             KeyCode::Char('D') if rules => Action::DeleteRule,
             KeyCode::Char('q') => Action::Quit,
-            KeyCode::Char(c @ '1'..='6') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='7') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
             KeyCode::Tab => Action::NextTab,
             KeyCode::BackTab => Action::PrevTab,
             KeyCode::Char('k') | KeyCode::Up => Action::Up,
@@ -732,8 +775,13 @@ impl Model {
             }
             Action::Quit => self.quit = true,
             Action::Tab(tab) => return self.switch(tab),
-            Action::NextTab => return self.switch(Tab::ALL[(self.tab.index() + 1) % 6]),
-            Action::PrevTab => return self.switch(Tab::ALL[(self.tab.index() + 5) % 6]),
+            Action::NextTab => {
+                return self.switch(Tab::ALL[(self.tab.index() + 1) % Tab::ALL.len()]);
+            }
+            Action::PrevTab => {
+                let back = Tab::ALL.len() - 1;
+                return self.switch(Tab::ALL[(self.tab.index() + back) % Tab::ALL.len()]);
+            }
             Action::Up if self.jobs_focus => {
                 self.job_selected = self.job_selected.saturating_sub(1)
             }
@@ -826,6 +874,8 @@ impl Model {
             Action::EditRule => return self.edit_rule(false),
             Action::CloneRule => return self.edit_rule(true),
             Action::DeleteRule => self.ask_delete_rule(),
+            Action::ToggleSystem => self.toggle_system(),
+            Action::Uninstall => self.ask_uninstall(),
             Action::Command => self.ask(JobAction::Command),
             Action::PreferCommand => self.ask_prefer_command(),
             Action::Ignore => return self.exclude_targets(ExcludeKind::Ignore),
@@ -881,6 +931,10 @@ impl Model {
             Tab::Caches if self.caches.is_none() && self.summary.is_some() => Some(Load::Caches),
             Tab::Rules if self.rules.is_none() => Some(Load::Rules),
             Tab::History => Some(Load::History),
+            // The sizes take a while: the list shows first, the sizes follow.
+            Tab::Apps if self.apps.is_none() => {
+                return vec![Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)];
+            }
             _ => None,
         };
         load.map(Effect::Load).into_iter().collect()
@@ -908,6 +962,9 @@ impl Model {
             }
             self.set_sel(self.sel());
             return Vec::new();
+        }
+        if self.tab == Tab::Apps {
+            return self.open_plan();
         }
         self.details = !self.details;
         Vec::new()
@@ -1273,6 +1330,7 @@ impl Model {
             }
             Event::JobUpdated(job) => {
                 let ended = !job.state.is_active();
+                let id = job.id;
                 match self.jobs.iter_mut().find(|j| j.id == job.id) {
                     Some(j) => *j = job,
                     None => self.jobs.push(job),
@@ -1280,6 +1338,7 @@ impl Model {
                 if !ended {
                     return Vec::new();
                 }
+                let job = self.jobs.iter().find(|j| j.id == id).cloned();
                 // A cleanup changes the candidates, the tree, the free space, and the history.
                 let mut effects = vec![
                     Effect::Load(Load::Candidates),
@@ -1299,6 +1358,10 @@ impl Model {
                 }
                 if self.history.is_some() {
                     effects.push(Effect::Load(Load::History));
+                }
+                if self.apps.is_some() && job.is_some_and(|j| j.action == JobAction::Uninstall) {
+                    self.plan = None;
+                    effects.extend([Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)]);
                 }
                 effects
             }
@@ -1328,6 +1391,9 @@ impl Model {
                 self.entries = entries;
             }
             Loaded::Children(..) => {}
+            Loaded::Apps(apps) => self.apps = Some(apps),
+            Loaded::AppSizes(sizes) => self.app_sizes = Some(sizes),
+            Loaded::Plan(plan) => self.plan = Some(plan),
             Loaded::RuleTest(id, test) => {
                 self.message = Some(crate::rules::describe_test(&id, &test));
             }
@@ -1424,6 +1490,120 @@ pub(crate) mod tests {
         m.update(Action::Tab(Tab::Rules));
         m.update(Action::Loaded(Loaded::Rules(rules)));
         m
+    }
+
+    fn installed(id: &str, scope: Scope) -> InstalledApp {
+        InstalledApp {
+            id: id.into(),
+            name: id.into(),
+            version: None,
+            path: format!("/Applications/{id}.app").into(),
+            source: dclean_apps::Source::Bundle,
+            package: None,
+            scope,
+        }
+    }
+
+    fn plan_item(
+        path: &str,
+        confidence: dclean_apps::Confidence,
+        needs_root: bool,
+    ) -> dclean_apps::PlanItem {
+        dclean_apps::PlanItem {
+            path: path.into(),
+            size: 1024,
+            confidence,
+            needs_root,
+            dev: 1,
+            ino: 1,
+        }
+    }
+
+    fn on_apps() -> Model {
+        let mut m = Model::new("/home/u".into(), true, false);
+        let effects = m.update(Action::Tab(Tab::Apps));
+        assert_eq!(
+            effects,
+            [Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)]
+        );
+        m.update(Action::Loaded(Loaded::Apps(vec![
+            installed("Calculator", Scope::System),
+            installed("Small", Scope::User),
+            installed("Big", Scope::User),
+        ])));
+        m.update(Action::Loaded(Loaded::AppSizes(vec![
+            AppSize {
+                path: "/Applications/Big.app".into(),
+                app_bytes: Some(5000),
+                leftover_bytes: 5000,
+            },
+            AppSize {
+                path: "/Applications/Small.app".into(),
+                app_bytes: None,
+                leftover_bytes: 10,
+            },
+        ])));
+        m
+    }
+
+    fn names(m: &Model) -> Vec<String> {
+        let apps = m.apps.as_deref().unwrap_or_default();
+        m.visible().iter().map(|&i| apps[i].name.clone()).collect()
+    }
+
+    #[test]
+    fn apps_sort_by_total_and_hide_system_apps_until_s() {
+        let mut m = on_apps();
+        assert_eq!(names(&m), ["Big", "Small"], "largest first, system hidden");
+        assert_eq!(m.app_total(&installed("Big", Scope::User)), 10_000);
+        press(&mut m, "S");
+        assert_eq!(names(&m), ["Big", "Small", "Calculator"]);
+        press(&mut m, "s");
+        assert_eq!(names(&m), ["Big", "Calculator", "Small"], "by name");
+    }
+
+    #[test]
+    fn apps_uninstall_needs_a_plan_and_refuses_a_system_app() {
+        let mut m = on_apps();
+        assert!(press(&mut m, "u").is_empty());
+        assert!(m.message.as_deref().unwrap().contains("plan first"));
+        let effects = m.update(Action::Enter);
+        assert_eq!(effects, [Effect::PlanApp("Big".into())]);
+        m.update(Action::Loaded(Loaded::Plan(Plan {
+            app: installed("Big", Scope::User),
+            items: vec![
+                plan_item(
+                    "/Applications/Big.app",
+                    dclean_apps::Confidence::High,
+                    false,
+                ),
+                plan_item("/c/big", dclean_apps::Confidence::Medium, false),
+                plan_item("/c/bigger", dclean_apps::Confidence::Low, false),
+                plan_item("/r/big", dclean_apps::Confidence::High, true),
+            ],
+            command: None,
+            running: true,
+        })));
+        press(&mut m, "u");
+        let confirm = m.confirm.clone().expect("a confirmation");
+        assert_eq!(
+            confirm.pending,
+            Pending::Jobs(
+                JobAction::Uninstall,
+                vec!["/Applications/Big.app".into(), "/c/big".into()]
+            ),
+            "high and medium items without root"
+        );
+        assert!(m.message.as_deref().unwrap().contains("is running"));
+        m.update(Action::Esc);
+
+        press(&mut m, "S");
+        m.update(Action::Down);
+        m.update(Action::Down);
+        assert_eq!(m.current_app().unwrap().name, "Calculator");
+        press(&mut m, "u");
+        assert!(m.confirm.is_none(), "a system app was offered for removal");
+        assert!(m.message.as_deref().unwrap().contains("protected"));
     }
 
     #[test]

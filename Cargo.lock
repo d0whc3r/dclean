@@ -929,6 +929,7 @@ version = "0.1.0"
 dependencies = [
  "dclean-core",
  "plist",
+ "rayon",
  "serde",
  "specta",
 ]
@@ -950,6 +951,7 @@ name = "dclean-desktop"
 version = "0.1.0"
 dependencies = [
  "dclean-app",
+ "dclean-apps",
  "dclean-core",
  "serde",
  "specta",
@@ -997,6 +999,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dclean-app",
+ "dclean-apps",
  "dclean-core",
  "insta",
  "ratatui",

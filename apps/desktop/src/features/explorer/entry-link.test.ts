@@ -28,6 +28,7 @@ describe('entryLink', () => {
     path: '/Applications/A.app',
     source: 'bundle',
     package: null,
+    scope: 'user',
   }
 
   it('links a candidate to Cleanup and a cache to Tool caches', () => {

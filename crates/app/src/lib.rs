@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use dclean_apps::Roots;
+use dclean_apps::{AppSize, Roots};
 use dclean_core::{
     Candidate as Found, Config, Method, Rule, SourcedRule, Tree, cache_candidates, candidate_at,
     clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan, scan_with,
@@ -108,6 +108,8 @@ struct State {
     rules: Option<Vec<SourcedRule>>,
     /// The last uninstall plan of each app: an uninstall job accepts only their items.
     plans: Vec<Plan>,
+    /// The measured size of each app, by its path, until an uninstall job of that app.
+    app_sizes: HashMap<PathBuf, AppSize>,
 }
 
 impl State {
@@ -293,6 +295,7 @@ impl App {
                 ui_reports: 0,
                 rules: None,
                 plans: Vec::new(),
+                app_sizes: HashMap::new(),
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),

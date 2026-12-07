@@ -2,7 +2,7 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut m, 80, 24)"
 ---
-" dclean  1 Overview  2 Explorer [3 Cleanup] 4 Tool caches  5 Rules  6 History   "
+" 1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps        "
 "+ Cleanup candidates  sort: size ----------------------------------------------+"
 "|    size       safety  rule           path                                    |"
 "|[x]    8.0 GiB safe    Cargo          /home/u/code/dclean/target              |"

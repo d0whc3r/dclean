@@ -2,7 +2,7 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut m, width, height)"
 ---
-" dclean [5 Rules]                       "
+" 1  2  3  4 [5 Rules] 6  7              "
 "+ Rules -------------------------------+"
 "|on  rule                    found     |"
 "|[x] node-modules                   0 B|"

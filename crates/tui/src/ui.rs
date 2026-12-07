@@ -1,6 +1,7 @@
 //! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
 
 use dclean_app::{Candidate, JobAction, JobState};
+use dclean_apps::{Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -9,6 +10,7 @@ use ratatui::symbols::border;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
+use crate::apps::{scope_word, size_text};
 use crate::model::{CleanupRow, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
 use crate::rules::origin_word;
 
@@ -153,17 +155,30 @@ fn volume_label(mount: &str) -> String {
     clean(last)
 }
 
+const BRAND: &str = " dclean ";
+
 fn render_header(frame: &mut Frame, m: &mut Model, area: Rect) {
-    let label = |t: Tab| format!("{} {}", t.index() + 1, t.title());
-    let all: usize = Tab::ALL.iter().map(|&t| label(t).len() + 2).sum::<usize>() + 8;
+    let full = |t: Tab| format!("{} {}", t.index() + 1, t.title());
+    let titles: usize = Tab::ALL.iter().map(|&t| full(t).len() + 2).sum();
     let width = usize::from(area.width);
-    let tabs: Vec<Tab> = if all <= width {
-        Tab::ALL.to_vec()
-    } else {
-        vec![m.tab]
+    // The name of the app goes first when it fits; every title goes next, else the other tabs
+    // show their number only.
+    let brand = titles + BRAND.len() <= width;
+    let compact = titles > width;
+    let label = |t: Tab| {
+        if compact && t != m.tab {
+            (t.index() + 1).to_string()
+        } else {
+            full(t)
+        }
     };
-    let mut spans = vec![Span::from(" dclean ").bold()];
-    let mut x = 8;
+    let tabs = Tab::ALL;
+    let mut spans = Vec::new();
+    let mut x = 0;
+    if brand {
+        spans.push(Span::from(BRAND).bold());
+        x = BRAND.len() as u16;
+    }
     m.areas.tabs.clear();
     for tab in tabs {
         let text = if tab == m.tab {
@@ -217,15 +232,16 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
     } else {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
-            Tab::Overview => "1-6 tab  r rescan  E empty Trash  J jobs  ? help  q quit",
+            Tab::Overview => "1-7 tab  r rescan  E empty Trash  J jobs  ? help  q quit",
             Tab::Explorer => {
-                "1-6 tab  j/k move  Enter open  h back  s sort  / filter  ? help  q quit"
+                "1-7 tab  j/k move  Enter open  h back  s sort  / filter  ? help  q quit"
             }
             Tab::Cleanup | Tab::Caches => {
                 "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
             }
             Tab::Rules => "o origin  A approve  t test  e edit  C clone  D remove  ? help",
-            Tab::History => "1-6 tab  j/k move  Enter details  / filter  ? help  q quit",
+            Tab::History => "1-7 tab  j/k move  Enter details  / filter  ? help  q quit",
+            Tab::Apps => "Enter plan  u uninstall  S system apps  s sort  / filter  ? help",
         };
         Line::from(format!(" {keys}")).dim()
     };
@@ -710,6 +726,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                 };
                 (format!(" History{filter} "), header, widths, rows)
             }
+            Tab::Apps => apps_table(m, &visible, narrow, &filter, sort),
             Tab::Overview => return,
         };
     let block = m.block(title);
@@ -827,6 +844,23 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
                 format!("{} in {}", format_size(r.found_bytes), r.found_count),
             );
         }
+        (Tab::Apps, Some(i)) => {
+            let a = &m.apps.as_deref().unwrap_or_default()[i];
+            add("name", clean(&a.name));
+            add("id", clean(&a.id));
+            if let Some(v) = &a.version {
+                add("version", clean(v));
+            }
+            add("scope", scope_word(a.scope).to_owned());
+            add("path", m.path(&a.path.to_string_lossy()));
+            if a.scope == Scope::System {
+                lines.push(Line::from("Protected: part of the OS, never removed.").red());
+            }
+            match m.plan.as_ref().filter(|p| p.app.path == a.path) {
+                None => lines.push(Line::from("Enter shows the uninstall plan.").dim()),
+                Some(plan) => plan_lines(m, plan, &mut lines),
+            }
+        }
         (Tab::History, Some(i)) => {
             let h = &m.history.as_deref().unwrap_or_default()[i];
             add("at", h.at.clone());
@@ -855,6 +889,111 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
             .block(m.block(title)),
         area,
     );
+}
+
+/// The rows of the Apps tab: name, sizes, scope, and kind.
+fn apps_table<'a>(
+    m: &Model,
+    visible: &[usize],
+    narrow: bool,
+    filter: &str,
+    sort: &str,
+) -> (
+    String,
+    Vec<&'static str>,
+    Vec<Constraint>,
+    Vec<Vec<Cell<'a>>>,
+) {
+    let apps = m.apps.as_deref().unwrap_or_default();
+    let rows = visible
+        .iter()
+        .map(|&i| {
+            let a = &apps[i];
+            let size = m.app_size(a);
+            let measured = |bytes: Option<u64>| format!("{:>10}", size_text(bytes));
+            let mut cells = vec![Cell::from(clean(&a.name))];
+            if !narrow {
+                cells.push(Cell::from(measured(size.and_then(|s| s.app_bytes))));
+                cells.push(Cell::from(measured(size.map(|s| s.leftover_bytes))));
+            }
+            cells.push(Cell::from(measured(size.map(|_| m.app_total(a)))));
+            let scope = Span::from(scope_word(a.scope));
+            cells.push(Cell::from(match a.scope {
+                Scope::System => scope.red(),
+                Scope::Root => scope.yellow(),
+                Scope::User => scope,
+            }));
+            if !narrow {
+                cells.push(Cell::from(format!("{:?}", a.source).to_lowercase()));
+            }
+            cells
+        })
+        .collect();
+    let (header, widths) = if narrow {
+        (
+            vec!["app", "total", "scope"],
+            vec![
+                Constraint::Fill(1),
+                Constraint::Length(10),
+                Constraint::Length(6),
+            ],
+        )
+    } else {
+        (
+            vec!["app", "app size", "leftovers", "total", "scope", "kind"],
+            vec![
+                Constraint::Fill(1),
+                Constraint::Length(10),
+                Constraint::Length(10),
+                Constraint::Length(10),
+                Constraint::Length(6),
+                Constraint::Length(7),
+            ],
+        )
+    };
+    let note = match (&m.apps, &m.app_sizes) {
+        (None, _) => " (reading)",
+        (Some(_), None) => " (measuring)",
+        _ => "",
+    };
+    let system = if m.show_system { "" } else { ", system hidden" };
+    let total: u64 = visible.iter().map(|&i| m.app_total(&apps[i])).sum();
+    let title = format!(
+        " Apps{note}  {} {}{system}  sort: {sort}{filter} ",
+        visible.len(),
+        format_size(total)
+    );
+    (title, header, widths, rows)
+}
+
+/// The uninstall plan in the details pane: the warning, the items, and the key.
+fn plan_lines(m: &Model, plan: &Plan, lines: &mut Vec<Line<'static>>) {
+    lines.push(Line::from(""));
+    if plan.running {
+        lines.push(
+            Line::from(format!(
+                "! {} is running: quit it first.",
+                clean(&plan.app.name)
+            ))
+            .yellow(),
+        );
+    }
+    lines.push(Line::from("Plan:").bold());
+    for i in &plan.items {
+        let root = if i.needs_root { " root" } else { "" };
+        lines.push(Line::from(format!(
+            "{:>9} {:<6}{root} {}",
+            format_size(i.size),
+            format!("{:?}", i.confidence).to_lowercase(),
+            m.path(&i.path.to_string_lossy())
+        )));
+    }
+    if let Some(cmd) = &plan.command {
+        lines.push(Line::from(format!("Remove with: {}", clean(cmd))).dim());
+    }
+    if plan.app.scope != Scope::System {
+        lines.push(Line::from("u moves the high and medium items to the Trash.").dim());
+    }
 }
 
 fn render_jobs(frame: &mut Frame, m: &Model, area: Rect) {
@@ -1019,9 +1158,9 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
 }
 
 const HELP: [(&str, &str); 21] = [
-    ("1-6, Tab", "switch tab"),
+    ("1-7, Tab", "switch tab"),
     ("j/k, arrows", "move"),
-    ("Enter, l", "open folder or details"),
+    ("Enter, l", "open folder, details, plan"),
     ("h, Backspace", "back to the parent folder"),
     ("space", "mark, or switch a rule"),
     ("a", "mark all, or none"),
@@ -1032,8 +1171,8 @@ const HELP: [(&str, &str); 21] = [
     ("/", "filter"),
     ("s", "sort by size or name"),
     ("r", "scan again"),
-    ("J", "focus the jobs"),
-    ("c", "cancel the job"),
+    ("J, c", "focus the jobs, cancel a job"),
+    ("S, u", "apps: system apps, uninstall"),
     ("o, t", "rules: origin filter, test"),
     ("A, e, C", "rules: approve, edit, clone"),
     ("Esc", "close, or stop the scan"),
@@ -1091,6 +1230,26 @@ mod tests {
         m.update(Action::Loaded(Loaded::Rules(vec![
             rule("node-modules", true),
             rule("gradle", false),
+        ])));
+        let app = |name: &str, scope| dclean_apps::InstalledApp {
+            id: format!("org.example.{name}"),
+            name: name.into(),
+            version: None,
+            path: format!("/Applications/{name}.app").into(),
+            source: dclean_apps::Source::Bundle,
+            package: None,
+            scope,
+        };
+        m.update(Action::Loaded(Loaded::Apps(vec![
+            app("Editor", Scope::User),
+            app("Office", Scope::Root),
+        ])));
+        m.update(Action::Loaded(Loaded::AppSizes(vec![
+            dclean_apps::AppSize {
+                path: "/Applications/Editor.app".into(),
+                app_bytes: Some(700 << 20),
+                leftover_bytes: 3 << 30,
+            },
         ])));
         m.update(Action::Loaded(Loaded::History(vec![HistoryEntry {
             at: "2026-12-07T10:00:00Z".into(),
