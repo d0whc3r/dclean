@@ -1,6 +1,7 @@
 mod apps;
 mod cleanup;
 mod jobs;
+mod trash;
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
@@ -155,6 +156,11 @@ enum Command {
         #[command(subcommand)]
         action: apps::AppsAction,
     },
+    /// Show the size of the Trash, and empty it.
+    Trash {
+        #[command(subcommand)]
+        action: trash::TrashAction,
+    },
     /// Print the shell completion script, for example: `dclean completions zsh`.
     #[command(hide = true)]
     Completions { shell: clap_complete::Shell },
@@ -245,7 +251,7 @@ fn print_clean_item(path: &str, is_trash: bool, bytes: u64, error: Option<&str>)
 fn job_method_name(action: JobAction) -> &'static str {
     match action {
         JobAction::Trash | JobAction::Uninstall => "trash",
-        JobAction::Delete => "delete",
+        JobAction::Delete | JobAction::EmptyTrash => "delete",
         JobAction::Command => "command",
     }
 }
@@ -826,6 +832,7 @@ fn main() -> Result<()> {
                 .map_err(err)?,
         },
         Command::Apps { action } => apps::run(&app, action)?,
+        Command::Trash { action } => trash::run(&app, action)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());
         }

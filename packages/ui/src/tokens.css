@@ -79,6 +79,7 @@
   --color-eco-brew: oklch(74% 0.12 55);
   --color-mark-free: oklch(28% 0.01 250);
   --color-mark-other: oklch(45% 0.012 250);
+  --color-mark-trash: oklch(62% 0.07 30);
 
   --font-sans: 'Host Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;

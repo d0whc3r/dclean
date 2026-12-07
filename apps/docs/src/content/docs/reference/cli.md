@@ -26,6 +26,7 @@ Commands:
   tui      Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
   config   Show or change the configuration
   apps     Find installed apps and their leftovers, and move an app with its leftovers to the Trash
+  trash    Show the size of the Trash, and empty it
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -421,4 +422,46 @@ Options:
       --yes   Do not ask before the move
       --json  Print the plan and the results as JSON
   -h, --help  Print help
+```
+
+### `dclean trash`
+
+```text
+Show the size of the Trash, and empty it
+
+Usage: dclean trash <COMMAND>
+
+Commands:
+  status  Show the size and the item count of the Trash, and whether dclean can read it
+  empty   Empty the Trash: delete its items for good. Asks before it deletes
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean trash status`
+
+```text
+Show the size and the item count of the Trash, and whether dclean can read it
+
+Usage: dclean trash status [OPTIONS]
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+#### `dclean trash empty`
+
+```text
+Empty the Trash: delete its items for good. Asks before it deletes
+
+Usage: dclean trash empty [OPTIONS]
+
+Options:
+      --yes      Do not ask before the delete
+      --dry-run  Show what would be deleted, and delete nothing
+      --json
+  -h, --help     Print help
 ```

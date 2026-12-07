@@ -7,6 +7,7 @@ mod gui_link;
 mod history;
 pub mod ipc;
 mod jobs;
+mod trash;
 mod types;
 
 use std::collections::{BTreeMap, HashMap};
@@ -56,6 +57,8 @@ struct Inner {
     /// Resolved canonical path and mount point per requested path, so repeated `disk_usage`
     /// polls only issue a single `statvfs` syscall without walking ancestors or calling `canonicalize`.
     mounts: Mutex<HashMap<PathBuf, ResolvedMount>>,
+    /// The Trash folders and their last measure.
+    trash: Mutex<trash::TrashCache>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,6 +295,7 @@ impl App {
             jobs_changed: Condvar::new(),
             roots,
             mounts: Mutex::default(),
+            trash: Mutex::default(),
         }))
     }
 
@@ -629,6 +633,9 @@ impl App {
         };
         let result = clean(&candidate, method);
         let freed_bytes = if result.is_ok() { candidate.size } else { 0 };
+        if result.is_ok() && method == Method::Trash {
+            self.forget_trash();
+        }
         let updated_state = if result.is_ok() {
             let mut st = self.lock();
             st.shrink_tree(&candidate, freed_bytes);

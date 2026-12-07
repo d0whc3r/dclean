@@ -27,7 +27,13 @@ export function diskQuery(root: string) {
   })
 }
 
-/** The data of the overview: the state, the candidates, the caches, the disk, and the jobs. */
+/** The size and item count of the Trash, measured again after a job that changes it. */
+export const trashQuery = queryOptions({
+  queryKey: ['trash'],
+  queryFn: () => api.trashStatus(),
+})
+
+/** The data of the overview: the state, the candidates, the caches, the disk, the Trash, and the jobs. */
 export function useOverview() {
   const state = useQuery(stateQuery).data
   return {
@@ -39,6 +45,7 @@ export function useOverview() {
       enabled: state !== undefined,
       throwOnError: throwWhenEmpty,
     }).data,
+    trash: useQuery(trashQuery).data,
     jobs: useJobs(),
   }
 }

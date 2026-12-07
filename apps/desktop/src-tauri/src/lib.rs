@@ -9,7 +9,7 @@ use dclean_app::{
     ConfigView, DiskUsage, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
     HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleView, TreeEntry,
 };
-use dclean_core::Method;
+use dclean_core::{Method, TrashStatus};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
@@ -163,6 +163,12 @@ async fn disk_usage(app: State<'_, App>, path: Option<String>) -> Result<DiskUsa
 
 #[tauri::command]
 #[specta::specta]
+async fn trash_status(app: State<'_, App>, refresh: bool) -> Result<TrashStatus, AppError> {
+    blocking(&app, move |a| Ok(a.trash_status(refresh))).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn history(
     app: State<'_, App>,
     filter: Option<HistoryFilter>,
@@ -217,6 +223,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_rule_enabled,
             get_config,
             disk_usage,
+            trash_status,
             history,
             analysis,
             list_folders,

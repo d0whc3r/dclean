@@ -46,4 +46,19 @@ describe('Summary', () => {
 
     expect(html).not.toContain('role="status"')
   })
+
+  it('counts the Trash in the total and names it apart, with an Empty Trash button', () => {
+    const html = renderToStaticMarkup(
+      <Summary
+        artifactBytes={1024 ** 3}
+        cacheBytes={1024 ** 3}
+        folders={2}
+        trash={{ bytes: 1024 ** 3, items: 4, accessible: true, dirs: ['/home/u/.Trash'] }}
+      />,
+    )
+
+    expect(html).toContain('3.0')
+    expect(html).toContain('in the Trash')
+    expect(html).toContain('Empty Trash')
+  })
 })

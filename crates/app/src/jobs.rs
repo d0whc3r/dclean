@@ -124,7 +124,17 @@ impl App {
 
     fn add_job(&self, item: JobRequest) -> Job {
         let path = expand_home(&item.path);
-        let missing = if item.action == JobAction::Uninstall {
+        let item = if item.action == JobAction::EmptyTrash {
+            JobRequest {
+                path: self.home_trash_path(),
+                action: item.action,
+            }
+        } else {
+            item
+        };
+        let missing = if item.action == JobAction::EmptyTrash {
+            None
+        } else if item.action == JobAction::Uninstall {
             let in_plan = self.plan_holding(&path).is_some();
             (!in_plan).then_some("not an item of an uninstall plan: call plan_uninstall first")
         } else {
@@ -283,7 +293,11 @@ impl App {
                 .command_job(id, &job.path)
                 .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
             JobAction::Uninstall => self.uninstall_job(&job.path),
+            JobAction::EmptyTrash => self.empty_trash_job(),
         };
+        if job.action == JobAction::Uninstall {
+            self.forget_trash();
+        }
         {
             let mut jobs = self.jobs();
             self.set_job(&mut jobs, id, |j| {

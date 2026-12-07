@@ -57,6 +57,7 @@ const ACTION_LABEL: Record<JobAction, string> = {
   delete: 'Deleting',
   command: 'Running',
   uninstall: 'Uninstalling',
+  empty_trash: 'Emptying',
 }
 
 /** The decoration of a row for its newest job, or null for a row without a job. */
@@ -97,6 +98,9 @@ export function jobMessage(job: Job): string {
       if (job.action === 'trash' || job.action === 'uninstall') {
         return `Moved ${name} to the Trash. Empty the Trash to free ${freed}.`
       }
+      if (job.action === 'empty_trash') {
+        return `Emptied the Trash, ${freed} freed.`
+      }
       return job.action === 'delete'
         ? `Deleted ${name}, ${freed} freed.`
         : `Cleaned ${name}, ${freed} freed.`
@@ -109,7 +113,7 @@ export function jobMessage(job: Job): string {
 
 /**
  * The queries that a job changed when it ended: the scan state, the candidates, the tool caches,
- * the Explorer tree children, the found counts of the rules, the history, and the disk. A job that
+ * the Explorer tree children, the found counts of the rules, the history, the disk, and the Trash. A job that
  * never ran, because the app refused it or it left the queue, changed nothing.
  */
 export function jobInvalidations(job: Job, ran: boolean): QueryKey[] {
@@ -117,9 +121,21 @@ export function jobInvalidations(job: Job, ran: boolean): QueryKey[] {
     return []
   }
   if (job.action === 'uninstall') {
-    return [['state'], ['apps'], ['history'], ['disk']]
+    return [['state'], ['apps'], ['history'], ['disk'], ['trash']]
   }
-  return [['state'], ['candidates'], ['caches'], ['children'], ['rules'], ['history'], ['disk']]
+  if (job.action === 'empty_trash') {
+    return [['state'], ['history'], ['disk'], ['trash']]
+  }
+  return [
+    ['state'],
+    ['candidates'],
+    ['caches'],
+    ['children'],
+    ['rules'],
+    ['history'],
+    ['disk'],
+    ['trash'],
+  ]
 }
 
 export interface SessionJobTotals {

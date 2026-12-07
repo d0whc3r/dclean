@@ -216,7 +216,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
     } else {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
-            Tab::Overview => "1-6 tab  r rescan  J jobs  ? help  q quit",
+            Tab::Overview => "1-6 tab  r rescan  E empty Trash  J jobs  ? help  q quit",
             Tab::Explorer => {
                 "1-6 tab  j/k move  Enter open  h back  s sort  / filter  ? help  q quit"
             }
@@ -317,6 +317,18 @@ fn overview(m: &Model) -> Text<'static> {
             c.len()
         ))),
         None => lines.push(Line::from("Tool caches: press 4 to measure them").dim()),
+    }
+    match &m.trash {
+        Some(t) if !t.accessible => lines.push(
+            Line::from("Trash:       cannot read it; give the terminal Full Disk Access").yellow(),
+        ),
+        Some(t) => lines.push(Line::from(format!(
+            "Trash:       {} in {}{}",
+            format_size(t.bytes),
+            plural(t.items as usize, "item"),
+            if t.items > 0 { ", E empties it" } else { "" }
+        ))),
+        None => {}
     }
     if let Some(d) = &m.disk {
         lines.push(Line::from(format!(
@@ -836,6 +848,7 @@ fn render_jobs(frame: &mut Frame, m: &Model, area: Rect) {
                 JobAction::Delete => "delete",
                 JobAction::Command => "command",
                 JobAction::Uninstall => "uninstall",
+                JobAction::EmptyTrash => "empty",
             };
             let state = match j.state {
                 JobState::Queued => Span::from("queued"),
@@ -926,7 +939,21 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 ],
             )
         }
-        Pending::Jobs(JobAction::Delete, paths) => (
+        Pending::EmptyTrash { items: count } => (
+            " ! Empty Trash ",
+            vec![
+                Line::from(format!(
+                    "Empty the Trash ({size}, {})?",
+                    items(*count as usize)
+                ))
+                .bold(),
+                Line::from("This deletes them for good. You cannot undo it."),
+                Line::from(format!("Type {DELETE_WORD} and press Enter:")),
+                Line::from(format!("> {}_", clean(&c.typed))).bold(),
+                Line::from("Esc cancels.").dim(),
+            ],
+        ),
+        Pending::Jobs(JobAction::Delete | JobAction::EmptyTrash, paths) => (
             " ! Delete permanently ",
             vec![
                 Line::from(format!("Delete {} permanently?", items(paths.len()))).bold(),
@@ -948,7 +975,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
     );
 }
 
-const HELP: [(&str, &str); 18] = [
+const HELP: [(&str, &str); 19] = [
     ("1-6, Tab", "switch tab"),
     ("j/k, arrows", "move"),
     ("Enter, l", "open folder or details"),
@@ -957,6 +984,7 @@ const HELP: [(&str, &str); 18] = [
     ("a", "mark all, or none"),
     ("d", "move to the Trash"),
     ("D", "delete permanently"),
+    ("E", "empty the Trash"),
     ("x", "run the clean command"),
     ("/", "filter"),
     ("s", "sort by size or name"),
@@ -1005,6 +1033,12 @@ mod tests {
             used_bytes: 88 << 30,
             free_bytes: 412 << 30,
             mount: "/".into(),
+        })));
+        m.update(Action::Loaded(Loaded::Trash(dclean_core::TrashStatus {
+            bytes: 2 << 30,
+            items: 7,
+            accessible: true,
+            dirs: vec!["/home/u/.local/share/Trash/files".into()],
         })));
         m.update(Action::Loaded(Loaded::Caches(vec![
             crate::model::tests::candidate("/home/u/.gradle/caches", "Gradle", 1 << 30, None),

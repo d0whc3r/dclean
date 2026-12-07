@@ -298,6 +298,9 @@ pub enum JobAction {
     Command,
     /// Moves an item of the last uninstall plan of its app (`plan_uninstall`) to the Trash.
     Uninstall,
+    /// Empties the Trash of the user. The path of the request is ignored.
+    #[serde(rename = "empty_trash")]
+    EmptyTrash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

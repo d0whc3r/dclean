@@ -10,7 +10,7 @@ use dclean_app::{
     Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest, RuleView,
     ScanProgress, ScanSummary, TreeEntry,
 };
-use dclean_core::Safety;
+use dclean_core::{Safety, TrashStatus};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -127,6 +127,7 @@ pub enum Load {
     Rules,
     History,
     Disk,
+    Trash,
     Analysis,
     Children(u32),
 }
@@ -139,6 +140,7 @@ pub enum Loaded {
     Rules(Vec<RuleView>),
     History(Vec<HistoryEntry>),
     Disk(DiskUsage),
+    Trash(TrashStatus),
     Stale(BTreeMap<String, u64>),
     Children(u32, Vec<TreeEntry>),
     Error(String),
@@ -149,6 +151,10 @@ pub enum Loaded {
 pub enum Pending {
     Jobs(JobAction, Vec<String>),
     MixedJobs(Vec<JobRequest>),
+    /// Empties the Trash of `items` entries; [`Confirm::bytes`] holds its size.
+    EmptyTrash {
+        items: u64,
+    },
     Quit,
 }
 
@@ -162,7 +168,10 @@ pub struct Confirm {
 
 impl Confirm {
     pub fn needs_word(&self) -> bool {
-        matches!(self.pending, Pending::Jobs(JobAction::Delete, _))
+        matches!(
+            self.pending,
+            Pending::Jobs(JobAction::Delete, _) | Pending::EmptyTrash { .. }
+        )
     }
 }
 
@@ -184,6 +193,7 @@ pub enum Action {
     ToggleExpandAll,
     Trash,
     Delete,
+    EmptyTrash,
     Command,
     PreferCommand,
     Ignore,
@@ -231,6 +241,8 @@ pub struct Model {
     pub summary: Option<ScanSummary>,
     pub scan_error: Option<String>,
     pub disk: Option<DiskUsage>,
+    /// `None` until the Trash is measured.
+    pub trash: Option<TrashStatus>,
     pub crumbs: Vec<Crumb>,
     pub entries: Vec<TreeEntry>,
     pub candidates: Vec<Candidate>,
@@ -278,6 +290,7 @@ impl Model {
             summary: None,
             scan_error: None,
             disk: None,
+            trash: None,
             crumbs: Vec::new(),
             entries: Vec::new(),
             candidates: Vec::new(),
@@ -509,8 +522,9 @@ impl Model {
         self.jobs.iter().filter(|j| j.state.is_active()).count()
     }
 
-    /// Total reclaimable bytes across project candidates and measured tool caches.
+    /// Total reclaimable bytes across project candidates, measured tool caches, and the Trash.
     pub fn reclaimable_bytes(&self) -> u64 {
+        let trash = self.trash.as_ref().map_or(0, |t| t.bytes);
         let artifacts = self.summary.as_ref().map_or(0, |s| s.cleanable_bytes);
         let caches: u64 = self
             .caches
@@ -519,7 +533,7 @@ impl Model {
             .iter()
             .map(|c| c.size)
             .sum();
-        artifacts.saturating_add(caches)
+        artifacts.saturating_add(caches).saturating_add(trash)
     }
 
     /// Bytes currently being reclaimed by queued or running jobs.
@@ -601,6 +615,7 @@ impl Model {
             KeyCode::Char('e') => Action::ToggleExpandAll,
             KeyCode::Char('d') => Action::Trash,
             KeyCode::Char('D') => Action::Delete,
+            KeyCode::Char('E') => Action::EmptyTrash,
             KeyCode::Char('x') => Action::Command,
             KeyCode::Char('X') => Action::PreferCommand,
             KeyCode::Char('i') => Action::Ignore,
@@ -769,6 +784,7 @@ impl Model {
             Action::ToggleExpandAll => {}
             Action::Trash => self.ask(JobAction::Trash),
             Action::Delete => self.ask(JobAction::Delete),
+            Action::EmptyTrash => self.ask_empty_trash(),
             Action::Command => self.ask(JobAction::Command),
             Action::PreferCommand => self.ask_prefer_command(),
             Action::Ignore => return self.exclude_targets(ExcludeKind::Ignore),
@@ -1120,6 +1136,29 @@ impl Model {
                 }
                 vec![Effect::Jobs(requests)]
             }
+            Pending::EmptyTrash { .. } => vec![Effect::Jobs(vec![JobRequest {
+                path: String::new(),
+                action: JobAction::EmptyTrash,
+            }])],
+        }
+    }
+
+    /// Asks before the Trash is emptied, or says why it cannot be.
+    fn ask_empty_trash(&mut self) {
+        match &self.trash {
+            None => self.message = Some("the Trash is not measured yet".into()),
+            Some(t) if !t.accessible => {
+                self.message =
+                    Some("dclean cannot read the Trash: give the terminal Full Disk Access".into());
+            }
+            Some(t) if t.items == 0 => self.message = Some("the Trash is empty".into()),
+            Some(t) => {
+                self.confirm = Some(Confirm {
+                    pending: Pending::EmptyTrash { items: t.items },
+                    bytes: t.bytes,
+                    typed: String::new(),
+                });
+            }
         }
     }
 
@@ -1172,6 +1211,7 @@ impl Model {
                 effects.extend([
                     Effect::Load(Load::Candidates),
                     Effect::Load(Load::Disk),
+                    Effect::Load(Load::Trash),
                     Effect::Load(Load::Analysis),
                 ]);
                 effects.extend(self.switch(self.tab));
@@ -1199,7 +1239,11 @@ impl Model {
                     return Vec::new();
                 }
                 // A cleanup changes the candidates, the tree, the free space, and the history.
-                let mut effects = vec![Effect::Load(Load::Candidates), Effect::Load(Load::Disk)];
+                let mut effects = vec![
+                    Effect::Load(Load::Candidates),
+                    Effect::Load(Load::Disk),
+                    Effect::Load(Load::Trash),
+                ];
                 effects.extend(
                     self.crumbs
                         .last()
@@ -1233,6 +1277,7 @@ impl Model {
             Loaded::Rules(r) => self.rules = Some(r),
             Loaded::History(h) => self.history = Some(h),
             Loaded::Disk(d) => self.disk = Some(d),
+            Loaded::Trash(t) => self.trash = Some(t),
             Loaded::Stale(s) => self.stale_projects = s,
             // A late answer for a folder that is no longer open is dropped.
             Loaded::Children(node, entries)
@@ -1450,6 +1495,55 @@ pub(crate) mod tests {
             }])]
         );
         assert!(m.confirm.is_none() && m.marked.is_empty());
+    }
+
+    fn trash(items: u64, accessible: bool) -> Loaded {
+        Loaded::Trash(TrashStatus {
+            bytes: items << 20,
+            items,
+            accessible,
+            dirs: vec!["/home/u/.local/share/Trash/files".into()],
+        })
+    }
+
+    #[test]
+    fn empty_trash_asks_with_size_and_count_and_needs_the_word() {
+        let mut m = scanned();
+        m.update(Action::Loaded(trash(3, true)));
+        press(&mut m, "E");
+        assert_eq!(
+            m.confirm.as_ref().map(|c| (&c.pending, c.bytes)),
+            Some((&Pending::EmptyTrash { items: 3 }, 3 << 20))
+        );
+        assert!(press(&mut m, "y").is_empty(), "y is not enough");
+        m.update(Action::Erase);
+        press(&mut m, DELETE_WORD);
+        assert_eq!(
+            m.update(Action::Enter),
+            vec![Effect::Jobs(vec![JobRequest {
+                path: String::new(),
+                action: JobAction::EmptyTrash,
+            }])]
+        );
+        assert!(m.reclaimable_bytes() >= 3 << 20);
+    }
+
+    #[test]
+    fn empty_trash_refuses_an_empty_or_unreadable_trash() {
+        let mut m = scanned();
+        m.update(Action::Loaded(trash(0, true)));
+        press(&mut m, "E");
+        assert!(m.confirm.is_none());
+        assert_eq!(m.message.as_deref(), Some("the Trash is empty"));
+        m.update(Action::Loaded(trash(2, false)));
+        press(&mut m, "E");
+        assert!(m.confirm.is_none());
+        assert!(
+            m.message
+                .as_deref()
+                .unwrap_or("")
+                .contains("Full Disk Access")
+        );
     }
 
     #[test]

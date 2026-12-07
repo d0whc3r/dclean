@@ -13,7 +13,7 @@ import { Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
 export function Overview() {
-  const { state, candidates, caches, disk, jobs } = useOverview()
+  const { state, candidates, caches, disk, trash, jobs } = useOverview()
 
   if (state?.summary == null) {
     return <NoScan />
@@ -39,6 +39,7 @@ export function Overview() {
         reclaimingBytes={reclaimingBytes}
         freedBytes={freedBytes}
         trashedBytes={trashedBytes}
+        trash={trash}
       />
       <StackPanel
         title="Disk"
@@ -51,7 +52,9 @@ export function Overview() {
             </span>
           )
         }
-        parts={disk === undefined ? [] : diskParts(disk, artifactBytes, cacheBytes)}
+        parts={
+          disk === undefined ? [] : diskParts(disk, artifactBytes, cacheBytes, trash?.bytes ?? 0)
+        }
       />
       <StackPanel
         title="By safety"

@@ -5,7 +5,7 @@ import { appsQuery } from '@/features/apps/queries'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { historyQuery } from '@/features/history/queries'
-import { DISK_QUERY_PREFIX, diskQuery } from '@/features/overview/queries'
+import { DISK_QUERY_PREFIX, diskQuery, trashQuery } from '@/features/overview/queries'
 import { rulesQuery } from '@/features/rules/queries'
 import { stateQuery } from '@/lib/section-queries'
 
@@ -64,7 +64,7 @@ describe('row decoration', () => {
 })
 
 describe('invalidation', () => {
-  it('reads again the state, lists, tree, rules, history, and disk after a job that ran', () => {
+  it('reads again the state, lists, tree, rules, history, disk, and Trash after a job that ran', () => {
     expect(jobInvalidations(job({ state: 'done' }), true)).toEqual([
       ['state'],
       ['candidates'],
@@ -73,9 +73,10 @@ describe('invalidation', () => {
       ['rules'],
       ['history'],
       ['disk'],
+      ['trash'],
     ])
     expect(jobInvalidations(job({ state: 'failed' }), true)).toContainEqual(['caches'])
-    expect(jobInvalidations(job({ state: 'cancelled', action: 'command' }), true)).toHaveLength(7)
+    expect(jobInvalidations(job({ state: 'cancelled', action: 'command' }), true)).toHaveLength(8)
   })
 
   it('names the keys of the real queries', () => {
@@ -87,6 +88,7 @@ describe('invalidation', () => {
       rulesQuery.queryKey,
       historyQuery.queryKey,
       DISK_QUERY_PREFIX,
+      trashQuery.queryKey,
     ]
     expect(jobInvalidations(job({ state: 'done' }), true)).toEqual(keys)
     expect(diskQuery('/root').queryKey[0]).toBe(DISK_QUERY_PREFIX[0])
@@ -99,7 +101,19 @@ describe('invalidation', () => {
       appsQuery.queryKey,
       historyQuery.queryKey,
       DISK_QUERY_PREFIX,
+      trashQuery.queryKey,
     ])
+  })
+
+  it('reads the state, history, disk, and Trash again after an empty-trash job', () => {
+    const empty = job({ path: '/home/u/.Trash', action: 'empty_trash', state: 'done' })
+    expect(jobInvalidations(empty, true)).toEqual([
+      stateQuery.queryKey,
+      historyQuery.queryKey,
+      DISK_QUERY_PREFIX,
+      trashQuery.queryKey,
+    ])
+    expect(jobMessage({ ...empty, freed_bytes: 2048 })).toBe('Emptied the Trash, 2.0 KiB freed.')
   })
 
   it('reads nothing again for a job that never ran or has not ended', () => {

@@ -202,6 +202,12 @@ struct DiskArgs {
 }
 
 #[derive(Deserialize)]
+struct TrashArgs {
+    #[serde(default)]
+    refresh: bool,
+}
+
+#[derive(Deserialize)]
 struct RootArgs {
     root: Option<String>,
 }
@@ -318,6 +324,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage(args::<DiskArgs>(value)?.path.as_deref())?),
+        "trash_status" => reply(app.trash_status(args::<TrashArgs>(value)?.refresh)),
         "history" => reply(app.history(&args::<HistoryArgs>(value)?.filter.unwrap_or_default())?),
         "analysis" => {
             reply(app.analysis(&args::<AnalysisArgs>(value)?.filter.unwrap_or_default())?)

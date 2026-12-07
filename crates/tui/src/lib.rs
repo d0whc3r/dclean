@@ -96,6 +96,7 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     model.scanning = true;
     perform(Effect::Scan(root), &app, &tx);
     perform(Effect::Load(Load::Disk), &app, &tx);
+    perform(Effect::Load(Load::Trash), &app, &tx);
     let result = event_loop(&mut terminal, &mut model, &app, &rx, &tx, &stop);
     if mouse {
         let _ = execute!(stdout(), DisableMouseCapture);
@@ -215,6 +216,7 @@ fn load(app: &App, load: Load) -> Loaded {
         Load::Rules => app.list_rules().map(Loaded::Rules),
         Load::History => app.history(&filter).map(Loaded::History),
         Load::Disk => app.disk_usage(None).map(Loaded::Disk),
+        Load::Trash => Ok(Loaded::Trash(app.trash_status(false))),
         Load::Analysis => app.analysis(&AnalysisFilter::default()).map(|a| {
             Loaded::Stale(
                 a.stale

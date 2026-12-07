@@ -469,6 +469,22 @@ mod tests {
         assert!(still_there);
     }
 
+    /// Emptying the Trash deletes for good, so only the user starts it, from the UI, TUI, or CLI.
+    #[test]
+    fn no_tool_empties_the_trash() {
+        let tools: Vec<String> = Server::tool_router()
+            .list_all()
+            .into_iter()
+            .map(|t| format!("{} {}", t.name, t.description.unwrap_or_default()).to_lowercase())
+            .collect();
+        assert!(
+            tools
+                .iter()
+                .all(|t| !t.contains("empty") && !t.contains("purge")),
+            "{tools:?}"
+        );
+    }
+
     #[tokio::test]
     async fn apps_tools_read_and_uninstall_needs_allow_trash() {
         let dir = temp_dir("apps");

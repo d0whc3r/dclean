@@ -25,6 +25,7 @@ export const commands = {
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (path: string | null, options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", { path }, options)),
+	trashStatus: (refresh: boolean, options?: InvokeOptions) => typedError<TrashStatus, AppError>(__TAURI_INVOKE("trash_status", { refresh }, options)),
 	history: (filter: HistoryFilter | null, options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", { filter }, options)),
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
@@ -271,7 +272,9 @@ export type JobAction = "trash" | "delete" |
 /**  The clean command of the rule. */
 "command" | 
 /**  Moves an item of the last uninstall plan of its app (`plan_uninstall`) to the Trash. */
-"uninstall";
+"uninstall" | 
+/**  Empties the Trash of the user. The path of the request is ignored. */
+"empty_trash";
 
 /**  One item of `start_jobs`. */
 export type JobRequest = {
@@ -409,6 +412,21 @@ export type StaleProject = {
 	project: string,
 	cleanable_bytes: number,
 	days_unchanged: number,
+};
+
+/**  The measure of the Trash folders. */
+export type TrashStatus = {
+	/**  Allocated size on disk of the trashed entries, in bytes. */
+	bytes: number,
+	/**  The count of trashed entries at the top of each Trash folder. */
+	items: number,
+	/**
+	 *  False when a Trash folder exists but cannot be read, for example without Full Disk
+	 *  Access on macOS.
+	 */
+	accessible: boolean,
+	/**  The Trash folders that were measured. */
+	dirs: string[],
 };
 
 export type TreeEntry = {

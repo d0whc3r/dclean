@@ -1,4 +1,4 @@
-import type { DiskUsage } from '@dclean/api'
+import type { DiskUsage, TrashStatus } from '@dclean/api'
 import { buttonVariants } from '@dclean/ui/components/button'
 import { PopoverContent, PopoverTitle } from '@dclean/ui/components/popover'
 import { useQuery } from '@tanstack/react-query'
@@ -8,18 +8,20 @@ import { Swatch } from '@/components/data'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { diskParts } from '@/features/overview/parts'
-import { formatBytes, sumSizes } from '@/lib/format'
+import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 /** Popover content for the persistent disk meter: segmented bar, breakdown, and quick links. */
 export function DiskBreakdown({
   disk,
   pct,
   cleanableBytes,
+  trash,
   onNavigate,
 }: {
   disk: DiskUsage
   pct: number
   cleanableBytes: number | undefined
+  trash: TrashStatus | undefined
   onNavigate: () => void
 }) {
   // Disabled observers read the cached lists and never fetch them, so the meter starts no cache
@@ -28,7 +30,7 @@ export function DiskBreakdown({
   const { data: caches } = useQuery({ ...cachesQuery, enabled: false })
   const artifactBytes = candidates === undefined ? cleanableBytes : sumSizes(candidates)
   const cacheBytes = caches === undefined ? undefined : sumSizes(caches)
-  const parts = diskParts(disk, artifactBytes ?? 0, cacheBytes ?? 0)
+  const parts = diskParts(disk, artifactBytes ?? 0, cacheBytes ?? 0, trash?.bytes ?? 0)
   return (
     <PopoverContent className="grid w-80 gap-3">
       <div className="flex items-baseline justify-between gap-2">
@@ -54,42 +56,23 @@ export function DiskBreakdown({
           ))}
       </div>
       <dl className="m-0 grid gap-1.5 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <dt className="text-muted-foreground">Total</dt>
-          <dd className="m-0 measured text-foreground">{formatBytes(disk.total_bytes)}</dd>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <dt className="text-muted-foreground">Used</dt>
-          <dd className="m-0 measured text-foreground">
-            {formatBytes(disk.used_bytes)} <span className="text-muted-foreground">({pct}%)</span>
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <dt className="flex items-center gap-1.5 text-muted-foreground">
-            <Swatch color="var(--color-mark-free)" />
-            Free
-          </dt>
-          <dd className="m-0 measured text-foreground">{formatBytes(disk.free_bytes)}</dd>
-        </div>
+        <Row label="Total">{formatBytes(disk.total_bytes)}</Row>
+        <Row label="Used">
+          {formatBytes(disk.used_bytes)} <span className="text-muted-foreground">({pct}%)</span>
+        </Row>
+        <Row label="Free" color="var(--color-mark-free)">
+          {formatBytes(disk.free_bytes)}
+        </Row>
         <div className="my-1 border-t" />
-        <div className="flex items-center justify-between gap-2">
-          <dt className="flex items-center gap-1.5 text-muted-foreground">
-            <Swatch color="var(--color-primary)" />
-            Reclaimable artifacts
-          </dt>
-          <dd className="m-0 measured text-foreground">
-            {artifactBytes === undefined ? 'Not scanned' : formatBytes(artifactBytes)}
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <dt className="flex items-center gap-1.5 text-muted-foreground">
-            <Swatch color="var(--color-info)" />
-            Tool caches
-          </dt>
-          <dd className="m-0 measured text-foreground">
-            {cacheBytes === undefined ? 'Not measured' : formatBytes(cacheBytes)}
-          </dd>
-        </div>
+        <Row label="Reclaimable artifacts" color="var(--color-primary)">
+          {artifactBytes === undefined ? 'Not scanned' : formatBytes(artifactBytes)}
+        </Row>
+        <Row label="Tool caches" color="var(--color-info)">
+          {cacheBytes === undefined ? 'Not measured' : formatBytes(cacheBytes)}
+        </Row>
+        <Row label="Trash" color="var(--color-mark-trash)">
+          {trashText(trash)}
+        </Row>
       </dl>
       <div className="flex items-center gap-2 border-t pt-2">
         <Link
@@ -108,5 +91,35 @@ export function DiskBreakdown({
         </Link>
       </div>
     </PopoverContent>
+  )
+}
+
+function trashText(trash: TrashStatus | undefined): string {
+  if (trash === undefined) {
+    return 'Not measured'
+  }
+  if (!trash.accessible) {
+    return 'No access'
+  }
+  return `${formatBytes(trash.bytes)}, ${formatCount(trash.items)} ${trash.items === 1 ? 'item' : 'items'}`
+}
+
+function Row({
+  label,
+  color,
+  children,
+}: {
+  label: string
+  color?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <dt className="flex items-center gap-1.5 text-muted-foreground">
+        {color !== undefined && <Swatch color={color} />}
+        {label}
+      </dt>
+      <dd className="m-0 measured text-foreground">{children}</dd>
+    </div>
   )
 }

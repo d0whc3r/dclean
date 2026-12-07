@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { HardDrive } from 'lucide-react'
 import { useState } from 'react'
 
-import { diskQuery } from '@/features/overview/queries'
+import { diskQuery, trashQuery } from '@/features/overview/queries'
 import { formatBytes } from '@/lib/format'
 
 import { diskTone, usedPercent, volumeLabel, type DiskTone } from './disk-meter'
@@ -27,6 +27,7 @@ const ICON_CLASS: Record<DiskTone, string> = {
 export function DiskMeter({ state }: { state: AppState }) {
   const [open, setOpen] = useState(false)
   const { data: disk } = useQuery(diskQuery(state.root))
+  const { data: trash } = useQuery(trashQuery)
 
   if (disk === undefined) {
     return null
@@ -64,6 +65,7 @@ export function DiskMeter({ state }: { state: AppState }) {
         disk={disk}
         pct={pct}
         cleanableBytes={state.summary?.cleanable_bytes}
+        trash={trash}
         onNavigate={() => setOpen(false)}
       />
     </Popover>

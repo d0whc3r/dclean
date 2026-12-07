@@ -1,6 +1,7 @@
 mod clean;
 mod config;
 mod rules;
+mod trash;
 mod tree;
 mod worktree;
 
@@ -15,6 +16,7 @@ pub use config::{
 };
 use rules::load_rules;
 pub use rules::{Rule, RuleFile, Safety, all_rules};
+pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{Tree, scan, scan_with};
 
 #[derive(Debug, thiserror::Error)]

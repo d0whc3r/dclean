@@ -28,6 +28,7 @@ import type {
   Plan,
   RuleView,
   ScanProgress,
+  TrashStatus,
   TreeEntry,
 } from './bindings.ts'
 
@@ -246,6 +247,7 @@ export const api = {
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   getConfig: () => call<ConfigView>('get_config'),
   diskUsage: (path: string | null = null) => call<DiskUsage>('disk_usage', { path }),
+  trashStatus: (refresh = false) => call<TrashStatus>('trash_status', { refresh }),
   history: (filter: HistoryFilter = {}) => call<HistoryEntry[]>('history', { filter }),
   analysis: (filter: AnalysisFilter = {}) => call<Analysis>('analysis', { filter }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
