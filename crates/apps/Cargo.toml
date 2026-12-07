@@ -9,7 +9,6 @@ publish.workspace = true
 dclean-core.workspace = true
 serde.workspace = true
 specta.workspace = true
-trash.workspace = true
 plist = "1.10"
 
 [lints]

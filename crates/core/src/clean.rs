@@ -164,6 +164,16 @@ fn verify(candidate: &Candidate) -> Result<(), Error> {
     Ok(())
 }
 
+/// Moves `path` to the Trash, one move at a time: on macOS two Finder moves at the
+/// same time can fail with error -47 ("in use").
+pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+    static TRASH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = TRASH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    trash::delete(path)
+}
+
 /// Removes the candidate folder. Never follows symlinks. Refuses a candidate of a
 /// command-only rule.
 pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
@@ -176,7 +186,7 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
     }
     verify(candidate)?;
     match method {
-        Method::Trash => trash::delete(&candidate.path).map_err(|e| Error::Other(e.to_string())),
+        Method::Trash => move_to_trash(&candidate.path).map_err(|e| Error::Other(e.to_string())),
         Method::Delete => {
             std::fs::remove_dir_all(&candidate.path).map_err(|e| Error::io(&candidate.path, e))
         }

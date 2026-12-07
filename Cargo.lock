@@ -931,7 +931,6 @@ dependencies = [
  "plist",
  "serde",
  "specta",
- "trash",
 ]
 
 [[package]]

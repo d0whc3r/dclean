@@ -411,7 +411,7 @@ fn trash_item(plan: &Plan, path: &Path) -> Result<(), String> {
     if meta.is_symlink() || meta.dev() != item.dev || meta.ino() != item.ino {
         return Err("changed since the plan; plan again before removing it".into());
     }
-    trash::delete(path).map_err(|e| e.to_string())
+    dclean_core::move_to_trash(path).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
