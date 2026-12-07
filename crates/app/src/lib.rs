@@ -32,6 +32,8 @@ struct Inner {
     emit: Emit,
     // ponytail: one lock for all state; scans and cleanups run outside it, so it is held only briefly.
     state: Mutex<State>,
+    /// Serializes the read-modify-write of config.toml, so the file write runs outside `state`.
+    config_write: Mutex<()>,
     /// Wakes the GUI link when the UI reports its state.
     ui_reported: Condvar,
 }
@@ -48,8 +50,14 @@ struct State {
     summary: Option<ScanSummary>,
     /// Project candidates of the last scan, largest first.
     found: Vec<Found>,
+    /// `(node, index in found)` for each project candidate, sorted by node.
+    marked: Vec<(u32, u32)>,
     /// Global caches of the last `list_caches`.
     caches: Vec<Found>,
+    /// Goes up when a scan, a rule change, or a config change makes `caches` stale.
+    cache_epoch: u64,
+    /// The `cache_epoch` at which `caches` was measured.
+    caches_measured: Option<u64>,
     /// Oldest first.
     history: Vec<HistoryEntry>,
     /// What the UI showed in its last report; `None` until a UI reports.
@@ -84,7 +92,16 @@ impl State {
         self.update_summary();
     }
 
+    /// Call after every change of `found`: updates `marked` and the summary.
     fn update_summary(&mut self) {
+        self.marked.clear();
+        self.marked.extend(
+            self.found
+                .iter()
+                .enumerate()
+                .filter_map(|(i, c)| Some((c.node?, i as u32))),
+        );
+        self.marked.sort_unstable_by_key(|m| m.0);
         if let Some(summary) = &mut self.summary {
             summary.cleanable_bytes = self.found.iter().map(|c| c.size).sum();
             summary.candidates = self.found.len() as u64;
@@ -157,18 +174,30 @@ impl App {
                 tree: None,
                 summary: None,
                 found: Vec::new(),
+                marked: Vec::new(),
                 caches: Vec::new(),
+                cache_epoch: 0,
+                caches_measured: None,
                 history: Vec::new(),
                 ui: None,
                 ui_reports: 0,
                 rules: None,
             }),
+            config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
         }))
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hold it from the read of the config to the update of `state`.
+    fn lock_config_write(&self) -> MutexGuard<'_, ()> {
+        self.0
+            .config_write
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Every rule, also the ones switched off, to describe the candidates.
@@ -183,17 +212,25 @@ impl App {
     /// Starts a scan of `root` (the first configured root when `None`) on a thread.
     /// A running scan is cancelled. The result comes as [`Event::ScanFinished`].
     pub fn start_scan(&self, root: Option<String>) -> Result<(), AppError> {
-        let (root, config, rules, cancel, generation) = {
+        let root = match root {
+            Some(r) => expand_home(&r),
+            None => expand_home(
+                self.lock()
+                    .config
+                    .scan
+                    .roots
+                    .first()
+                    .map_or("~", String::as_str),
+            ),
+        };
+        let root = root
+            .canonicalize()
+            .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
+        // A scan reads rules.d again, so a rule file edited by hand takes effect.
+        let book = all_rules(&self.0.dir.join("rules.d"))?;
+        let (config, rules, cancel, generation) = {
             let mut st = self.lock();
-            let root = match root {
-                Some(r) => expand_home(&r),
-                None => expand_home(st.config.scan.roots.first().map_or("~", String::as_str)),
-            };
-            let root = root
-                .canonicalize()
-                .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
-            // A scan reads rules.d again, so a rule file edited by hand takes effect.
-            st.rules = None;
+            st.rules = Some(book);
             let rules = st.enabled_rules(&self.0.dir)?;
             st.cancel.store(true, Ordering::Relaxed);
             st.cancel = Arc::default();
@@ -205,8 +242,9 @@ impl App {
             st.tree = None;
             st.summary = None;
             st.found.clear();
+            st.marked.clear();
+            st.cache_epoch += 1;
             (
-                root,
                 st.config.clone(),
                 rules,
                 Arc::clone(&st.cancel),
@@ -282,12 +320,8 @@ impl App {
         let st = self.lock();
         let tree = st.tree()?;
         node_exists(tree, node)?;
-        let mut marked: Vec<(u32, u64, &str)> = st
-            .found
-            .iter()
-            .filter_map(|c| Some((c.node?, c.size, c.rule_id.as_str())))
-            .collect();
-        marked.sort_unstable_by_key(|m| m.0);
+        let marked = &st.marked;
+        let found = |m: &(u32, u32)| &st.found[m.1 as usize];
         let mut entries: Vec<TreeEntry> = tree
             .children(node)
             .map(|i| {
@@ -297,7 +331,7 @@ impl App {
                 let ecosystem = marked
                     .get(from)
                     .filter(|m| m.0 == i)
-                    .and_then(|m| rules.iter().find(|r| r.id == m.2))
+                    .and_then(|m| rules.iter().find(|r| r.id == found(m).rule_id))
                     .map(|r| r.ecosystem.clone());
                 TreeEntry {
                     node: i,
@@ -305,7 +339,7 @@ impl App {
                     size: n.size,
                     is_dir: n.is_dir,
                     descendants: n.descendants,
-                    cleanable_bytes: marked[from..to].iter().map(|m| m.1).sum(),
+                    cleanable_bytes: marked[from..to].iter().map(|m| found(m).size).sum(),
                     ecosystem,
                 }
             })
@@ -341,17 +375,27 @@ impl App {
         Ok(self.lock().found.iter().map(|c| view(c, &rules)).collect())
     }
 
-    /// Measures the global caches that exist now, largest first.
+    /// The global caches that exist, largest first. Measured once per scan, and again after a
+    /// rule or config change.
     pub fn list_caches(&self) -> Result<Vec<Candidate>, AppError> {
-        let (config, enabled) = {
-            let mut st = self.lock();
-            (st.config.clone(), st.enabled_rules(&self.0.dir)?)
-        };
-        let caches = cache_candidates(&enabled, &config);
         let rules = self.rule_book()?;
-        let views = caches.iter().map(|c| view(c, &rules)).collect();
-        self.lock().caches = caches;
-        Ok(views)
+        loop {
+            let (config, enabled, epoch) = {
+                let mut st = self.lock();
+                if st.caches_measured == Some(st.cache_epoch) {
+                    return Ok(st.caches.iter().map(|c| view(c, &rules)).collect());
+                }
+                let enabled = st.enabled_rules(&self.0.dir)?;
+                (st.config.clone(), enabled, st.cache_epoch)
+            };
+            let caches = cache_candidates(&enabled, &config);
+            let mut st = self.lock();
+            // A change during the measure makes it stale, so the loop measures again.
+            if st.cache_epoch == epoch {
+                st.caches = caches;
+                st.caches_measured = Some(epoch);
+            }
+        }
     }
 
     pub fn list_rules(&self) -> Result<Vec<RuleView>, AppError> {
@@ -464,8 +508,8 @@ impl App {
 
     /// Adds `path` to `protected` or `ignored` in config.toml and drops the candidates it excludes.
     pub fn exclude_path(&self, path: &str, kind: ExcludeKind) -> Result<(), AppError> {
-        let mut st = self.lock();
-        let mut config = st.config.clone();
+        let _write = self.lock_config_write();
+        let mut config = self.lock().config.clone();
         let list = match kind {
             ExcludeKind::Protect => &mut config.protected,
             ExcludeKind::Ignore => &mut config.ignored,
@@ -473,11 +517,14 @@ impl App {
         if !list.iter().any(|p| p == path) {
             list.push(path.into());
         }
+        let rules = all_rules(&self.0.dir.join("rules.d"))?;
         config.save_to(&self.0.dir)?;
+        let mut st = self.lock();
         st.found.retain(|c| !config.is_excluded(&c.path));
         st.caches.retain(|c| !config.is_excluded(&c.path));
         st.config = config;
-        st.rules = None;
+        st.rules = Some(rules);
+        st.cache_epoch += 1;
         st.update_summary();
         Ok(())
     }
@@ -497,19 +544,22 @@ impl App {
                 "the rule {id} is off in its file in rules.d: set enabled = true there"
             )));
         }
-        let mut st = self.lock();
-        let mut config = st.config.clone();
+        let _write = self.lock_config_write();
+        let mut config = self.lock().config.clone();
         config.rules.disabled.retain(|d| d != id);
         if !enabled {
             config.rules.disabled.push(id.into());
         }
+        let rules = all_rules(&self.0.dir.join("rules.d"))?;
         config.save_to(&self.0.dir)?;
+        let mut st = self.lock();
         if !enabled {
             st.found.retain(|c| c.rule_id != id);
             st.caches.retain(|c| c.rule_id != id);
         }
         st.config = config;
-        st.rules = None;
+        st.rules = Some(rules);
+        st.cache_epoch += 1;
         st.update_summary();
         Ok(())
     }
@@ -634,6 +684,89 @@ mod tests {
             "the cache must hide a new rule file until a reload"
         );
         assert!(reloaded, "a reload must read the new rule file");
+    }
+
+    #[test]
+    fn concurrent_config_changes_are_all_saved() {
+        let dir = std::env::temp_dir().join(format!("dclean-config-race-{}", std::process::id()));
+        let app = App::new(Config::default(), dir.clone(), Arc::new(|_| {}));
+        let ids: Vec<String> = app
+            .list_rules()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        let paths: Vec<String> = (0..ids.len()).map(|i| format!("/excluded/{i}")).collect();
+
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for p in &paths {
+                    app.exclude_path(p, ExcludeKind::Ignore).unwrap();
+                }
+            });
+            s.spawn(|| {
+                for id in &ids {
+                    app.set_rule_enabled(id, false).unwrap();
+                }
+            });
+        });
+        let saved = Config::load_from(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(paths.iter().all(|p| saved.ignored.contains(p)));
+        assert!(ids.iter().all(|id| saved.rules.disabled.contains(id)));
+    }
+
+    #[test]
+    fn caches_are_measured_once_per_scan() {
+        let dir = std::env::temp_dir().join(format!("dclean-caches-{}", std::process::id()));
+        let cache = dir.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::write(cache.join("a"), vec![1u8; 4096]).unwrap();
+        std::fs::write(
+            dir.join("config/rules.d/tmp.toml"),
+            format!(
+                "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\"]\n",
+                cache.display()
+            ),
+        )
+        .unwrap();
+        // Keeps the real caches in the home folder out of the test.
+        let config = Config {
+            protected: vec!["~".into()],
+            ..Config::default()
+        };
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let Event::ScanFinished(_) = e {
+                tx.lock().unwrap().send(()).unwrap();
+            }
+        });
+        let app = App::new(config, dir.join("config"), emit);
+        let size = |app: &App| {
+            app.list_caches()
+                .unwrap()
+                .iter()
+                .find(|c| c.rule_id == "tmp-cache")
+                .unwrap()
+                .size
+        };
+
+        let first = size(&app);
+        std::fs::write(cache.join("b"), vec![1u8; 4 * 4096]).unwrap();
+        let cached = size(&app);
+        app.start_scan(Some(cache.display().to_string())).unwrap();
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let after_scan = size(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(first, cached, "a second call must not measure again");
+        assert!(
+            after_scan > first,
+            "a scan must make the next call measure again"
+        );
     }
 
     #[test]

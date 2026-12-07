@@ -28,7 +28,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. |
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
 | `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. |
-| `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on each call. |
+| `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on the first call after a scan, a rule switch, or an exclusion; later calls return the same result. |
 | `list_rules` | none | `RuleView[]` | The enabled and disabled rules, with how much each one found in the last scan. |
 | `clean` | `{ paths: string[], method: 'trash' \| 'delete' }` | `CleanResult[]` | Cleans candidates of the last scan or the caches. A path that is not a candidate is refused. |
 | `run_clean_command` | `{ path: string }` | `CommandOutput` | Runs the official clean command of the rule of that candidate. |

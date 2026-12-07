@@ -37,7 +37,7 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 #[specta::specta]
 async fn get_state(app: State<'_, App>) -> Result<AppState, AppError> {
-    Ok(app.get_state())
+    blocking(&app, |a| Ok(a.get_state())).await
 }
 
 #[tauri::command]
@@ -49,8 +49,11 @@ async fn start_scan(app: State<'_, App>, root: Option<String>) -> Result<(), App
 #[tauri::command]
 #[specta::specta]
 async fn cancel_scan(app: State<'_, App>) -> Result<(), AppError> {
-    app.cancel_scan();
-    Ok(())
+    blocking(&app, |a| {
+        a.cancel_scan();
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -62,7 +65,7 @@ async fn list_children(app: State<'_, App>, node: u32) -> Result<Vec<TreeEntry>,
 #[tauri::command]
 #[specta::specta]
 async fn node_path(app: State<'_, App>, node: u32) -> Result<Vec<PathCrumb>, AppError> {
-    app.node_path(node)
+    blocking(&app, move |a| a.node_path(node)).await
 }
 
 #[tauri::command]
@@ -118,7 +121,7 @@ async fn set_rule_enabled(app: State<'_, App>, id: String, enabled: bool) -> Res
 #[tauri::command]
 #[specta::specta]
 async fn get_config(app: State<'_, App>) -> Result<ConfigView, AppError> {
-    Ok(app.get_config())
+    blocking(&app, |a| Ok(a.get_config())).await
 }
 
 #[tauri::command]
@@ -130,14 +133,17 @@ async fn disk_usage(app: State<'_, App>) -> Result<DiskUsage, AppError> {
 #[tauri::command]
 #[specta::specta]
 async fn history(app: State<'_, App>) -> Result<Vec<HistoryEntry>, AppError> {
-    Ok(app.history())
+    blocking(&app, |a| Ok(a.history())).await
 }
 
 #[tauri::command]
 #[specta::specta]
 async fn report_ui_state(app: State<'_, App>, state: GuiState) -> Result<(), AppError> {
-    app.report_ui_state(state);
-    Ok(())
+    blocking(&app, move |a| {
+        a.report_ui_state(state);
+        Ok(())
+    })
+    .await
 }
 
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
