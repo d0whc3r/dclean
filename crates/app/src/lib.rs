@@ -10,8 +10,8 @@ mod types;
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -697,10 +697,13 @@ impl App {
         }
     }
 
-    /// Total, used, and free bytes of the volume of the root, from `df`.
-    pub fn disk_usage(&self) -> Result<DiskUsage, AppError> {
-        let root = self.lock().root.clone();
-        disk_usage_of(&root)
+    /// Total, used, and free bytes of the volume of `path`, or of the root when `None`.
+    pub fn disk_usage(&self, path: Option<&str>) -> Result<DiskUsage, AppError> {
+        let path = match path {
+            Some(p) => expand_home(p),
+            None => self.lock().root.clone(),
+        };
+        disk_usage_of(&path)
     }
 
     /// The cleanups that match `filter`, newest first, from `history.db`.
@@ -709,18 +712,26 @@ impl App {
     }
 }
 
-/// Total, used, and free bytes of the volume of `path`, from `df`.
+/// Total, used, and free bytes of the volume of `path`, from statvfs, and its mount point.
 pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
-    let output = Command::new("df").arg("-kP").arg(path).output()?;
-    if !output.status.success() {
-        return Err(AppError::new(format!(
-            "df {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
-    parse_df(&String::from_utf8_lossy(&output.stdout))
-        .ok_or_else(|| AppError::new("cannot read the output of df"))
+    let fail = |e: &dyn std::fmt::Display| AppError::new(format!("{}: {e}", path.display()));
+    let path = path.canonicalize().map_err(|e| fail(&e))?;
+    let vfs = rustix::fs::statvfs(&path).map_err(|e| fail(&e))?;
+    let block = vfs.f_frsize;
+    // The mount point is the highest folder on the same device.
+    let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+    let here = dev(&path);
+    let mount = path
+        .ancestors()
+        .take_while(|p| dev(p) == here)
+        .last()
+        .unwrap_or(&path);
+    Ok(DiskUsage {
+        total_bytes: vfs.f_blocks * block,
+        used_bytes: vfs.f_blocks.saturating_sub(vfs.f_bfree) * block,
+        free_bytes: vfs.f_bavail * block,
+        mount: mount.display().to_string(),
+    })
 }
 
 /// The totals of the last scan of `root`, for `scan_snapshots`.
@@ -761,19 +772,6 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
             .and(c.path.parent())
             .map(|p| p.display().to_string()),
     }
-}
-
-/// Parses the POSIX output of `df -kP`: a header line, then one line in 1024-byte blocks.
-fn parse_df(text: &str) -> Option<DiskUsage> {
-    let line = text.lines().nth(1)?;
-    let fields: Vec<&str> = line.split_whitespace().collect();
-    let kib = |i: usize| fields.get(i)?.parse::<u64>().ok().map(|v| v * 1024);
-    Some(DiskUsage {
-        total_bytes: kib(1)?,
-        used_bytes: kib(2)?,
-        free_bytes: kib(3)?,
-        mount: fields.get(5..).filter(|m| !m.is_empty())?.join(" "),
-    })
 }
 
 /// Formats a time as RFC 3339 in UTC, for example "2026-12-07T10:00:00Z".
@@ -958,13 +956,14 @@ mod tests {
     }
 
     #[test]
-    fn parse_df_reads_posix_output() {
-        let out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
-                   /dev/disk3s1 100 40 60 40% /System/Volumes/My Data\n";
-        let usage = parse_df(out).unwrap();
-        assert_eq!(usage.total_bytes, 102_400);
-        assert_eq!(usage.free_bytes, 61_440);
-        assert_eq!(usage.mount, "/System/Volumes/My Data");
+    fn disk_usage_of_reads_the_volume_of_a_path() {
+        let usage = disk_usage_of(&std::env::temp_dir()).unwrap();
+        let missing = disk_usage_of(Path::new("/no/such/dclean/path"));
+
+        assert!(usage.total_bytes > 0);
+        assert!(usage.used_bytes + usage.free_bytes <= usage.total_bytes);
+        assert!(Path::new(&usage.mount).is_absolute());
+        assert!(missing.is_err());
     }
 
     #[test]

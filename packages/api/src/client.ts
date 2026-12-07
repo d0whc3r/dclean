@@ -239,7 +239,7 @@ export const api = {
   excludePath: (path: string, kind: ExcludeKind) => call<null>('exclude_path', { path, kind }),
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   getConfig: () => call<ConfigView>('get_config'),
-  diskUsage: () => call<DiskUsage>('disk_usage'),
+  diskUsage: (path: string | null = null) => call<DiskUsage>('disk_usage', { path }),
   history: (filter: HistoryFilter = {}) => call<HistoryEntry[]>('history', { filter }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */

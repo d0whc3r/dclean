@@ -145,8 +145,8 @@ async fn get_config(app: State<'_, App>) -> Result<ConfigView, AppError> {
 
 #[tauri::command]
 #[specta::specta]
-async fn disk_usage(app: State<'_, App>) -> Result<DiskUsage, AppError> {
-    blocking(&app, App::disk_usage).await
+async fn disk_usage(app: State<'_, App>, path: Option<String>) -> Result<DiskUsage, AppError> {
+    blocking(&app, move |a| a.disk_usage(path.as_deref())).await
 }
 
 #[tauri::command]

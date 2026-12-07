@@ -196,6 +196,12 @@ async fn call(State(s): State<Shared>, Path(command): Path<String>, body: Bytes)
 }
 
 #[derive(Deserialize)]
+struct DiskArgs {
+    #[serde(default)]
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct RootArgs {
     root: Option<String>,
 }
@@ -298,7 +304,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             reply(app.set_rule_enabled(&a.id, a.enabled)?)
         }
         "get_config" => reply(app.get_config()),
-        "disk_usage" => reply(app.disk_usage()?),
+        "disk_usage" => reply(app.disk_usage(args::<DiskArgs>(value)?.path.as_deref())?),
         "history" => reply(app.history(&args::<HistoryArgs>(value)?.filter.unwrap_or_default())?),
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
