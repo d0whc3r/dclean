@@ -11,9 +11,9 @@ sidebar:
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `scan` | `path` | The total size, the entry count, the unreadable count, the 20 biggest children, and the cleanable artifacts (path, size in bytes, `rule_id`, safety). |
-| `list_caches` | none | The global tool caches that exist on this machine (path, size in bytes, `rule_id`, safety), largest first. |
-| `list_rules` | none | The enabled rules: id, name, ecosystem, safety, markers, dirs, paths, `clean_cmd`, restore. |
+| `scan` | `path` | The summary (`total_bytes`, `entries`, `unreadable`, `cleanable_bytes`, `candidates`), the 20 biggest children, and the cleanable artifacts (path, size in bytes, `rule_id`, safety, restore). |
+| `list_caches` | none | The global tool caches that exist on this machine (path, size in bytes, `rule_id`, safety, restore), largest first. |
+| `list_rules` | none | Every rule, also the disabled ones: id, name, ecosystem, safety, kind, markers, dirs, paths, `clean_cmd`, restore, `enabled`, and what the last scan found. |
 | `explain_path` | `path` | The rule that matches the path, its safety and restore text, its size in the last scan, and whether the config protects or ignores it. |
 
 ## Write tools
@@ -21,7 +21,7 @@ sidebar:
 | Tool | Arguments | Effect |
 | --- | --- | --- |
 | `propose_rule` | `id`, `name`, `ecosystem`, `safety`, `markers`, `dirs`, `paths`, `clean_cmd`, `restore` | Writes `rules.d/proposed-<id>.toml` with `enabled = false`. A project rule needs `markers` and `dirs`. A global rule needs `paths`. It never overwrites a file. |
-| `trash` | `paths` | Moves candidates of the last `scan` or `list_caches` to the Trash. Works only when `allow_trash = true`. Returns the result for each path and the bytes freed. |
+| `trash` | `paths` | Moves candidates of the last `scan` or `list_caches` to the Trash. Works only when `allow_trash = true`. Records each cleanup in the history of the app. Returns the result for each path and the bytes freed. |
 
 ## GUI tools
 

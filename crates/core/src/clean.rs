@@ -147,7 +147,9 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
         })
         .ok_or_else(|| refuse("no enabled rule matches it"))?;
     let size = scan(&path).map_err(|e| Error::io(&path, e))?.nodes[0].size;
-    let mut candidate = Candidate::new(path.clone(), size, rule).ok_or_else(|| refuse("gone"))?;
+    let marker_path = marker.as_ref().map(|m| parent.join(m));
+    let mut candidate = Candidate::new(path.clone(), size, rule, marker_path.as_deref())
+        .ok_or_else(|| refuse("gone, or below the min_size or min_age_days of the rule"))?;
     candidate.marker = marker;
     Ok(candidate)
 }

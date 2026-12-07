@@ -15,13 +15,16 @@ Find and clean developer caches and build artifacts
 Usage: dclean <COMMAND>
 
 Commands:
-  scan    Scan a directory: show the biggest entries and the artifacts that can be cleaned
-  caches  Show the size of the global tool caches that exist on this machine
-  rules   List the enabled cleanup rules (built-in plus rules.d)
-  mcp     Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
-  web     Serve the dclean UI on 127.0.0.1 and open it in the browser
-  config  Show or create the configuration
-  help    Print this message or the help of the given subcommand(s)
+  scan     Scan a directory: show the biggest entries and the artifacts that can be cleaned
+  clean    Clean artifact folders or global caches, without a full scan. An enabled rule must match each path. The Trash is the default
+  caches   Show the size of the global tool caches that exist on this machine
+  rules    List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one
+  history  Show the cleanups of this process. The history is not kept between runs yet, so a new `dclean` process starts with an empty history
+  df       Show the total, used, and free space of the volume of a folder
+  mcp      Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
+  web      Serve the dclean UI on 127.0.0.1 and open it in the browser
+  config   Show or change the configuration
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help
@@ -39,8 +42,39 @@ Arguments:
   [PATH]  Folder to scan. Defaults to the first of `scan.roots` in the config
 
 Options:
+      --at <AT>    Show the entries of this folder inside the scan instead of the root. A relative path starts at the scanned folder
   -t, --top <TOP>  Number of entries to show in each list [default: 15]
+      --json       Print JSON: the state, the entries, and the candidates
   -h, --help       Print help
+```
+
+### `dclean clean`
+
+```text
+Clean artifact folders or global caches, without a full scan. An enabled rule must match each path. The Trash is the default
+
+Usage: dclean clean [OPTIONS] <PATHS>...
+
+Arguments:
+  <PATHS>...
+
+
+Options:
+      --method <METHOD>
+          Possible values:
+          - trash:  Move to the Trash
+          - delete: Delete permanently
+
+          [default: trash]
+
+      --command
+          Run the official clean command of the rule instead, for example `cargo clean`
+
+      --yes
+          Do not ask before a permanent delete
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `dclean caches`
@@ -48,18 +82,80 @@ Options:
 ```text
 Show the size of the global tool caches that exist on this machine
 
-Usage: dclean caches
+Usage: dclean caches [OPTIONS]
 
 Options:
+      --json
   -h, --help  Print help
 ```
 
 ### `dclean rules`
 
 ```text
-List the enabled cleanup rules (built-in plus rules.d)
+List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one
 
-Usage: dclean rules
+Usage: dclean rules [OPTIONS] [COMMAND]
+
+Commands:
+  enable   Switch a rule on: remove it from `[rules] disabled` in config.toml
+  disable  Switch a rule off: add it to `[rules] disabled` in config.toml
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --scan <SCAN>  Scan this folder and measure the global caches first, so the found counts are filled
+      --json
+  -h, --help         Print help
+```
+
+#### `dclean rules enable`
+
+```text
+Switch a rule on: remove it from `[rules] disabled` in config.toml
+
+Usage: dclean rules enable <ID>
+
+Arguments:
+  <ID>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean rules disable`
+
+```text
+Switch a rule off: add it to `[rules] disabled` in config.toml
+
+Usage: dclean rules disable <ID>
+
+Arguments:
+  <ID>
+
+Options:
+  -h, --help  Print help
+```
+
+### `dclean history`
+
+```text
+Show the cleanups of this process. The history is not kept between runs yet, so a new `dclean` process starts with an empty history
+
+Usage: dclean history [OPTIONS]
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+### `dclean df`
+
+```text
+Show the total, used, and free space of the volume of a folder
+
+Usage: dclean df [PATH]
+
+Arguments:
+  [PATH]  Defaults to the first of `scan.roots` in the config
 
 Options:
   -h, --help  Print help
@@ -92,15 +188,17 @@ Options:
 ### `dclean config`
 
 ```text
-Show or create the configuration
+Show or change the configuration
 
 Usage: dclean config <COMMAND>
 
 Commands:
-  path  Print the config directory
-  init  Create config.toml with comments and an empty rules.d folder, if they do not exist
-  show  Print the effective configuration
-  help  Print this message or the help of the given subcommand(s)
+  path     Print the config directory
+  init     Create config.toml with comments and an empty rules.d folder, if they do not exist
+  show     Print the effective configuration
+  protect  Add a folder to `protected`: dclean never proposes it or anything inside it
+  ignore   Add a folder to `ignored`: dclean never proposes this exact folder
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help  Print help
@@ -134,6 +232,34 @@ Options:
 Print the effective configuration
 
 Usage: dclean config show
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean config protect`
+
+```text
+Add a folder to `protected`: dclean never proposes it or anything inside it
+
+Usage: dclean config protect <PATH>
+
+Arguments:
+  <PATH>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean config ignore`
+
+```text
+Add a folder to `ignored`: dclean never proposes this exact folder
+
+Usage: dclean config ignore <PATH>
+
+Arguments:
+  <PATH>
 
 Options:
   -h, --help  Print help
