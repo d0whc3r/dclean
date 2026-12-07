@@ -1,0 +1,82 @@
+name: Quality checks
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+    outputs:
+      failed-after-start:
+        value: ${{ jobs.rust.outputs.failed-after-start == 'true' }}
+      completed:
+        value: ${{ jobs.rust.outputs.completed == 'true' }}
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    continue-on-error: ${{ fromJSON(inputs.runner)[0] == 'ubuntu-latest' }}
+    outputs:
+      failed-after-start: ${{ job.status == 'failure' && 'true' || '' }}
+      completed: ${{ job.status == 'success' && steps.completed.outputs.completed || '' }}
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      # Debug info only slows the link and grows the cache. CI never opens a debugger.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The self-hosted image (.github/ci/Containerfile) already has these packages.
+      - name: Install the GPUI system packages
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          xargs sudo apt-get install -y --no-install-recommends < .github/ci/gpui-packages.txt
+      # rust-toolchain.toml pins the toolchain; rustup installs it on first use, before the cache keys on it.
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - name: Configure mold linker
+        run: |
+          if command -v clang >/dev/null 2>&1 && command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang" >> "$GITHUB_ENV"
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+          fi
+      - name: Configure sccache
+        id: sccache
+        run: |
+          if command -v sccache >/dev/null 2>&1 && { [[ -n "${SCCACHE_BUCKET:-}" ]] || [[ -n "${SCCACHE_DIR:-}" ]] || [[ -d /cache/sccache && -w /cache/sccache ]]; }; then
+            if [[ -z "${SCCACHE_BUCKET:-}" && -z "${SCCACHE_DIR:-}" ]]; then
+              echo "SCCACHE_DIR=/cache/sccache" >> "$GITHUB_ENV"
+            fi
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: Swatinem/rust-cache@v2
+        if: steps.sccache.outputs.enabled != 'true'
+        with:
+          shared-key: quality-rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Read the Rust quality tools
+        id: rust-tools
+        run: echo "tools=$(paste -sd, .config/rust-tools.txt)" >> "$GITHUB_OUTPUT"
+      # Prebuilt binaries at the versions of .config/rust-tools.txt, so CI does not compile them.
+      - name: Install Rust quality tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ${{ steps.rust-tools.outputs.tools }}
+      - name: Run the Rust checks
+        run: make ci
+      - name: Show sccache stats
+        if: steps.sccache.outputs.enabled == 'true'
+        run: sccache --show-stats
+      - name: Record successful Rust checks
+        id: completed
+        run: echo 'completed=true' >> "$GITHUB_OUTPUT"

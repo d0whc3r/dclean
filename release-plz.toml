@@ -1,0 +1,40 @@
+# release-plz opens the release PR and, when that PR is merged, tags the release and creates the
+# GitHub release. Docs: https://release-plz.dev/docs/config
+#
+# The workspace has one version (`[workspace.package] version` in Cargo.toml) and one tag, `vX.Y.Z`.
+# All crates are in one version group, so a `feat:` commit in any crate bumps the minor version.
+# Only the `dclean` package writes CHANGELOG.md, creates the tag, and creates the GitHub release.
+# The release workflow then builds the binaries and attaches them to that release.
+
+[workspace]
+# The crates are not on crates.io: read the current version from the git tags.
+git_only = true
+git_tag_name = "v{{ version }}"
+git_tag_enable = false
+git_release_enable = false
+changelog_update = false
+# cargo-semver-checks compares with crates.io, where these crates are not.
+semver_check = false
+pr_labels = ["release"]
+
+[[package]]
+name = "dclean"
+version_group = "dclean"
+git_tag_enable = true
+git_release_enable = true
+git_release_name = "dclean v{{ version }}"
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = ["dclean-core", "dclean-gui", "dclean-mcp"]
+
+[[package]]
+name = "dclean-core"
+version_group = "dclean"
+
+[[package]]
+name = "dclean-gui"
+version_group = "dclean"
+
+[[package]]
+name = "dclean-mcp"
+version_group = "dclean"

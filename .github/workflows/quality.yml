@@ -1,0 +1,71 @@
+name: Quality
+
+# A branch with a PR runs on pull_request only, so the same commit does not run twice.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new run of the same branch or PR cancels its older run.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.event.sender.type == 'Bot' || endsWith(github.actor, '[bot]') }}
+  cancel-in-progress: true
+
+jobs:
+  primary:
+    if: >-
+      ${{ (github.event_name == 'push' && github.event.sender.type != 'Bot' && !endsWith(github.actor, '[bot]')) ||
+          (github.event_name == 'pull_request' && github.event.sender.type != 'Bot' &&
+           !endsWith(github.actor, '[bot]') && github.event.pull_request.user.type != 'Bot') ||
+          (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
+           github.actor == github.repository_owner) }}
+    uses: ./.github/workflows/quality-reusable.yml
+    with:
+      # The repository variable CI_SELF_HOSTED=true sends every job to the self-hosted runner, also the
+      # PR of a fork. Without it, the PR of a fork never runs there, as the fallback never does.
+      runner: >-
+        ${{ vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
+            '["ubuntu-latest"]' }}
+
+  fallback-policy:
+    needs: primary
+    if: >-
+      ${{ !cancelled() && vars.CI_SELF_HOSTED != 'true' && needs.primary.result != 'skipped' &&
+          needs.primary.outputs.completed != 'true' &&
+          needs.primary.outputs.failed-after-start != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+           github.event.pull_request.head.repo.full_name == github.repository) }}
+    uses: ./.github/workflows/runner-fallback.yml
+    permissions:
+      actions: read
+      contents: read
+
+  fallback:
+    needs: fallback-policy
+    if: ${{ !cancelled() && needs.fallback-policy.outputs.use-fallback == 'true' }}
+    uses: ./.github/workflows/quality-reusable.yml
+    with:
+      runner: '["self-hosted","linux","x64","disk-cleanup","oci"]'
+
+  quality-result:
+    name: Quality result
+    needs: [primary, fallback-policy, fallback]
+    if: ${{ !cancelled() && needs.primary.result != 'skipped' }}
+    runs-on: >-
+      ${{ fromJSON((vars.CI_SELF_HOSTED == 'true' || needs.fallback-policy.result == 'success') &&
+          '["self-hosted","linux","x64","disk-cleanup","oci"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: 3
+    permissions: {}
+    env:
+      PRIMARY: ${{ needs.primary.outputs.completed }}
+      FALLBACK: ${{ needs.fallback.outputs.completed }}
+    steps:
+      - name: Require successful quality checks
+        run: |
+          printf 'Primary: %s\nFallback: %s\n' "$PRIMARY" "$FALLBACK"
+          [[ "$PRIMARY" == true || "$FALLBACK" == true ]]

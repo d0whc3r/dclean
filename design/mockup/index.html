@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dclean: find and clean developer caches</title>
+  <meta name="description" content="Design mockup of the dclean desktop app: disk usage, build artifacts and tool caches, with the reason each one is safe to remove.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <svg width="0" height="0" class="sprite" aria-hidden="true">
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5M4 4v3.5h3.5M4 13a8 8 0 0 0 14.5 4.5M20 20v-3.5h-3.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M7 7.2C4.9 8.5 3.5 10.4 3 12c1.2 3.6 5 6.5 9 6.5 1.6 0 3.1-.4 4.4-1.1M10 5.7c.7-.1 1.3-.2 2-.2 4 0 7.8 2.9 9 6.5-.4 1.2-1 2.3-1.9 3.3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8 8h11v11H8zM5 15V5h10"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v5h16v-5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 15v5h16v-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4.5M12 17.2v.3"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="topbar">
+      <a class="wordmark" href="#overview" aria-label="dclean overview">dclean</a>
+
+      <button type="button" class="scope" aria-label="Change the folder to scan">
+        <svg aria-hidden="true" class="icon"><use href="#i-folder"/></svg>
+        <span class="measured">~/projects/github</span>
+      </button>
+
+      <div class="scan-status" role="status" aria-live="polite">
+        <div class="scan-status__done">
+          <span class="measured">1,759,057</span> entries scanned,
+          <span class="measured">0</span> unreadable
+        </div>
+        <div class="scan-status__running">
+          <span>Scanning</span>
+          <span class="measured" data-fill="scan-count">0</span>
+          <span>entries</span>
+          <div class="progress" aria-hidden="true"><div class="progress__bar"></div></div>
+          <button type="button" class="btn btn--quiet btn--sm">Stop</button>
+        </div>
+      </div>
+
+      <div class="topbar__actions">
+        <button type="button" class="btn btn--sm" data-action="rescan">
+          <svg aria-hidden="true" class="icon"><use href="#i-refresh"/></svg>Rescan
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Sections">
+      <a href="#overview" class="tab" data-tab="overview">Overview</a>
+      <a href="#explorer" class="tab" data-tab="explorer">Explorer</a>
+      <a href="#cleanup" class="tab" data-tab="cleanup">Cleanup <span class="count measured">255</span></a>
+      <a href="#caches" class="tab" data-tab="caches">Tool caches <span class="count measured">13</span></a>
+      <a href="#rules" class="tab" data-tab="rules">Rules <span class="count measured">42</span></a>
+      <a href="#history" class="tab" data-tab="history">History</a>
+    </nav>
+
+    <main class="views">
+      <!-- Overview -->
+      <section id="overview" class="view" aria-labelledby="overview-h">
+        <div class="overview">
+          <div class="panel summary">
+            <h1 id="overview-h" class="summary__title">You can get back</h1>
+            <p class="reading"><span data-fill="reclaim">76.1</span><span class="reading__unit">GiB</span></p>
+            <p class="summary__text">
+              <span class="measured" data-fill="artifact-total">31.2 GiB</span> of build artifacts in
+              <span class="measured">255</span> project folders, and
+              <span class="measured" data-fill="cache-total">45.0 GiB</span> in tool caches.
+              Every item names the rule that found it and how it comes back.
+            </p>
+            <div class="actions">
+              <a class="btn btn--primary" href="#cleanup">Review cleanup</a>
+              <a class="btn" href="#caches">Tool caches</a>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel__head">
+              <h2 class="panel__title">Disk</h2>
+              <span class="muted">Macintosh HD, <span class="measured">460 GiB</span></span>
+            </div>
+            <div class="stack" data-chart="disk" role="img" aria-label="Disk use"></div>
+            <ul class="legend legend--rows" data-legend="disk"></ul>
+          </div>
+
+          <div class="panel">
+            <div class="panel__head">
+              <h2 class="panel__title">By safety</h2>
+              <a class="link" href="#rules">What the levels mean</a>
+            </div>
+            <div class="stack" data-chart="safety" role="img" aria-label="Reclaimable space by safety level"></div>
+            <ul class="legend legend--rows" data-legend="safety"></ul>
+          </div>
+
+          <div class="panel panel--wide">
+            <div class="panel__head">
+              <h2 class="panel__title">By ecosystem</h2>
+              <div class="segmented" role="radiogroup" aria-label="Show">
+                <button type="button" role="radio" aria-checked="true" data-eco-scope="all">All</button>
+                <button type="button" role="radio" aria-checked="false" data-eco-scope="artifacts">Projects</button>
+                <button type="button" role="radio" aria-checked="false" data-eco-scope="caches">Tool caches</button>
+              </div>
+            </div>
+            <div class="bars" data-chart="eco"></div>
+          </div>
+
+          <div class="panel panel--wide">
+            <div class="panel__head">
+              <h2 class="panel__title">Largest items</h2>
+              <a class="link" href="#cleanup">All 255</a>
+            </div>
+            <table class="table">
+              <thead><tr><th class="num">Size</th><th>Rule</th><th>Safety</th><th>Path</th><th class="act"><span class="visually-hidden">Action</span></th></tr></thead>
+              <tbody data-fill="largest"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Explorer -->
+      <section id="explorer" class="view" aria-labelledby="explorer-h">
+        <div class="toolbar">
+          <h1 id="explorer-h" class="visually-hidden">Explorer</h1>
+          <nav class="crumbs" aria-label="Path">
+            <a href="#explorer" class="measured">~</a>
+            <svg aria-hidden="true" class="icon icon--sm"><use href="#i-chevron"/></svg>
+            <a href="#explorer" class="measured">projects</a>
+            <svg aria-hidden="true" class="icon icon--sm"><use href="#i-chevron"/></svg>
+            <span class="measured" aria-current="page">github</span>
+          </nav>
+          <div class="toolbar__spacer"></div>
+          <label class="check"><input type="checkbox" data-explorer="artifacts-only"> Only folders with artifacts</label>
+          <div class="segmented" role="radiogroup" aria-label="Color tiles by">
+            <button type="button" role="radio" aria-checked="true" data-color-by="cleanable">Cleanable share</button>
+            <button type="button" role="radio" aria-checked="false" data-color-by="eco">Ecosystem</button>
+          </div>
+        </div>
+        <div class="explorer">
+          <div class="panel treemap-panel">
+            <svg class="treemap" data-chart="treemap" role="img" aria-label="Treemap of the folders in ~/projects/github by size"></svg>
+            <div class="treemap-key" data-legend="treemap"></div>
+          </div>
+          <div class="panel list-panel">
+            <table class="table table--dense">
+              <thead><tr><th>Name</th><th class="num">Size</th><th class="bar-col">Share</th><th class="num">Cleanable</th></tr></thead>
+              <tbody data-fill="explorer"></tbody>
+            </table>
+            <p class="keys muted">
+              <kbd>Up</kbd> <kbd>Down</kbd> move, <kbd>Enter</kbd> open, <kbd>Backspace</kbd> up a level, <kbd>D</kbd> clean the selected folder
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cleanup -->
+      <section id="cleanup" class="view" aria-labelledby="cleanup-h">
+        <div class="toolbar">
+          <h1 id="cleanup-h" class="visually-hidden">Cleanup</h1>
+          <label class="search">
+            <svg aria-hidden="true" class="icon"><use href="#i-search"/></svg>
+            <input type="search" name="q" placeholder="Filter by path or project" aria-label="Filter by path or project" data-filter="q" autocomplete="off">
+          </label>
+          <div class="chips" role="group" aria-label="Safety">
+            <button type="button" class="chip chip--safe" aria-pressed="true" data-safety="safe">Safe <span class="measured" data-fill="n-safe"></span></button>
+            <button type="button" class="chip chip--caution" aria-pressed="true" data-safety="caution">Caution <span class="measured" data-fill="n-caution"></span></button>
+            <button type="button" class="chip chip--danger" aria-pressed="false" data-safety="dangerous">Dangerous <span class="measured" data-fill="n-dangerous"></span></button>
+          </div>
+          <label class="select">
+            <span class="visually-hidden">Ecosystem</span>
+            <select data-filter="eco" name="eco"><option value="">All ecosystems</option></select>
+          </label>
+          <label class="select">
+            <span class="visually-hidden">Minimum size</span>
+            <select data-filter="min" name="min">
+              <option value="0">Any size</option>
+              <option value="100">100 MiB or more</option>
+              <option value="500">500 MiB or more</option>
+              <option value="1024">1 GiB or more</option>
+            </select>
+          </label>
+          <div class="toolbar__spacer"></div>
+          <div class="segmented" role="radiogroup" aria-label="State of this mockup">
+            <button type="button" role="radio" aria-checked="true" data-state="full">Full</button>
+            <button type="button" role="radio" aria-checked="false" data-state="loading">Scanning</button>
+            <button type="button" role="radio" aria-checked="false" data-state="empty">Empty</button>
+            <button type="button" role="radio" aria-checked="false" data-state="error">Error</button>
+          </div>
+        </div>
+
+        <div class="cleanup">
+          <div class="panel table-panel" data-region="cleanup" data-view-state="full">
+            <table class="table" data-for-state="full">
+              <thead>
+                <tr>
+                  <th class="sel"><input type="checkbox" aria-label="Select all shown" data-select-all></th>
+                  <th class="num">Size</th>
+                  <th>Rule</th>
+                  <th>Safety</th>
+                  <th>Path</th>
+                </tr>
+              </thead>
+              <tbody data-fill="cleanup"></tbody>
+            </table>
+
+            <div class="state" data-for-state="loading">
+              <p class="muted">Scanning. Results appear as each folder finishes.</p>
+              <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+            </div>
+            <div class="state" data-for-state="empty">
+              <h2 class="state__title">Nothing matches these filters</h2>
+              <p class="muted">The safety, ecosystem, or size filters hide every item.</p>
+              <button type="button" class="btn" data-action="clear-filters">Clear filters</button>
+            </div>
+            <div class="state" data-for-state="error">
+              <svg aria-hidden="true" class="icon icon--lg icon--bad"><use href="#i-alert"/></svg>
+              <h2 class="state__title">The scan stopped</h2>
+              <p class="muted">dclean could not read <span class="measured">~/projects/github/private</span> (permission denied). Results for the other folders are complete.</p>
+              <div class="actions">
+                <button type="button" class="btn" data-action="rescan">Scan again</button>
+                <button type="button" class="btn btn--quiet">Skip this folder</button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="panel inspector" aria-label="Selected item" data-fill="inspector"></aside>
+        </div>
+
+        <div class="selection-bar" data-selection-bar>
+          <p><span class="measured" data-fill="sel-count">0</span> selected, <span class="measured" data-fill="sel-size">0 B</span></p>
+          <div class="selection-bar__actions">
+            <button type="button" class="btn btn--quiet" data-action="clear-selection">Clear</button>
+            <button type="button" class="btn btn--danger-quiet" data-action="delete">Delete permanently</button>
+            <button type="button" class="btn btn--primary" data-action="trash"><svg aria-hidden="true" class="icon"><use href="#i-trash"/></svg>Move to Trash</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tool caches -->
+      <section id="caches" class="view" aria-labelledby="caches-h">
+        <div class="view-head">
+          <h1 id="caches-h" class="view-head__title">Tool caches</h1>
+          <p class="muted">Global caches of package managers and build tools, outside your projects. When a tool has its own clean command, dclean runs it, because the tool knows what is still in use.</p>
+        </div>
+        <div class="panel">
+          <table class="table">
+            <thead><tr><th>Cache</th><th class="num">Size</th><th>Safety</th><th>Path</th><th>Clean with</th><th class="act"><span class="visually-hidden">Action</span></th></tr></thead>
+            <tbody data-fill="caches"></tbody>
+          </table>
+        </div>
+        <pre class="console" data-fill="console" aria-live="polite" hidden></pre>
+      </section>
+
+      <!-- Rules -->
+      <section id="rules" class="view" aria-labelledby="rules-h">
+        <div class="view-head view-head--row">
+          <div>
+            <h1 id="rules-h" class="view-head__title">Rules</h1>
+            <p class="muted">A rule says when a folder is a cache or a build artifact. A project rule needs a marker file beside the folder, so <span class="measured">target</span> counts only next to <span class="measured">Cargo.toml</span>.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn"><svg aria-hidden="true" class="icon"><use href="#i-upload"/></svg>Import</button>
+            <button type="button" class="btn"><svg aria-hidden="true" class="icon"><use href="#i-download"/></svg>Export for your team</button>
+            <button type="button" class="btn btn--primary"><svg aria-hidden="true" class="icon"><use href="#i-plus"/></svg>New rule</button>
+          </div>
+        </div>
+        <dl class="levels panels">
+          <div><dt><span class="chip chip--safe chip--static">Safe</span></dt><dd>The tool creates it again by itself on the next build or install.</dd></div>
+          <div><dt><span class="chip chip--caution chip--static">Caution</span></dt><dd>It comes back, but with a large download or some lost local state.</dd></div>
+          <div><dt><span class="chip chip--danger chip--static">Dangerous</span></dt><dd>It can hold data that does not come back. Hidden from cleanup unless you show it.</dd></div>
+        </dl>
+        <div class="toolbar">
+          <div class="segmented" role="radiogroup" aria-label="Rule kind">
+            <button type="button" role="radio" aria-checked="true" data-rule-kind="all">All</button>
+            <button type="button" role="radio" aria-checked="false" data-rule-kind="project">Project</button>
+            <button type="button" role="radio" aria-checked="false" data-rule-kind="global">Tool cache</button>
+          </div>
+        </div>
+        <div class="panel">
+          <table class="table">
+            <thead><tr><th class="sel"><span class="visually-hidden">Enabled</span></th><th>Rule</th><th>Matches</th><th>Safety</th><th>Clean with</th><th class="num">Found now</th></tr></thead>
+            <tbody data-fill="rules"></tbody>
+          </table>
+        </div>
+        <p class="muted small">Project rules come from kondo (MIT). Tool cache paths are not yet checked against each tool’s documentation.</p>
+      </section>
+
+      <!-- History -->
+      <section id="history" class="view" aria-labelledby="history-h">
+        <div class="view-head">
+          <h1 id="history-h" class="view-head__title">History</h1>
+        </div>
+        <div class="history">
+          <div class="panel state state--static">
+            <h2 class="state__title">No cleanups yet</h2>
+            <p class="muted">Items you clean appear here with the space they freed. Items in the Trash can be put back from this list.</p>
+            <a class="btn btn--primary" href="#cleanup">Go to cleanup</a>
+          </div>
+          <div class="panel">
+            <div class="panel__head">
+              <h2 class="panel__title">Ignored and protected</h2>
+            </div>
+            <p class="muted">Nothing is ignored. Use Ignore on an item to stop dclean from proposing it, or Protect to keep a whole project out of every scan.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="dialog" data-dialog="delete" aria-labelledby="del-h">
+    <form method="dialog">
+      <h2 id="del-h" class="dialog__title">Delete permanently?</h2>
+      <p class="muted"><span class="measured" data-fill="del-count">0</span> folders, <span class="measured" data-fill="del-size">0 B</span>. They skip the Trash and you cannot undo this. Move to Trash keeps a way back.</p>
+      <div class="dialog__actions">
+        <button type="submit" class="btn" value="cancel" autofocus>Cancel</button>
+        <button type="submit" class="btn" value="trash">Move to Trash instead</button>
+        <button type="submit" class="btn btn--danger" value="delete">Delete permanently</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" role="status" aria-live="polite" data-toast hidden>
+    <span data-fill="toast-text"></span>
+    <button type="button" class="btn btn--sm" data-action="undo"><svg aria-hidden="true" class="icon"><use href="#i-undo"/></svg>Undo</button>
+  </div>
+
+  <noscript><p class="noscript">This mockup draws its tables and charts with JavaScript. The overview figures are static.</p></noscript>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+name: Release
+
+# Every push to main runs release-plz, the same flow as release-please and GoReleaser in the Go repos:
+# - `release-pr` opens or updates the release PR: the new version in Cargo.toml and Cargo.lock, and
+#   the new section of CHANGELOG.md, from the conventional commits since the last tag.
+# - `release` acts only on the merge of that PR: it creates the tag vX.Y.Z and the GitHub release
+#   with the changelog. Then the build jobs of this same run attach the binaries, so the default
+#   GITHUB_TOKEN is enough: no other workflow has to start from the tag.
+# Repository setting: Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-plz:
+    if: ${{ github.event.sender.type != 'Bot' && !endsWith(github.actor, '[bot]') }}
+    # ponytail: no hosted-runner fallback here, the job is short; CI_SELF_HOSTED=true moves it.
+    runs-on: >-
+      ${{ fromJSON(vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
+          '["ubuntu-latest"]') }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # release-plz reads the tags to find the current version.
+          fetch-depth: 0
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - name: Tag and release the merged release PR
+        id: release
+        # A third-party action runs with write access, so pin it to a commit.
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Read the new tag
+        id: tag
+        env:
+          RELEASES: ${{ steps.release.outputs.releases }}
+        run: echo "tag=$(jq -r '[.[] | select(.package_name == "dclean")][0].tag // ""' <<<"${RELEASES:-[]}")" >> "$GITHUB_OUTPUT"
+      - name: Open or update the release PR
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  primary:
+    needs: release-plz
+    if: ${{ needs.release-plz.outputs.tag != '' }}
+    uses: ./.github/workflows/release-build.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ needs.release-plz.outputs.tag }}
+      # The repository variable CI_SELF_HOSTED=true sends the first attempt to the self-hosted runner.
+      runner: >-
+        ${{ vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
+            '["ubuntu-latest"]' }}
+
+  fallback-policy:
+    needs: primary
+    if: >-
+      ${{ !cancelled() && vars.CI_SELF_HOSTED != 'true' && needs.primary.result != 'skipped' &&
+          needs.primary.outputs.completed != 'true' &&
+          needs.primary.outputs.failed-after-start != 'true' }}
+    uses: ./.github/workflows/runner-fallback.yml
+    permissions:
+      actions: read
+      contents: read
+
+  fallback:
+    needs: [release-plz, fallback-policy]
+    if: ${{ !cancelled() && needs.fallback-policy.outputs.use-fallback == 'true' }}
+    uses: ./.github/workflows/release-build.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ needs.release-plz.outputs.tag }}
+      runner: '["self-hosted","linux","x64","disk-cleanup","oci"]'
+
+  release-result:
+    name: Release result
+    needs: [primary, fallback-policy, fallback]
+    if: ${{ !cancelled() && needs.primary.result != 'skipped' }}
+    runs-on: >-
+      ${{ fromJSON((vars.CI_SELF_HOSTED == 'true' || needs.fallback-policy.result == 'success') &&
+          '["self-hosted","linux","x64","disk-cleanup","oci"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: 3
+    permissions: {}
+    env:
+      PRIMARY: ${{ needs.primary.outputs.completed }}
+      FALLBACK: ${{ needs.fallback.outputs.completed }}
+    steps:
+      - name: Require a successful build
+        run: |
+          printf 'Primary: %s\nFallback: %s\n' "$PRIMARY" "$FALLBACK"
+          [[ "$PRIMARY" == true || "$FALLBACK" == true ]]

@@ -1,0 +1,2 @@
+cargo-deny@0.22.2
+cargo-machete@0.10.1

@@ -1,0 +1,392 @@
+# Built-in cleanup rules.
+#
+# Project rules: a directory named in `dirs` is an artifact when a sibling entry
+# matches one of `markers` (exact name or "*.ext").
+# Global rules: `paths` are cache locations; "~/" is the home directory. Paths
+# that do not exist on this machine are ignored.
+#
+# safety: "safe" = regenerated automatically; "caution" = large re-download or
+# loses local state; "dangerous" = can lose data.
+# ecosystem: js, rust, go, apple, python, jvm, brew (groups rules in the UI).
+# restore: how the content comes back after a cleanup, shown to the user.
+#
+# Add or override rules in ~/.config/dclean/rules.d/*.toml with the same format;
+# a rule with the same id replaces the built-in one.
+#
+# Project rules come from kondo (MIT, https://github.com/tbillington/kondo,
+# kondo-lib/src/lib.rs). Global paths and clean commands are not yet checked
+# against each tool's documentation: verify before enabling deletion.
+
+[[rule]]
+id = "cargo"
+name = "Rust (Cargo)"
+ecosystem = "rust"
+safety = "safe"
+markers = ["Cargo.toml"]
+dirs = ["target", ".xwin-cache"]
+clean_cmd = "cargo clean"
+restore = "The next cargo build compiles it again. A full rebuild can take minutes."
+
+[[rule]]
+id = "node"
+name = "Node.js"
+ecosystem = "js"
+safety = "safe"
+markers = ["package.json"]
+dirs = ["node_modules", ".angular", ".next", ".nuxt", ".turbo", ".parcel-cache", ".expo"]
+restore = "Your package manager installs it again from the lockfile (npm install, pnpm install, yarn)."
+
+[[rule]]
+id = "python"
+name = "Python caches"
+ecosystem = "python"
+safety = "safe"
+markers = ["*.py", "pyproject.toml", "setup.py"]
+dirs = ["__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".nox", "__pypackages__"]
+restore = "Python and its tools write these again on the next run."
+
+[[rule]]
+id = "python-venv"
+name = "Python virtualenv"
+ecosystem = "python"
+safety = "caution"
+markers = ["pyproject.toml", "requirements.txt", "setup.py"]
+dirs = [".venv", "venv"]
+restore = "You must create the environment again and reinstall its packages. Packages installed by hand and not listed in a requirements file are lost."
+
+[[rule]]
+id = "jupyter"
+name = "Jupyter checkpoints"
+ecosystem = "python"
+safety = "safe"
+markers = ["*.ipynb"]
+dirs = [".ipynb_checkpoints"]
+restore = "Jupyter writes new checkpoints when you save."
+
+[[rule]]
+id = "pixi"
+name = "Pixi"
+ecosystem = "python"
+safety = "caution"
+markers = ["pixi.toml"]
+dirs = [".pixi"]
+restore = "pixi install creates it again. Large environments take time to download."
+
+[[rule]]
+id = "maven"
+name = "Maven"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["pom.xml"]
+dirs = ["target"]
+clean_cmd = "mvn clean"
+restore = "The next Maven build compiles it again."
+
+[[rule]]
+id = "gradle"
+name = "Gradle"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["build.gradle", "build.gradle.kts"]
+dirs = ["build", ".gradle"]
+clean_cmd = "gradle clean"
+restore = "The next Gradle build compiles it again."
+
+[[rule]]
+id = "sbt"
+name = "SBT"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["build.sbt"]
+dirs = ["target"]
+restore = "The next sbt build compiles it again."
+
+[[rule]]
+id = "cmake"
+name = "CMake"
+ecosystem = "apple"
+safety = "safe"
+markers = ["CMakeLists.txt"]
+dirs = ["build", "cmake-build-debug", "cmake-build-release"]
+restore = "Configure and build again with CMake."
+
+[[rule]]
+id = "dotnet"
+name = ".NET"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["*.csproj", "*.fsproj"]
+dirs = ["bin", "obj"]
+clean_cmd = "dotnet clean"
+restore = "The next dotnet build compiles it again."
+
+[[rule]]
+id = "swiftpm"
+name = "Swift Package Manager"
+ecosystem = "apple"
+safety = "safe"
+markers = ["Package.swift"]
+dirs = [".build", ".swiftpm"]
+restore = "The next swift build resolves and compiles it again."
+
+[[rule]]
+id = "cocoapods"
+name = "CocoaPods"
+ecosystem = "apple"
+safety = "safe"
+markers = ["Podfile"]
+dirs = ["Pods"]
+restore = "pod install downloads the pods again from Podfile.lock."
+
+[[rule]]
+id = "dart"
+name = "Dart / Flutter"
+ecosystem = "apple"
+safety = "safe"
+markers = ["pubspec.yaml"]
+dirs = ["build", ".dart_tool"]
+clean_cmd = "flutter clean"
+restore = "flutter pub get and the next build create it again."
+
+[[rule]]
+id = "elixir"
+name = "Elixir"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["mix.exs"]
+dirs = ["_build", ".elixir-tools", ".elixir_ls", ".lexical"]
+restore = "mix compile builds it again."
+
+[[rule]]
+id = "haskell-stack"
+name = "Haskell Stack"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["stack.yaml"]
+dirs = [".stack-work"]
+restore = "stack build compiles it again."
+
+[[rule]]
+id = "cabal"
+name = "Haskell Cabal"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["cabal.project"]
+dirs = ["dist-newstyle"]
+restore = "cabal build compiles it again."
+
+[[rule]]
+id = "zig"
+name = "Zig"
+ecosystem = "rust"
+safety = "safe"
+markers = ["build.zig"]
+dirs = ["zig-cache", ".zig-cache", "zig-out"]
+restore = "zig build compiles it again."
+
+[[rule]]
+id = "composer"
+name = "PHP Composer"
+ecosystem = "jvm"
+safety = "caution"
+markers = ["composer.json"]
+dirs = ["vendor"]
+restore = "composer install downloads it again. Check first: some projects patch files in vendor by hand."
+
+[[rule]]
+id = "terraform"
+name = "Terraform"
+ecosystem = "go"
+safety = "safe"
+markers = [".terraform.lock.hcl"]
+dirs = [".terraform"]
+restore = "terraform init downloads the providers again."
+
+[[rule]]
+id = "godot"
+name = "Godot 4"
+ecosystem = "apple"
+safety = "safe"
+markers = ["project.godot"]
+dirs = [".godot"]
+restore = "Godot imports the assets again when it opens the project."
+
+[[rule]]
+id = "unity"
+name = "Unity"
+ecosystem = "apple"
+safety = "caution"
+markers = ["Assembly-CSharp.csproj"]
+dirs = ["Library", "Temp", "Obj", "Logs", "MemoryCaptures"]
+restore = "Unity imports every asset again. Large projects take a long time."
+
+[[rule]]
+id = "unreal"
+name = "Unreal Engine"
+ecosystem = "apple"
+safety = "caution"
+markers = ["*.uproject"]
+dirs = ["Binaries", "Intermediate", "DerivedDataCache", "Saved"]
+restore = "Unreal rebuilds these. Saved can hold local settings and autosaves."
+
+[[rule]]
+id = "npm-cache"
+name = "npm cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/.npm/_cacache"]
+clean_cmd = "npm cache clean --force"
+restore = "npm downloads packages again on the next install."
+
+[[rule]]
+id = "pnpm-store"
+name = "pnpm store"
+ecosystem = "js"
+safety = "caution"
+paths = ["~/Library/pnpm/store", "~/.local/share/pnpm/store"]
+clean_cmd = "pnpm store prune"
+restore = "pnpm store prune removes only packages that no project uses. Deleting the whole store makes every project download again."
+
+[[rule]]
+id = "yarn-cache"
+name = "Yarn cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/Yarn", "~/.cache/yarn"]
+clean_cmd = "yarn cache clean"
+restore = "Yarn downloads packages again on the next install."
+
+[[rule]]
+id = "go-build"
+name = "Go build cache"
+ecosystem = "go"
+safety = "safe"
+paths = ["~/Library/Caches/go-build", "~/.cache/go-build"]
+clean_cmd = "go clean -cache"
+restore = "Go compiles packages again on the next build."
+
+[[rule]]
+id = "go-mod"
+name = "Go module cache"
+ecosystem = "go"
+safety = "caution"
+paths = ["~/go/pkg/mod"]
+clean_cmd = "go clean -modcache"
+restore = "Go downloads every module again. Offline builds fail until it does."
+
+[[rule]]
+id = "cargo-registry"
+name = "Cargo registry and git cache"
+ecosystem = "rust"
+safety = "caution"
+paths = ["~/.cargo/registry", "~/.cargo/git"]
+restore = "Cargo downloads crates again. Offline builds fail until it does."
+
+[[rule]]
+id = "pip-cache"
+name = "pip cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/Library/Caches/pip", "~/.cache/pip"]
+clean_cmd = "pip cache purge"
+restore = "pip downloads packages again on the next install."
+
+[[rule]]
+id = "uv-cache"
+name = "uv cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/.cache/uv"]
+clean_cmd = "uv cache clean"
+restore = "uv downloads packages again on the next install."
+
+[[rule]]
+id = "homebrew"
+name = "Homebrew downloads"
+ecosystem = "brew"
+safety = "safe"
+paths = ["~/Library/Caches/Homebrew", "~/.cache/Homebrew"]
+clean_cmd = "brew cleanup"
+restore = "brew cleanup removes old downloads and versions. Installed tools stay."
+
+[[rule]]
+id = "xcode-derived-data"
+name = "Xcode DerivedData"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Developer/Xcode/DerivedData"]
+restore = "Xcode builds and indexes the projects again."
+
+[[rule]]
+id = "xcode-device-support"
+name = "Xcode iOS DeviceSupport"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/Library/Developer/Xcode/iOS DeviceSupport"]
+restore = "Xcode copies the symbols again from a connected device."
+
+[[rule]]
+id = "xcode-archives"
+name = "Xcode Archives"
+ecosystem = "apple"
+safety = "dangerous"
+paths = ["~/Library/Developer/Xcode/Archives"]
+restore = "Archives do not come back. You need them to symbolicate crash reports of shipped builds."
+
+[[rule]]
+id = "cocoapods-cache"
+name = "CocoaPods cache"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Caches/CocoaPods"]
+clean_cmd = "pod cache clean --all"
+restore = "CocoaPods downloads pods again on the next install."
+
+[[rule]]
+id = "gradle-cache"
+name = "Gradle caches"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.gradle/caches"]
+restore = "Gradle downloads dependencies again. Stop the Gradle daemon first."
+
+[[rule]]
+id = "maven-repo"
+name = "Maven local repository"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.m2/repository"]
+restore = "Maven downloads dependencies again. Artifacts installed only locally are lost."
+
+[[rule]]
+id = "pub-cache"
+name = "Dart pub cache"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/.pub-cache"]
+clean_cmd = "dart pub cache clean"
+restore = "pub downloads packages again on the next get."
+
+[[rule]]
+id = "huggingface"
+name = "Hugging Face cache"
+ecosystem = "python"
+safety = "caution"
+paths = ["~/.cache/huggingface"]
+restore = "Models download again on next use. Some are many GB."
+
+[[rule]]
+id = "playwright"
+name = "Playwright browsers"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/ms-playwright", "~/.cache/ms-playwright"]
+restore = "npx playwright install downloads the browsers again."
+
+[[rule]]
+id = "jetbrains"
+name = "JetBrains IDE caches"
+ecosystem = "jvm"
+safety = "safe"
+paths = ["~/Library/Caches/JetBrains", "~/.cache/JetBrains"]
+restore = "The IDE indexes the projects again. Settings stay."

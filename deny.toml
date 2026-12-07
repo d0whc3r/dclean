@@ -1,0 +1,12 @@
+# cargo deny --locked check advisories sources: known vulnerabilities, yanked crates, and crates from
+# an unknown registry or git repository.
+[advisories]
+yanked = "deny"
+unmaintained = "workspace"
+unsound = "all"
+unused-ignored-advisory = "deny"
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

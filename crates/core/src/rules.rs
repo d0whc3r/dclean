@@ -1,0 +1,217 @@
+//! Cleanup rules: which directories are regenerable caches or build artifacts.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::Error;
+use crate::tree::{NO_PARENT, Tree};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Safety {
+    Safe,
+    Caution,
+    Dangerous,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Rule {
+    pub id: String,
+    pub name: String,
+    /// Groups rules in the UI: js, rust, go, apple, python, jvm, brew.
+    #[serde(default)]
+    pub ecosystem: String,
+    pub safety: Safety,
+    /// Project rule: sibling entries that identify the project.
+    #[serde(default)]
+    pub markers: Vec<String>,
+    /// Project rule: artifact directory names.
+    #[serde(default)]
+    pub dirs: Vec<String>,
+    /// Global rule: cache locations, "~/" is the home directory.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    pub clean_cmd: Option<String>,
+    /// How the content comes back after a cleanup, shown to the user.
+    #[serde(default)]
+    pub restore: String,
+    /// A rule file can ship a rule switched off, for example a rule proposed by an AI client.
+    #[serde(default = "enabled_default")]
+    pub enabled: bool,
+}
+
+fn enabled_default() -> bool {
+    true
+}
+
+impl Rule {
+    /// Existing global cache paths of this rule on this machine.
+    pub fn global_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.paths
+            .iter()
+            .map(|p| crate::expand_home(p))
+            .filter(|p| p.exists())
+    }
+
+    pub fn is_project_rule(&self) -> bool {
+        !self.markers.is_empty()
+    }
+
+    fn matches_marker(&self, name: &str) -> bool {
+        self.markers.iter().any(|m| match m.strip_prefix('*') {
+            Some(suffix) => name.ends_with(suffix),
+            None => m == name,
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct RuleFile {
+    pub rule: Vec<Rule>,
+}
+
+pub fn builtin_rules() -> Vec<Rule> {
+    toml::from_str::<RuleFile>(include_str!("rules.toml"))
+        .expect("built-in rules.toml is valid")
+        .rule
+}
+
+/// Built-in rules merged with every `*.toml` file in `rules_dir` (sorted by name).
+/// A rule with the id of an earlier rule replaces it. Rules switched off in the file
+/// or listed in `disabled` are dropped.
+pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Error> {
+    let mut rules = builtin_rules();
+    let mut files: Vec<PathBuf> = match std::fs::read_dir(rules_dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(Error::io(rules_dir, e)),
+    };
+    files.sort();
+    for file in files {
+        let text = std::fs::read_to_string(&file).map_err(|e| Error::io(&file, e))?;
+        let parsed: RuleFile = toml::from_str(&text).map_err(|e| Error::parse(&file, e))?;
+        for rule in parsed.rule {
+            match rules.iter_mut().find(|r| r.id == rule.id) {
+                Some(existing) => *existing = rule,
+                None => rules.push(rule),
+            }
+        }
+    }
+    rules.retain(|r| r.enabled && !disabled.contains(&r.id));
+    Ok(rules)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Match<'r> {
+    pub node: u32,
+    pub rule: &'r Rule,
+}
+
+/// Finds artifact directories in `tree`. Does not report matches nested inside another match.
+pub fn find_artifacts<'r>(tree: &Tree, rules: &'r [Rule]) -> Vec<Match<'r>> {
+    let mut found = Vec::new();
+    let mut i = 1;
+    while i < tree.nodes.len() {
+        let node = &tree.nodes[i];
+        let rule = (node.is_dir && node.parent != NO_PARENT)
+            .then(|| {
+                rules.iter().find(|r| {
+                    r.dirs.iter().any(|d| **d == *node.name)
+                        && tree
+                            .children(node.parent)
+                            .any(|s| r.matches_marker(&tree.nodes[s as usize].name))
+                })
+            })
+            .flatten();
+        match rule {
+            Some(rule) => {
+                found.push(Match {
+                    node: i as u32,
+                    rule,
+                });
+                i += node.descendants as usize + 1;
+            }
+            None => i += 1,
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn builtin_rules_parse() {
+        let rules = builtin_rules();
+        assert!(rules.iter().any(|r| r.id == "cargo"));
+        assert!(rules.iter().all(|r| {
+            (!r.dirs.is_empty() || !r.paths.is_empty())
+                && !r.ecosystem.is_empty()
+                && !r.restore.is_empty()
+        }));
+    }
+
+    #[test]
+    fn user_rules_override_add_and_disable() {
+        let dir = std::env::temp_dir().join(format!("dclean-rulesd-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("team.toml"),
+            r#"
+[[rule]]
+id = "cargo"
+name = "Rust (team)"
+safety = "caution"
+markers = ["Cargo.toml"]
+dirs = ["target"]
+
+[[rule]]
+id = "bazel"
+name = "Bazel"
+safety = "safe"
+markers = ["WORKSPACE"]
+dirs = ["bazel-out"]
+
+[[rule]]
+id = "proposed"
+name = "Proposed by AI"
+safety = "safe"
+markers = ["x"]
+dirs = ["y"]
+enabled = false
+"#,
+        )
+        .unwrap();
+        let rules = load_rules(&dir, &["node".into()]).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let cargo = rules.iter().find(|r| r.id == "cargo").unwrap();
+        assert_eq!(cargo.safety, Safety::Caution);
+        assert!(rules.iter().any(|r| r.id == "bazel"));
+        assert!(!rules.iter().any(|r| r.id == "proposed"));
+        assert!(!rules.iter().any(|r| r.id == "node"));
+    }
+
+    #[test]
+    fn finds_artifacts_next_to_markers_only() {
+        let dir = std::env::temp_dir().join(format!("dclean-rules-{}", std::process::id()));
+        fs::create_dir_all(dir.join("app/node_modules/dep/node_modules")).unwrap();
+        fs::write(dir.join("app/package.json"), "{}").unwrap();
+        fs::create_dir_all(dir.join("notes/target")).unwrap(); // no Cargo.toml: not an artifact
+
+        let tree = crate::scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let rules = builtin_rules();
+        let found = find_artifacts(&tree, &rules);
+        assert_eq!(found.len(), 1, "nested node_modules is not reported twice");
+        assert_eq!(found[0].rule.id, "node");
+        assert!(tree.path(found[0].node).ends_with("app/node_modules"));
+    }
+}

@@ -1,0 +1,40 @@
+# Image of the self-hosted OCI runner for this repository. Build it on the runner host from the
+# gh-runner base image:
+#   podman build --build-arg RUNNER_BASE=localhost/gh-runner-base:current \
+#     --tag localhost/disk-cleanup-ci:current .github/ci
+ARG RUNNER_BASE
+FROM ${RUNNER_BASE}
+
+ARG RUST_TOOLCHAIN=1.100.1
+ARG SCCACHE_VERSION=0.20.1
+ARG SCCACHE_SHA256=c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9
+# The Apple SDK license allows the SDK only on Apple hardware. This mirror is a third party.
+ARG MACOS_SDK_URL=https://github.com/joseluisq/macosx-sdks/releases/download/14.5/MacOSX14.5.sdk.tar.xz
+
+USER root
+COPY gpui-packages.txt /tmp/gpui-packages.txt
+RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
+    && xargs apt-get install -y --no-install-recommends </tmp/gpui-packages.txt \
+    && apt-get install -y --no-install-recommends python3-venv xz-utils \
+    && rm -rf /var/lib/apt/lists/* /tmp/gpui-packages.txt
+
+RUN curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl.tar.gz" -o /tmp/sccache.tar.gz \
+    && echo "${SCCACHE_SHA256}  /tmp/sccache.tar.gz" | sha256sum --check \
+    && tar -xzf /tmp/sccache.tar.gz -C /usr/local/bin --strip-components=1 --wildcards '*/sccache' \
+    && rm /tmp/sccache.tar.gz
+
+# cargo-zigbuild cross-compiles the macOS binaries; it links the frameworks from the SDK.
+RUN python3 -m venv /opt/zig-venv \
+    && /opt/zig-venv/bin/pip install --no-cache-dir cargo-zigbuild ziglang
+
+RUN mkdir -p /opt/macos-sdk \
+    && curl -fsSL "${MACOS_SDK_URL}" | tar -xJ -C /opt/macos-sdk
+
+USER 10001:10001
+ENV PATH="/home/runner/.cargo/bin:/opt/zig-venv/bin:${PATH}"
+ENV MACOS_SDK_DIR="/opt/macos-sdk"
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/install-rustup.sh \
+    && sh /tmp/install-rustup.sh -y --default-toolchain "${RUST_TOOLCHAIN}" --profile minimal \
+       --component clippy --component rustfmt \
+       --target aarch64-apple-darwin --target x86_64-apple-darwin --no-modify-path \
+    && rm /tmp/install-rustup.sh
