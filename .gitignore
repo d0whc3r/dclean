@@ -15,3 +15,6 @@ test-results
 .idea
 .DS_Store
 .astro
+
+# Agent worktrees of Claude Code
+.claude/worktrees/
