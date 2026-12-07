@@ -1,6 +1,6 @@
 // The pure logic of the cleanup jobs (docs/api.md, `start_jobs` and `job_updated`): the state of a
 // row, the text of the toast of a job, and the queries that a job changes when it ends.
-import type { Job, JobAction, JobState } from '@dclean/api'
+import type { Candidate, Job, JobAction, JobState } from '@dclean/api'
 import type { QueryKey } from '@tanstack/react-query'
 
 import { formatBytes } from './format.ts'
@@ -108,16 +108,59 @@ export function jobMessage(job: Job): string {
 }
 
 /**
- * The queries that a job changed when it ended: its list (the tool caches, the candidates, or the
- * apps and their plans), the found counts of the rules, the history, and the disk. A job that never
- * ran, because the app refused it or it left the queue, changed nothing.
+ * The queries that a job changed when it ended: the scan state, the candidates, the tool caches,
+ * the Explorer tree children, the found counts of the rules, the history, and the disk. A job that
+ * never ran, because the app refused it or it left the queue, changed nothing.
  */
-export function jobInvalidations(job: Job, ran: boolean, isCache: boolean): QueryKey[] {
+export function jobInvalidations(job: Job, ran: boolean): QueryKey[] {
   if (!isEnded(job.state) || !ran) {
     return []
   }
   if (job.action === 'uninstall') {
-    return [['apps'], ['history'], ['disk']]
+    return [['state'], ['apps'], ['history'], ['disk']]
   }
-  return [[isCache ? 'caches' : 'candidates'], ['rules'], ['history'], ['disk']]
+  return [['state'], ['candidates'], ['caches'], ['children'], ['rules'], ['history'], ['disk']]
+}
+
+export interface SessionJobTotals {
+  activeJobs: number
+  reclaimingBytes: number
+  freedBytes: number
+  trashedBytes: number
+}
+
+/**
+ * Summarizes active and ended jobs in this session: bytes currently being reclaimed by queued or
+ * running jobs, bytes freed immediately (delete or clean command), and bytes moved to the Trash
+ * (pending emptying).
+ */
+export function sessionJobTotals(
+  jobs: readonly Job[],
+  candidates: readonly Pick<Candidate, 'path' | 'size'>[],
+  caches: readonly Pick<Candidate, 'path' | 'size'>[],
+): SessionJobTotals {
+  const sizeByPath = new Map<string, number>()
+  for (const item of candidates) {
+    sizeByPath.set(item.path, item.size)
+  }
+  for (const item of caches) {
+    sizeByPath.set(item.path, item.size)
+  }
+  let activeJobs = 0
+  let reclaimingBytes = 0
+  let freedBytes = 0
+  let trashedBytes = 0
+  for (const job of jobs) {
+    if (isActive(job)) {
+      activeJobs += 1
+      reclaimingBytes += sizeByPath.get(job.path) ?? 0
+    } else if (isEnded(job.state) && job.freed_bytes > 0) {
+      if (job.action === 'trash' || job.action === 'uninstall') {
+        trashedBytes += job.freed_bytes
+      } else {
+        freedBytes += job.freed_bytes
+      }
+    }
+  }
+  return { activeJobs, reclaimingBytes, freedBytes, trashedBytes }
 }

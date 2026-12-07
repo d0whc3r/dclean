@@ -9,7 +9,7 @@ pub mod ipc;
 mod jobs;
 mod types;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -53,6 +53,15 @@ struct Inner {
     roots: Roots,
     /// `history.db`; its own lock keeps the database IO out of `state`.
     history: Mutex<history::Store>,
+    /// Resolved canonical path and mount point per requested path, so repeated `disk_usage`
+    /// polls only issue a single `statvfs` syscall without walking ancestors or calling `canonicalize`.
+    mounts: Mutex<HashMap<PathBuf, ResolvedMount>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedMount {
+    canonical: PathBuf,
+    mount: String,
 }
 
 /// What a scan needs, read from the state under one lock.
@@ -118,7 +127,42 @@ impl State {
         self.update_summary();
     }
 
-    /// Call after every change of `found`: updates `marked` and the summary.
+    fn resize(&mut self, path: &Path, size: u64) {
+        for c in self.found.iter_mut().chain(&mut self.caches) {
+            if c.path == path {
+                c.size = size;
+            }
+        }
+        self.update_summary();
+    }
+
+    /// Subtracts `freed_bytes` from `candidate`'s node and every ancestor up to the root so
+    /// Explorer and the scan summary stay consistent without a full rescan.
+    fn shrink_tree(&mut self, candidate: &Found, freed_bytes: u64) {
+        if freed_bytes == 0 {
+            return;
+        }
+        let Some(tree) = &mut self.tree else {
+            return;
+        };
+        let node = candidate
+            .node
+            .filter(|&n| (n as usize) < tree.nodes.len())
+            .or_else(|| find_node(tree, &candidate.path));
+        let Some(mut i) = node else {
+            return;
+        };
+        loop {
+            let n = &mut tree.nodes[i as usize];
+            n.size = n.size.saturating_sub(freed_bytes);
+            if i == 0 {
+                break;
+            }
+            i = n.parent;
+        }
+    }
+
+    /// Call after every change of `found` or `tree`: updates `marked` and the summary.
     fn update_summary(&mut self) {
         self.marked.clear();
         self.marked.extend(
@@ -129,6 +173,11 @@ impl State {
         );
         self.marked.sort_unstable_by_key(|m| m.0);
         if let Some(summary) = &mut self.summary {
+            if let Some(tree) = &self.tree
+                && let Some(root) = tree.nodes.first()
+            {
+                summary.total_bytes = root.size;
+            }
             summary.cleanable_bytes = self.found.iter().map(|c| c.size).sum();
             summary.candidates = self.found.len() as u64;
         }
@@ -242,6 +291,7 @@ impl App {
             jobs: Mutex::default(),
             jobs_changed: Condvar::new(),
             roots,
+            mounts: Mutex::default(),
         }))
     }
 
@@ -579,12 +629,17 @@ impl App {
         };
         let result = clean(&candidate, method);
         let freed_bytes = if result.is_ok() { candidate.size } else { 0 };
-        let mut st = self.lock();
-        if result.is_ok() {
-            // ponytail: the tree keeps the old sizes until the next scan; subtract them along the parents if the UI needs live sizes.
+        let updated_state = if result.is_ok() {
+            let mut st = self.lock();
+            st.shrink_tree(&candidate, freed_bytes);
             st.forget(&path_buf);
+            Some(st.app_state())
+        } else {
+            None
+        };
+        if let Some(state) = updated_state {
+            (self.0.emit)(Event::StateUpdated(state));
         }
-        drop(st);
         let history_method = match method {
             Method::Trash => HistoryMethod::Trash,
             Method::Delete => HistoryMethod::Delete,
@@ -633,19 +688,28 @@ impl App {
         Ok((candidate, rule))
     }
 
-    /// After a clean command: measures what is left, forgets the candidate when it is gone, and
-    /// records the history. Returns the freed bytes.
+    /// After a clean command: measures what is left, updates or forgets the candidate, shrinks
+    /// the in-memory tree, emits a state update, and records the history. Returns the freed bytes.
     fn finish_command(&self, candidate: &Found, error: Option<&str>) -> u64 {
         let path = &candidate.path;
-        let left = if path.exists() {
+        let exists = path.exists();
+        let left = if exists {
             scan(path).map_or(0, |t| t.nodes[0].size)
         } else {
             0
         };
         let freed_bytes = candidate.size.saturating_sub(left);
-        if !path.exists() {
-            self.lock().forget(path);
-        }
+        let state = {
+            let mut st = self.lock();
+            st.shrink_tree(candidate, freed_bytes);
+            if !exists || left == 0 {
+                st.forget(path);
+            } else {
+                st.resize(path, left);
+            }
+            st.app_state()
+        };
+        (self.0.emit)(Event::StateUpdated(state));
         self.record(candidate, HistoryMethod::Command, freed_bytes, error);
         freed_bytes
     }
@@ -663,13 +727,17 @@ impl App {
         }
         let rules = all_rules(&self.0.dir.join("rules.d"))?;
         config.save_to(&self.0.dir)?;
-        let mut st = self.lock();
-        st.found.retain(|c| !config.is_excluded(&c.path));
-        st.caches.retain(|c| !config.is_excluded(&c.path));
-        st.config = config;
-        st.rules = Some(rules);
-        st.cache_epoch += 1;
-        st.update_summary();
+        let state = {
+            let mut st = self.lock();
+            st.found.retain(|c| !config.is_excluded(&c.path));
+            st.caches.retain(|c| !config.is_excluded(&c.path));
+            st.config = config;
+            st.rules = Some(rules);
+            st.cache_epoch += 1;
+            st.update_summary();
+            st.app_state()
+        };
+        (self.0.emit)(Event::StateUpdated(state));
         Ok(())
     }
 
@@ -696,15 +764,19 @@ impl App {
         }
         let rules = all_rules(&self.0.dir.join("rules.d"))?;
         config.save_to(&self.0.dir)?;
-        let mut st = self.lock();
-        if !enabled {
-            st.found.retain(|c| c.rule_id != id);
-            st.caches.retain(|c| c.rule_id != id);
-        }
-        st.config = config;
-        st.rules = Some(rules);
-        st.cache_epoch += 1;
-        st.update_summary();
+        let state = {
+            let mut st = self.lock();
+            if !enabled {
+                st.found.retain(|c| c.rule_id != id);
+                st.caches.retain(|c| c.rule_id != id);
+            }
+            st.config = config;
+            st.rules = Some(rules);
+            st.cache_epoch += 1;
+            st.update_summary();
+            st.app_state()
+        };
+        (self.0.emit)(Event::StateUpdated(state));
         Ok(())
     }
 
@@ -716,12 +788,56 @@ impl App {
     }
 
     /// Total, used, and free bytes of the volume of `path`, or of the root when `None`.
+    /// Caches the resolved mount point per path so repeated polls only run `statvfs`.
     pub fn disk_usage(&self, path: Option<&str>) -> Result<DiskUsage, AppError> {
-        let path = match path {
+        let key = match path {
             Some(p) => expand_home(p),
             None => self.lock().root.clone(),
         };
-        disk_usage_of(&path)
+        let cached = self
+            .0
+            .mounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned();
+        if let Some(resolved) = cached {
+            if let Ok(usage) = statvfs_mount(&resolved, &key) {
+                return Ok(usage);
+            }
+            // The cached target disappeared or unmounted; evict and re-resolve once.
+            self.0
+                .mounts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&key);
+        }
+        let resolved = resolve_mount(&key)?;
+        let usage = statvfs_mount(&resolved, &key)?;
+        self.0
+            .mounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, resolved);
+        Ok(usage)
+    }
+
+    /// Cleanable artifact bytes from the newest scan snapshot of `path` (or the root),
+    /// read from `history.db` without scanning the filesystem.
+    pub fn last_scan_cleanable(&self, path: Option<&str>) -> Option<u64> {
+        let key = match path {
+            Some(p) => expand_home(p),
+            None => self.lock().root.clone(),
+        };
+        let canonical = self
+            .0
+            .mounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .map(|m| m.canonical.clone())
+            .or_else(|| key.canonicalize().ok())?;
+        self.history_store().latest_cleanable(&canonical)
     }
 
     /// The metrics of the Analysis section for `filter`, from `history.db`.
@@ -738,26 +854,39 @@ impl App {
     }
 }
 
-/// Total, used, and free bytes of the volume of `path`, from statvfs, and its mount point.
-pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
+fn resolve_mount(path: &Path) -> Result<ResolvedMount, AppError> {
     let fail = |e: &dyn std::fmt::Display| AppError::new(format!("{}: {e}", path.display()));
-    let path = path.canonicalize().map_err(|e| fail(&e))?;
-    let vfs = rustix::fs::statvfs(&path).map_err(|e| fail(&e))?;
-    let block = vfs.f_frsize;
+    let canonical = path.canonicalize().map_err(|e| fail(&e))?;
     // The mount point is the highest folder on the same device.
     let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
-    let here = dev(&path);
-    let mount = path
+    let here = dev(&canonical);
+    let mount = canonical
         .ancestors()
         .take_while(|p| dev(p) == here)
         .last()
-        .unwrap_or(&path);
+        .unwrap_or(&canonical);
+    Ok(ResolvedMount {
+        mount: mount.display().to_string(),
+        canonical,
+    })
+}
+
+fn statvfs_mount(resolved: &ResolvedMount, original: &Path) -> Result<DiskUsage, AppError> {
+    let vfs = rustix::fs::statvfs(&resolved.canonical)
+        .map_err(|e| AppError::new(format!("{}: {e}", original.display())))?;
+    let block = vfs.f_frsize;
     Ok(DiskUsage {
         total_bytes: vfs.f_blocks * block,
         used_bytes: vfs.f_blocks.saturating_sub(vfs.f_bfree) * block,
         free_bytes: vfs.f_bavail * block,
-        mount: mount.display().to_string(),
+        mount: resolved.mount.clone(),
     })
+}
+
+/// Total, used, and free bytes of the volume of `path`, from statvfs, and its mount point.
+pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
+    let resolved = resolve_mount(path)?;
+    statvfs_mount(&resolved, path)
 }
 
 /// The totals of the last scan of `root`, for `scan_snapshots`.
@@ -1023,6 +1152,39 @@ mod tests {
     }
 
     #[test]
+    fn disk_usage_caches_mount_per_path_and_evicts_deleted_targets() {
+        let dir = std::env::temp_dir().join(format!("dclean-mount-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target = dir.join("vol");
+        std::fs::create_dir_all(&target).unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+
+        let path_str = target.display().to_string();
+        let first = app.disk_usage(Some(&path_str)).unwrap();
+        assert_eq!(app.0.mounts.lock().unwrap().len(), 1);
+
+        // Overwrite the cached mount label to prove a repeated poll uses the cache
+        // without re-running canonicalize() or ancestor metadata resolution.
+        app.0.mounts.lock().unwrap().get_mut(&target).unwrap().mount = "/cached-mount".into();
+        let second = app.disk_usage(Some(&path_str)).unwrap();
+        assert_eq!(second.mount, "/cached-mount");
+        assert_eq!(second.total_bytes, first.total_bytes);
+
+        // Removing the directory invalidates the cached entry and returns a clean error.
+        std::fs::remove_dir_all(&target).unwrap();
+        let gone = app.disk_usage(Some(&path_str));
+        assert!(gone.is_err());
+        assert!(!app.0.mounts.lock().unwrap().contains_key(&target));
+
+        // Invalid/non-existent paths fail cleanly and are never cached.
+        let missing = app.disk_usage(Some("/no/such/dclean/mount/path"));
+        assert!(missing.is_err());
+        assert!(app.0.mounts.lock().unwrap().is_empty());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn scan_lists_candidates_children_and_refuses_other_paths() {
         let dir = std::env::temp_dir().join(format!("dclean-app-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
@@ -1068,5 +1230,199 @@ mod tests {
         let node_enabled = |rules: &[RuleView]| rules.iter().any(|r| r.id == "node" && r.enabled);
         assert!(!node_enabled(&node_off) && node_enabled(&node_on));
         assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn finish_command_updates_remaining_size_shrinks_tree_and_forgets_when_empty() {
+        let dir = std::env::temp_dir().join(format!("dclean-finish-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::create_dir_all(dir.join("proj/art")).unwrap();
+        std::fs::write(dir.join("proj/mark"), "").unwrap();
+        std::fs::write(dir.join("proj/art/big"), vec![1u8; 64 * 1024]).unwrap();
+        std::fs::write(dir.join("proj/art/small"), vec![2u8; 4 * 1024]).unwrap();
+        // First command deletes only `big`, leaving `art` and `small` on disk.
+        std::fs::write(
+            dir.join("config/rules.d/partial.toml"),
+            "[[rule]]\nid = \"partial\"\nname = \"Partial\"\nsafety = \"safe\"\n\
+             markers = [\"mark\"]\ndirs = [\"art\"]\nclean_cmd = \"rm -f art/big\"\n",
+        )
+        .unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let Event::StateUpdated(state) = e {
+                let _ = tx.lock().unwrap().send(state);
+            }
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        let initial = app
+            .scan(Some(dir.join("proj").display().to_string()))
+            .unwrap();
+        let initial_summary = initial.summary.unwrap();
+        let art_path = dir.join("proj/art").canonicalize().unwrap();
+        let initial_art = app.list_candidates().unwrap()[0].size;
+        let initial_proj_size = app
+            .entry_at(
+                &dir.join("proj")
+                    .canonicalize()
+                    .unwrap()
+                    .display()
+                    .to_string(),
+            )
+            .unwrap()
+            .size;
+
+        app.run_clean_command(&art_path.display().to_string())
+            .unwrap();
+
+        let after_partial_event = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let after_partial_candidates = app.list_candidates().unwrap();
+        let expected_left = scan(&art_path).unwrap().nodes[0].size;
+        let expected_freed = initial_art - expected_left;
+        let after_partial_proj_size = app
+            .entry_at(
+                &dir.join("proj")
+                    .canonicalize()
+                    .unwrap()
+                    .display()
+                    .to_string(),
+            )
+            .unwrap()
+            .size;
+
+        assert!(expected_left > 0 && expected_freed > 0);
+        assert_eq!(after_partial_candidates.len(), 1);
+        assert_eq!(after_partial_candidates[0].size, expected_left);
+        assert_eq!(
+            after_partial_event
+                .summary
+                .as_ref()
+                .unwrap()
+                .cleanable_bytes,
+            expected_left
+        );
+        assert_eq!(
+            after_partial_proj_size,
+            initial_proj_size - expected_freed,
+            "parent node size must shrink by freed bytes"
+        );
+        assert_eq!(
+            after_partial_event.summary.as_ref().unwrap().total_bytes,
+            initial_summary.total_bytes - expected_freed
+        );
+
+        // Now remove `art` completely via a clean command and verify it is forgotten.
+        std::fs::write(
+            dir.join("config/rules.d/partial.toml"),
+            "[[rule]]\nid = \"partial\"\nname = \"Partial\"\nsafety = \"safe\"\n\
+             markers = [\"mark\"]\ndirs = [\"art\"]\nclean_cmd = \"rm -rf art\"\n",
+        )
+        .unwrap();
+        // Reload rule book by toggling an unrelated rule off/on isn't needed if we re-scan or
+        // directly clear `rules` via set_rule_enabled; use a fresh rule file with scan.
+        let app2 = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        app2.scan(Some(dir.join("proj").display().to_string()))
+            .unwrap();
+        app2.run_clean_command(&art_path.display().to_string())
+            .unwrap();
+        let after_empty_candidates = app2.list_candidates().unwrap();
+        let after_empty_summary = app2.get_state().summary.unwrap();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(after_empty_candidates.is_empty());
+        assert_eq!(after_empty_summary.cleanable_bytes, 0);
+        assert_eq!(after_empty_summary.candidates, 0);
+    }
+
+    #[test]
+    fn clean_one_shrinks_parent_tree_nodes_and_emits_state_update() {
+        let dir = std::env::temp_dir().join(format!("dclean-tree-shrink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/package.json"), "{}").unwrap();
+        std::fs::write(dir.join("web/node_modules/dep/a.js"), vec![1u8; 32 * 1024]).unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let Event::StateUpdated(state) = e {
+                let _ = tx.lock().unwrap().send(state);
+            }
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        let scanned = app.scan(Some(dir.display().to_string())).unwrap();
+        let root_before = scanned.summary.as_ref().unwrap().total_bytes;
+        let web_before = app
+            .list_children(0)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.name == "web")
+            .unwrap();
+        let cand = app.list_candidates().unwrap().pop().unwrap();
+
+        let results = app.clean(std::slice::from_ref(&cand.path), Method::Delete);
+        let updated = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let web_after = app
+            .list_children(0)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.name == "web")
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(results[0].ok);
+        assert_eq!(results[0].freed_bytes, cand.size);
+        assert_eq!(web_after.size, web_before.size - cand.size);
+        assert_eq!(web_after.cleanable_bytes, 0);
+        let summary = updated.summary.unwrap();
+        assert_eq!(summary.total_bytes, root_before - cand.size);
+        assert_eq!(summary.cleanable_bytes, 0);
+        assert_eq!(summary.candidates, 0);
+    }
+
+    #[test]
+    fn exclude_path_and_toggle_rule_update_summary_and_emit_state_update() {
+        let dir = std::env::temp_dir().join(format!("dclean-exclude-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("a/package.json"), "{}").unwrap();
+        std::fs::write(dir.join("a/node_modules/dep/a.js"), vec![1u8; 16 * 1024]).unwrap();
+        std::fs::create_dir_all(dir.join("b/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("b/package.json"), "{}").unwrap();
+        std::fs::write(dir.join("b/node_modules/dep/b.js"), vec![2u8; 32 * 1024]).unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let Event::StateUpdated(state) = e {
+                let _ = tx.lock().unwrap().send(state);
+            }
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        let initial = app.scan(Some(dir.display().to_string())).unwrap();
+        let initial_summary = initial.summary.unwrap();
+        assert_eq!(initial_summary.candidates, 2);
+
+        let candidates = app.list_candidates().unwrap();
+        let first = &candidates[0];
+        let second = &candidates[1];
+
+        app.exclude_path(&first.path, ExcludeKind::Ignore).unwrap();
+        let after_exclude = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(after_exclude.summary.as_ref().unwrap().candidates, 1);
+        assert_eq!(
+            after_exclude.summary.as_ref().unwrap().cleanable_bytes,
+            second.size
+        );
+
+        app.set_rule_enabled("node", false).unwrap();
+        let after_rule = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(after_rule.summary.as_ref().unwrap().candidates, 0);
+        assert_eq!(after_rule.summary.as_ref().unwrap().cleanable_bytes, 0);
     }
 }

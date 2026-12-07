@@ -2,12 +2,15 @@
 //! event becomes an [`Action`], [`Model::update`] changes the state and returns the [`Effect`]s,
 //! and `lib.rs` runs each effect on [`dclean_app::App`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use dclean_app::{
-    Candidate, DiskUsage, Event, HistoryEntry, Job, JobAction, JobRequest, RuleView, ScanProgress,
-    ScanSummary, TreeEntry,
+    Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest, RuleView,
+    ScanProgress, ScanSummary, TreeEntry,
 };
+use dclean_core::Safety;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -58,6 +61,52 @@ pub enum Sort {
     Name,
 }
 
+/// How the Cleanup tab groups its candidates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GroupBy {
+    #[default]
+    Flat,
+    Project,
+    Ecosystem,
+    Rule,
+}
+
+impl GroupBy {
+    pub fn next(self) -> Self {
+        match self {
+            GroupBy::Flat => GroupBy::Project,
+            GroupBy::Project => GroupBy::Ecosystem,
+            GroupBy::Ecosystem => GroupBy::Rule,
+            GroupBy::Rule => GroupBy::Flat,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GroupBy::Flat => "flat",
+            GroupBy::Project => "project",
+            GroupBy::Ecosystem => "ecosystem",
+            GroupBy::Rule => "rule",
+        }
+    }
+}
+
+/// One visible row of the Cleanup tab when grouping is active.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanupRow {
+    Group {
+        key: String,
+        label: String,
+        total_bytes: u64,
+        indices: Vec<usize>,
+        safe: usize,
+        caution: usize,
+        dangerous: usize,
+        collapsed: bool,
+    },
+    Item(usize),
+}
+
 /// A call to the app that the update asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
@@ -67,6 +116,7 @@ pub enum Effect {
     Jobs(Vec<JobRequest>),
     CancelJob(u32),
     SetRule(String, bool),
+    Exclude(Vec<(String, ExcludeKind)>),
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -77,6 +127,7 @@ pub enum Load {
     Rules,
     History,
     Disk,
+    Analysis,
     Children(u32),
 }
 
@@ -88,6 +139,7 @@ pub enum Loaded {
     Rules(Vec<RuleView>),
     History(Vec<HistoryEntry>),
     Disk(DiskUsage),
+    Stale(BTreeMap<String, u64>),
     Children(u32, Vec<TreeEntry>),
     Error(String),
 }
@@ -96,6 +148,7 @@ pub enum Loaded {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pending {
     Jobs(JobAction, Vec<String>),
+    MixedJobs(Vec<JobRequest>),
     Quit,
 }
 
@@ -125,9 +178,16 @@ pub enum Action {
     Back,
     Mark,
     MarkAll,
+    MarkSafe,
+    MarkStale,
+    Group,
+    ToggleExpandAll,
     Trash,
     Delete,
     Command,
+    PreferCommand,
+    Ignore,
+    Protect,
     Filter,
     Sort,
     Rescan,
@@ -142,6 +202,7 @@ pub enum Action {
     App(Event),
     Loaded(Loaded),
     Tick,
+    PollDisk,
 }
 
 /// One folder of the Explorer path.
@@ -187,6 +248,12 @@ pub struct Model {
     pub filter: String,
     pub filtering: bool,
     pub sort: Sort,
+    pub group_by: GroupBy,
+    pub collapsed_groups: BTreeSet<String>,
+    /// Project path -> days unchanged from analysis, for the stale mark preset.
+    pub stale_projects: BTreeMap<String, u64>,
+    /// Rule ids that only clean via `clean_cmd` and reject Trash/Delete by path.
+    pub command_only_rules: BTreeSet<String>,
     pub confirm: Option<Confirm>,
     pub help: bool,
     /// The details pane below 100 columns, opened with Enter.
@@ -225,6 +292,10 @@ impl Model {
             filter: String::new(),
             filtering: false,
             sort: Sort::Size,
+            group_by: GroupBy::Flat,
+            collapsed_groups: BTreeSet::new(),
+            stale_projects: BTreeMap::new(),
+            command_only_rules: BTreeSet::new(),
             confirm: None,
             help: false,
             details: false,
@@ -272,21 +343,126 @@ impl Model {
         }
     }
 
+    pub fn is_grouped_cleanup(&self) -> bool {
+        self.tab == Tab::Cleanup && self.group_by != GroupBy::Flat
+    }
+
+    /// Groups the visible Cleanup candidates by `self.group_by` and flattens them with
+    /// collapsed/expanded state.
+    pub fn cleanup_rows(&self) -> Vec<CleanupRow> {
+        struct GroupAcc {
+            label: String,
+            total_bytes: u64,
+            indices: Vec<usize>,
+            safe: usize,
+            caution: usize,
+            dangerous: usize,
+        }
+        let visible = self.visible();
+        if self.group_by == GroupBy::Flat {
+            return visible.into_iter().map(CleanupRow::Item).collect();
+        }
+        let list = &self.candidates;
+        let mut map: BTreeMap<String, GroupAcc> = BTreeMap::new();
+        for i in visible {
+            let c = &list[i];
+            let (key, label) = match self.group_by {
+                GroupBy::Project => {
+                    let dir = c.project.as_deref().unwrap_or_else(|| {
+                        Path::new(&c.path)
+                            .parent()
+                            .and_then(|p| p.to_str())
+                            .unwrap_or(&c.path)
+                    });
+                    let name = Path::new(dir)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(dir);
+                    (format!("project:{dir}"), format!("{name} ({dir})"))
+                }
+                GroupBy::Ecosystem => (format!("eco:{}", c.ecosystem), c.ecosystem.clone()),
+                GroupBy::Rule => (format!("rule:{}", c.rule_id), c.rule_name.clone()),
+                GroupBy::Flat => unreachable!(),
+            };
+            let entry = map.entry(key).or_insert_with(|| GroupAcc {
+                label,
+                total_bytes: 0,
+                indices: Vec::new(),
+                safe: 0,
+                caution: 0,
+                dangerous: 0,
+            });
+            entry.total_bytes = entry.total_bytes.saturating_add(c.size);
+            entry.indices.push(i);
+            match c.safety {
+                Safety::Safe => entry.safe += 1,
+                Safety::Caution => entry.caution += 1,
+                Safety::Dangerous => entry.dangerous += 1,
+            }
+        }
+        let mut groups: Vec<_> = map.into_iter().collect();
+        groups.sort_by(|a, b| match self.sort {
+            Sort::Size => {
+                b.1.total_bytes
+                    .cmp(&a.1.total_bytes)
+                    .then_with(|| a.1.label.cmp(&b.1.label))
+            }
+            Sort::Name => a.1.label.cmp(&b.1.label),
+        });
+        let mut rows = Vec::new();
+        for (key, acc) in groups {
+            let collapsed = self.collapsed_groups.contains(&key);
+            rows.push(CleanupRow::Group {
+                key,
+                label: acc.label,
+                total_bytes: acc.total_bytes,
+                indices: acc.indices.clone(),
+                safe: acc.safe,
+                caution: acc.caution,
+                dangerous: acc.dangerous,
+                collapsed,
+            });
+            if !collapsed {
+                rows.extend(acc.indices.into_iter().map(CleanupRow::Item));
+            }
+        }
+        rows
+    }
+
+    pub fn current_cleanup_row(&self) -> Option<CleanupRow> {
+        self.cleanup_rows().get(self.sel()).cloned()
+    }
+
+    fn row_count(&self) -> usize {
+        if self.is_grouped_cleanup() {
+            self.cleanup_rows().len()
+        } else {
+            self.visible().len()
+        }
+    }
+
     pub fn sel(&self) -> usize {
         self.selected[self.tab.index()]
     }
 
     /// The index of the selected row in the list of the current tab.
     pub fn current(&self) -> Option<usize> {
-        self.visible().get(self.sel()).copied()
+        if self.is_grouped_cleanup() {
+            match self.current_cleanup_row()? {
+                CleanupRow::Item(i) => Some(i),
+                CleanupRow::Group { .. } => None,
+            }
+        } else {
+            self.visible().get(self.sel()).copied()
+        }
     }
 
     fn set_sel(&mut self, sel: usize) {
-        let n = self.visible().len();
+        let n = self.row_count();
         self.selected[self.tab.index()] = sel.min(n.saturating_sub(1));
     }
 
-    /// The marked candidates of the current tab, or the selected one when none is marked.
+    /// The marked candidates of the current tab, or the selected one (or group) when none is marked.
     pub fn targets(&self) -> Vec<&Candidate> {
         let list = self.list();
         let marked: Vec<&Candidate> = list
@@ -296,7 +472,31 @@ impl Model {
         if !marked.is_empty() {
             return marked;
         }
+        if self.is_grouped_cleanup() {
+            return match self.current_cleanup_row() {
+                Some(CleanupRow::Group { indices, .. }) => {
+                    indices.into_iter().map(|i| &list[i]).collect()
+                }
+                Some(CleanupRow::Item(i)) => vec![&list[i]],
+                None => Vec::new(),
+            };
+        }
         self.current().map(|i| &list[i]).into_iter().collect()
+    }
+
+    fn is_stale(&self, candidate: &Candidate) -> bool {
+        const STALE_DAYS: u64 = 30;
+        if let Some(project) = &candidate.project
+            && let Some(&days) = self.stale_projects.get(project)
+        {
+            return days >= STALE_DAYS;
+        }
+        let cutoff = SystemTime::now()
+            .checked_sub(Duration::from_secs(STALE_DAYS * 86_400))
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        std::fs::symlink_metadata(&candidate.path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|mtime| mtime <= cutoff)
     }
 
     pub fn marked_bytes(&self) -> (usize, u64) {
@@ -309,9 +509,50 @@ impl Model {
         self.jobs.iter().filter(|j| j.state.is_active()).count()
     }
 
-    /// The bytes freed by the jobs of this session.
-    pub fn freed(&self) -> u64 {
-        self.jobs.iter().map(|j| j.freed_bytes).sum()
+    /// Total reclaimable bytes across project candidates and measured tool caches.
+    pub fn reclaimable_bytes(&self) -> u64 {
+        let artifacts = self.summary.as_ref().map_or(0, |s| s.cleanable_bytes);
+        let caches: u64 = self
+            .caches
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|c| c.size)
+            .sum();
+        artifacts.saturating_add(caches)
+    }
+
+    /// Bytes currently being reclaimed by queued or running jobs.
+    pub fn reclaiming_bytes(&self) -> u64 {
+        self.jobs
+            .iter()
+            .filter(|j| j.state.is_active())
+            .filter_map(|j| {
+                self.candidates
+                    .iter()
+                    .chain(self.caches.as_deref().unwrap_or_default())
+                    .find(|c| c.path == j.path)
+                    .map(|c| c.size)
+            })
+            .sum()
+    }
+
+    /// Bytes freed immediately in this session (permanent delete or clean command).
+    pub fn freed_immediately(&self) -> u64 {
+        self.jobs
+            .iter()
+            .filter(|j| matches!(j.action, JobAction::Delete | JobAction::Command))
+            .map(|j| j.freed_bytes)
+            .sum()
+    }
+
+    /// Bytes moved to the Trash in this session, pending emptying.
+    pub fn pending_in_trash(&self) -> u64 {
+        self.jobs
+            .iter()
+            .filter(|j| matches!(j.action, JobAction::Trash | JobAction::Uninstall))
+            .map(|j| j.freed_bytes)
+            .sum()
     }
 
     fn sort_lists(&mut self) {
@@ -354,9 +595,16 @@ impl Model {
             KeyCode::Char('h') | KeyCode::Left | KeyCode::Backspace => Action::Back,
             KeyCode::Char(' ') => Action::Mark,
             KeyCode::Char('a') => Action::MarkAll,
+            KeyCode::Char('S') => Action::MarkSafe,
+            KeyCode::Char('T') => Action::MarkStale,
+            KeyCode::Char('g') => Action::Group,
+            KeyCode::Char('e') => Action::ToggleExpandAll,
             KeyCode::Char('d') => Action::Trash,
             KeyCode::Char('D') => Action::Delete,
             KeyCode::Char('x') => Action::Command,
+            KeyCode::Char('X') => Action::PreferCommand,
+            KeyCode::Char('i') => Action::Ignore,
+            KeyCode::Char('p') => Action::Protect,
             KeyCode::Char('/') => Action::Filter,
             KeyCode::Char('s') => Action::Sort,
             KeyCode::Char('r') => Action::Rescan,
@@ -379,11 +627,17 @@ impl Model {
     }
 
     pub fn update(&mut self, action: Action) -> Vec<Effect> {
-        if !matches!(action, Action::Tick | Action::App(_) | Action::Loaded(_)) {
+        if !matches!(
+            action,
+            Action::Tick | Action::PollDisk | Action::App(_) | Action::Loaded(_)
+        ) {
             self.message = None;
         }
         if self.confirm.is_some()
-            && !matches!(action, Action::Tick | Action::App(_) | Action::Loaded(_))
+            && !matches!(
+                action,
+                Action::Tick | Action::PollDisk | Action::App(_) | Action::Loaded(_)
+            )
         {
             return self.update_confirm(action);
         }
@@ -407,7 +661,12 @@ impl Model {
             self.set_sel(0);
             return Vec::new();
         }
-        if self.help && !matches!(action, Action::Tick | Action::App(_) | Action::Loaded(_)) {
+        if self.help
+            && !matches!(
+                action,
+                Action::Tick | Action::PollDisk | Action::App(_) | Action::Loaded(_)
+            )
+        {
             self.help = false;
             if matches!(action, Action::Help | Action::Esc) {
                 return Vec::new();
@@ -439,27 +698,81 @@ impl Model {
                 self.filter.clear();
                 return self.open_top();
             }
+            Action::Back if self.is_grouped_cleanup() => {
+                if let Some(CleanupRow::Group { key, .. }) = self.current_cleanup_row() {
+                    self.collapsed_groups.insert(key);
+                    self.set_sel(self.sel());
+                }
+            }
             Action::Back => {}
             Action::Mark => return self.mark(),
             Action::MarkAll => {
-                let paths: Vec<String> = self
-                    .visible()
-                    .iter()
-                    .map(|&i| self.list()[i].path.clone())
-                    .collect();
                 if matches!(self.tab, Tab::Cleanup | Tab::Caches) {
-                    if paths.iter().all(|p| self.marked.contains(p)) {
-                        paths.iter().for_each(|p| {
-                            self.marked.remove(p);
-                        });
+                    let paths: Vec<String> = self
+                        .visible()
+                        .iter()
+                        .map(|&i| self.list()[i].path.clone())
+                        .collect();
+                    self.toggle_mark_paths(&paths);
+                }
+            }
+            Action::MarkSafe => {
+                if matches!(self.tab, Tab::Cleanup | Tab::Caches) {
+                    let paths: Vec<String> = self
+                        .visible()
+                        .iter()
+                        .map(|&i| &self.list()[i])
+                        .filter(|c| c.safety == Safety::Safe)
+                        .map(|c| c.path.clone())
+                        .collect();
+                    self.toggle_mark_paths(&paths);
+                }
+            }
+            Action::MarkStale => {
+                if matches!(self.tab, Tab::Cleanup | Tab::Caches) {
+                    let paths: Vec<String> = self
+                        .visible()
+                        .iter()
+                        .map(|&i| &self.list()[i])
+                        .filter(|c| self.is_stale(c))
+                        .map(|c| c.path.clone())
+                        .collect();
+                    if paths.is_empty() {
+                        self.message = Some("no stale (>30d) candidates visible".into());
                     } else {
-                        self.marked.extend(paths);
+                        self.toggle_mark_paths(&paths);
                     }
                 }
             }
+            Action::Group if self.tab == Tab::Cleanup => {
+                self.group_by = self.group_by.next();
+                self.collapsed_groups.clear();
+                self.set_sel(0);
+            }
+            Action::Group => {}
+            Action::ToggleExpandAll if self.is_grouped_cleanup() => {
+                let all_keys: BTreeSet<String> = self
+                    .cleanup_rows()
+                    .into_iter()
+                    .filter_map(|row| match row {
+                        CleanupRow::Group { key, .. } => Some(key),
+                        CleanupRow::Item(_) => None,
+                    })
+                    .collect();
+                if self.collapsed_groups.is_empty() {
+                    self.collapsed_groups = all_keys;
+                } else {
+                    self.collapsed_groups.clear();
+                }
+                self.set_sel(0);
+            }
+            Action::ToggleExpandAll => {}
             Action::Trash => self.ask(JobAction::Trash),
             Action::Delete => self.ask(JobAction::Delete),
             Action::Command => self.ask(JobAction::Command),
+            Action::PreferCommand => self.ask_prefer_command(),
+            Action::Ignore => return self.exclude_targets(ExcludeKind::Ignore),
+            Action::Protect => return self.exclude_targets(ExcludeKind::Protect),
             Action::Filter if self.tab != Tab::Overview => self.filtering = true,
             Action::Filter => {}
             Action::Sort => {
@@ -495,6 +808,7 @@ impl Model {
             Action::App(event) => return self.event(event),
             Action::Loaded(loaded) => self.loaded(loaded),
             Action::Tick => self.spinner = self.spinner.wrapping_add(1),
+            Action::PollDisk => return vec![Effect::Load(Load::Disk)],
         }
         Vec::new()
     }
@@ -529,6 +843,15 @@ impl Model {
             self.filter.clear();
             return self.open_top();
         }
+        if self.is_grouped_cleanup()
+            && let Some(CleanupRow::Group { key, .. }) = self.current_cleanup_row()
+        {
+            if !self.collapsed_groups.remove(&key) {
+                self.collapsed_groups.insert(key);
+            }
+            self.set_sel(self.sel());
+            return Vec::new();
+        }
         self.details = !self.details;
         Vec::new()
     }
@@ -543,8 +866,38 @@ impl Model {
             .collect()
     }
 
+    fn toggle_mark_paths(&mut self, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        if paths.iter().all(|p| self.marked.contains(p)) {
+            for p in paths {
+                self.marked.remove(p);
+            }
+        } else {
+            self.marked.extend(paths.iter().cloned());
+        }
+    }
+
     fn mark(&mut self) -> Vec<Effect> {
         match self.tab {
+            Tab::Cleanup if self.is_grouped_cleanup() => match self.current_cleanup_row() {
+                Some(CleanupRow::Group { indices, .. }) => {
+                    let paths: Vec<String> = indices
+                        .into_iter()
+                        .map(|i| self.candidates[i].path.clone())
+                        .collect();
+                    self.toggle_mark_paths(&paths);
+                }
+                Some(CleanupRow::Item(i)) => {
+                    let path = self.candidates[i].path.clone();
+                    if !self.marked.remove(&path) {
+                        self.marked.insert(path);
+                    }
+                    self.set_sel(self.sel() + 1);
+                }
+                None => {}
+            },
             Tab::Cleanup | Tab::Caches => {
                 if let Some(i) = self.current() {
                     let path = self.list()[i].path.clone();
@@ -564,6 +917,47 @@ impl Model {
         Vec::new()
     }
 
+    fn exclude_targets(&mut self, kind: ExcludeKind) -> Vec<Effect> {
+        if !matches!(self.tab, Tab::Cleanup | Tab::Caches) {
+            return Vec::new();
+        }
+        let targets = self.targets();
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        let mut unique = BTreeSet::new();
+        let mut deselect = Vec::new();
+        for c in targets {
+            match kind {
+                ExcludeKind::Ignore => {
+                    unique.insert(c.path.clone());
+                    deselect.push(c.path.clone());
+                }
+                ExcludeKind::Protect => {
+                    if let Some(project) = &c.project {
+                        unique.insert(project.clone());
+                        deselect.push(c.path.clone());
+                    }
+                }
+            }
+        }
+        if unique.is_empty() {
+            self.message = Some("no project folder to protect for these items".into());
+            return Vec::new();
+        }
+        for path in deselect {
+            self.marked.remove(&path);
+        }
+        let count = unique.len();
+        self.message = Some(match kind {
+            ExcludeKind::Ignore => format!("ignored {count} folder(s)"),
+            ExcludeKind::Protect => format!("protected {count} project(s)"),
+        });
+        vec![Effect::Exclude(
+            unique.into_iter().map(|path| (path, kind)).collect(),
+        )]
+    }
+
     /// Opens the confirmation of a cleanup, with the size to free.
     fn ask(&mut self, action: JobAction) {
         if !matches!(self.tab, Tab::Cleanup | Tab::Caches) {
@@ -580,9 +974,92 @@ impl Model {
         if targets.is_empty() {
             return;
         }
+        if action == JobAction::Trash
+            && targets
+                .iter()
+                .any(|c| self.command_only_rules.contains(&c.rule_id))
+        {
+            self.ask_mixed_trash();
+            return;
+        }
         self.confirm = Some(Confirm {
             bytes: targets.iter().map(|c| c.size).sum(),
             pending: Pending::Jobs(action, targets.iter().map(|c| c.path.clone()).collect()),
+            typed: String::new(),
+        });
+    }
+
+    fn ask_mixed_trash(&mut self) {
+        let targets = self.targets();
+        let mut requests = Vec::new();
+        let mut bytes = 0u64;
+        let mut skipped = 0usize;
+        for c in targets {
+            let is_cmd_only = self.command_only_rules.contains(&c.rule_id);
+            if is_cmd_only && c.clean_cmd.is_none() {
+                skipped += 1;
+                continue;
+            }
+            let action = if is_cmd_only {
+                JobAction::Command
+            } else {
+                JobAction::Trash
+            };
+            requests.push(JobRequest {
+                path: c.path.clone(),
+                action,
+            });
+            bytes = bytes.saturating_add(c.size);
+        }
+        if requests.is_empty() {
+            self.message = Some("command-only items cannot be moved to Trash".into());
+            return;
+        }
+        if skipped > 0 {
+            self.message = Some(format!(
+                "skipped {skipped} report-only item(s); routing command-only items to clean command"
+            ));
+        }
+        self.confirm = Some(Confirm {
+            bytes,
+            pending: Pending::MixedJobs(requests),
+            typed: String::new(),
+        });
+    }
+
+    /// Cleans targets preferring each rule's official `clean_cmd`, falling back to Trash.
+    fn ask_prefer_command(&mut self) {
+        if !matches!(self.tab, Tab::Cleanup | Tab::Caches) {
+            return;
+        }
+        let targets = self.targets();
+        if targets.is_empty() {
+            return;
+        }
+        let mut requests = Vec::new();
+        let mut bytes = 0u64;
+        for c in targets {
+            if c.clean_cmd.is_some() {
+                requests.push(JobRequest {
+                    path: c.path.clone(),
+                    action: JobAction::Command,
+                });
+                bytes = bytes.saturating_add(c.size);
+            } else if !self.command_only_rules.contains(&c.rule_id) {
+                requests.push(JobRequest {
+                    path: c.path.clone(),
+                    action: JobAction::Trash,
+                });
+                bytes = bytes.saturating_add(c.size);
+            }
+        }
+        if requests.is_empty() {
+            self.message = Some("no cleanable items in selection".into());
+            return;
+        }
+        self.confirm = Some(Confirm {
+            bytes,
+            pending: Pending::MixedJobs(requests),
             typed: String::new(),
         });
     }
@@ -637,6 +1114,12 @@ impl Model {
                         .collect(),
                 )]
             }
+            Pending::MixedJobs(requests) => {
+                for req in &requests {
+                    self.marked.remove(&req.path);
+                }
+                vec![Effect::Jobs(requests)]
+            }
         }
     }
 
@@ -686,9 +1169,25 @@ impl Model {
                     size,
                 }];
                 let mut effects = self.open_top();
-                effects.extend([Effect::Load(Load::Candidates), Effect::Load(Load::Disk)]);
+                effects.extend([
+                    Effect::Load(Load::Candidates),
+                    Effect::Load(Load::Disk),
+                    Effect::Load(Load::Analysis),
+                ]);
                 effects.extend(self.switch(self.tab));
                 effects
+            }
+            Event::StateUpdated(state) => {
+                self.scanning = state.scanning;
+                self.root = state.root;
+                self.summary = state.summary;
+                self.scan_error = state.error;
+                if let (Some(root), Some(s)) = (self.crumbs.first_mut(), &self.summary)
+                    && root.node == 0
+                {
+                    root.size = s.total_bytes;
+                }
+                Vec::new()
             }
             Event::JobUpdated(job) => {
                 let ended = !job.state.is_active();
@@ -709,6 +1208,9 @@ impl Model {
                 if self.caches.is_some() {
                     effects.push(Effect::Load(Load::Caches));
                 }
+                if self.rules.is_some() {
+                    effects.push(Effect::Load(Load::Rules));
+                }
                 if self.history.is_some() {
                     effects.push(Effect::Load(Load::History));
                 }
@@ -720,11 +1222,18 @@ impl Model {
 
     fn loaded(&mut self, loaded: Loaded) {
         match loaded {
-            Loaded::Candidates(c) => self.candidates = c,
+            Loaded::Candidates(c) => {
+                self.candidates = c;
+                if let Some(summary) = &mut self.summary {
+                    summary.cleanable_bytes = self.candidates.iter().map(|c| c.size).sum();
+                    summary.candidates = self.candidates.len() as u64;
+                }
+            }
             Loaded::Caches(c) => self.caches = Some(c),
             Loaded::Rules(r) => self.rules = Some(r),
             Loaded::History(h) => self.history = Some(h),
             Loaded::Disk(d) => self.disk = Some(d),
+            Loaded::Stale(s) => self.stale_projects = s,
             // A late answer for a folder that is no longer open is dropped.
             Loaded::Children(node, entries)
                 if self.crumbs.last().is_some_and(|c| c.node == node) =>
@@ -1027,5 +1536,220 @@ pub(crate) mod tests {
         assert!(m.help);
         press(&mut m, "?");
         assert!(!m.help);
+    }
+
+    #[test]
+    fn poll_disk_loads_disk_without_clearing_overlays_or_messages() {
+        let mut m = scanned();
+        m.help = true;
+        m.message = Some("notice".into());
+        assert_eq!(m.update(Action::PollDisk), vec![Effect::Load(Load::Disk)]);
+        assert!(m.help);
+        assert_eq!(m.message.as_deref(), Some("notice"));
+    }
+
+    #[test]
+    fn state_updated_refreshes_overview_totals_without_resetting_caches_or_selection() {
+        let mut m = scanned();
+        m.update(Action::Loaded(Loaded::Caches(vec![candidate(
+            "/home/u/.gradle/caches",
+            "Gradle",
+            1 << 30,
+            None,
+        )])));
+        m.marked.insert("/home/u/code/dclean/target".into());
+        assert_eq!(m.reclaimable_bytes(), 11 << 30);
+
+        // Active job on node_modules (2 GiB) + done Delete (3 GiB) + done Trash (1 GiB).
+        m.update(Action::App(Event::JobUpdated(Job {
+            id: 1,
+            path: "/home/u/code/web/node_modules".into(),
+            action: JobAction::Command,
+            state: JobState::Running,
+            freed_bytes: 0,
+            error: None,
+            output: Vec::new(),
+        })));
+        m.update(Action::App(Event::JobUpdated(Job {
+            id: 2,
+            path: "/home/u/code/other/target".into(),
+            action: JobAction::Delete,
+            state: JobState::Done,
+            freed_bytes: 3 << 30,
+            error: None,
+            output: Vec::new(),
+        })));
+        m.update(Action::App(Event::JobUpdated(Job {
+            id: 3,
+            path: "/home/u/code/old/node_modules".into(),
+            action: JobAction::Trash,
+            state: JobState::Done,
+            freed_bytes: 1 << 30,
+            error: None,
+            output: Vec::new(),
+        })));
+
+        assert_eq!(m.reclaiming_bytes(), 2 << 30);
+        assert_eq!(m.freed_immediately(), 3 << 30);
+        assert_eq!(m.pending_in_trash(), 1 << 30);
+
+        let effects = m.update(Action::App(Event::StateUpdated(AppState {
+            root: "/home/u".into(),
+            scanning: false,
+            summary: Some(ScanSummary {
+                total_bytes: 18 << 30,
+                entries: 120_000,
+                unreadable: 3,
+                cleanable_bytes: 8 << 30,
+                candidates: 1,
+                duration_ms: 1500,
+            }),
+            error: None,
+        })));
+
+        assert!(effects.is_empty());
+        assert_eq!(m.reclaimable_bytes(), 9 << 30);
+        assert_eq!(m.crumbs[0].size, 18 << 30);
+        assert!(m.caches.is_some(), "caches must remain loaded");
+        assert!(m.marked.contains("/home/u/code/dclean/target"));
+    }
+
+    #[test]
+    fn cleanup_grouping_toggles_modes_collapses_and_marks_group() {
+        let mut m = scanned();
+        m.candidates.push(Candidate {
+            path: "/home/u/code/dclean/.next".into(),
+            size: 1 << 30,
+            rule_id: "nextjs".into(),
+            rule_name: "Next.js".into(),
+            ecosystem: "js".into(),
+            safety: Safety::Caution,
+            marker: Some("next.config.js".into()),
+            clean_cmd: None,
+            restore: "next build".into(),
+            project: Some("/home/u/code/dclean".into()),
+        });
+        m.update(Action::Tab(Tab::Cleanup));
+        assert_eq!(m.group_by, GroupBy::Flat);
+
+        // g cycles Flat -> Project -> Ecosystem -> Rule -> Flat
+        press(&mut m, "g");
+        assert_eq!(m.group_by, GroupBy::Project);
+        let rows = m.cleanup_rows();
+        assert_eq!(rows.len(), 5, "2 project headers + 3 items");
+
+        // Space on the first project group header marks all items in that group.
+        press(&mut m, " ");
+        assert!(m.marked.contains("/home/u/code/dclean/target"));
+        assert!(m.marked.contains("/home/u/code/dclean/.next"));
+        assert!(!m.marked.contains("/home/u/code/web/node_modules"));
+
+        // Pressing Space again on the same header unmarks the whole group.
+        press(&mut m, " ");
+        assert!(m.marked.is_empty());
+
+        // Enter collapses the group, hiding its 2 items.
+        m.update(Action::Enter);
+        assert_eq!(m.cleanup_rows().len(), 3);
+
+        // e expands all groups again.
+        press(&mut m, "e");
+        assert_eq!(m.cleanup_rows().len(), 5);
+
+        press(&mut m, "g");
+        assert_eq!(m.group_by, GroupBy::Ecosystem);
+        press(&mut m, "g");
+        assert_eq!(m.group_by, GroupBy::Rule);
+        press(&mut m, "g");
+        assert_eq!(m.group_by, GroupBy::Flat);
+    }
+
+    #[test]
+    fn cleanup_mark_presets_safe_and_stale() {
+        let mut m = scanned();
+        m.candidates[0].project = Some("/home/u/code/dclean".into());
+        m.candidates[1].project = Some("/home/u/code/web".into());
+        m.candidates[1].safety = Safety::Caution;
+        m.stale_projects.insert("/home/u/code/web".into(), 45);
+        m.update(Action::Tab(Tab::Cleanup));
+
+        press(&mut m, "S");
+        assert_eq!(m.marked.len(), 1);
+        assert!(m.marked.contains("/home/u/code/dclean/target"));
+
+        // Toggle Safe off, then mark stale (>30d).
+        press(&mut m, "S");
+        assert!(m.marked.is_empty());
+
+        press(&mut m, "T");
+        assert_eq!(m.marked.len(), 1);
+        assert!(m.marked.contains("/home/u/code/web/node_modules"));
+    }
+
+    #[test]
+    fn cleanup_bulk_prefer_command_command_only_and_exclude() {
+        let mut m = scanned();
+        m.candidates[0].project = Some("/home/u/code/dclean".into());
+        m.candidates[1].project = Some("/home/u/code/web".into());
+        m.command_only_rules.insert("cargo".into());
+        m.update(Action::Tab(Tab::Cleanup));
+
+        // Mark both target (cargo clean, command_only) and node_modules (no command).
+        press(&mut m, "a");
+        assert_eq!(m.marked.len(), 2);
+
+        // Pressing d (Trash) routes command_only target to Command and node_modules to Trash.
+        press(&mut m, "d");
+        let effects = press(&mut m, "y");
+        assert_eq!(
+            effects,
+            vec![Effect::Jobs(vec![
+                JobRequest {
+                    path: "/home/u/code/dclean/target".into(),
+                    action: JobAction::Command,
+                },
+                JobRequest {
+                    path: "/home/u/code/web/node_modules".into(),
+                    action: JobAction::Trash,
+                },
+            ])]
+        );
+
+        // X (prefer command) does the same even without command_only_rules.
+        m.command_only_rules.clear();
+        press(&mut m, "a");
+        press(&mut m, "X");
+        let effects = press(&mut m, "y");
+        assert_eq!(
+            effects,
+            vec![Effect::Jobs(vec![
+                JobRequest {
+                    path: "/home/u/code/dclean/target".into(),
+                    action: JobAction::Command,
+                },
+                JobRequest {
+                    path: "/home/u/code/web/node_modules".into(),
+                    action: JobAction::Trash,
+                },
+            ])]
+        );
+
+        // i ignores marked paths, p protects unique project folders.
+        press(&mut m, "a");
+        assert_eq!(
+            press(&mut m, "i"),
+            vec![Effect::Exclude(vec![
+                ("/home/u/code/dclean/target".into(), ExcludeKind::Ignore),
+                ("/home/u/code/web/node_modules".into(), ExcludeKind::Ignore),
+            ])]
+        );
+        press(&mut m, "a");
+        assert_eq!(
+            press(&mut m, "p"),
+            vec![Effect::Exclude(vec![
+                ("/home/u/code/dclean".into(), ExcludeKind::Protect),
+                ("/home/u/code/web".into(), ExcludeKind::Protect),
+            ])]
+        );
     }
 }

@@ -74,6 +74,7 @@ Each event is one JSON object `{ type, data }`: `type` is the kind of the event,
 | --- | --- | --- |
 | `scan_progress` | `{ entries: number, bytes: number, current: string }` | At most 10 times a second during a scan. |
 | `scan_finished` | `AppState` | When a scan ends, with an error or after a cancel too. On HTTP, also as a snapshot of the current state (see below), so `scanning` can be `true`. |
+| `state_updated` | `AppState` | When a cleanup, clean command, rule toggle, or path exclusion changes the scan summary or in-memory tree. |
 | `gui_command` | `GuiRequest` | When an MCP `gui_*` tool sends a request. See [MCP link](#mcp-link). |
 | `job_updated` | `Job` | When a job is queued or refused, changes its state, ends, or prints a line. The events of one job come in the order of its changes. |
 

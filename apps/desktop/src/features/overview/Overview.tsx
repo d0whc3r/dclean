@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { formatBytes, sumSizes } from '@/lib/format'
+import { sessionJobTotals } from '@/lib/jobs'
 
 import { EcosystemPanel } from './EcosystemPanel'
 import { LargestPanel } from './LargestPanel'
@@ -12,7 +13,7 @@ import { Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
 export function Overview() {
-  const { state, candidates, caches, disk } = useOverview()
+  const { state, candidates, caches, disk, jobs } = useOverview()
 
   if (state?.summary == null) {
     return <NoScan />
@@ -22,10 +23,23 @@ export function Overview() {
   }
   const artifactBytes = sumSizes(candidates)
   const cacheBytes = sumSizes(caches)
+  const { activeJobs, reclaimingBytes, freedBytes, trashedBytes } = sessionJobTotals(
+    jobs,
+    candidates,
+    caches,
+  )
 
   return (
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 max-xl:grid-cols-2 max-md:grid-cols-1">
-      <Summary artifactBytes={artifactBytes} cacheBytes={cacheBytes} folders={candidates.length} />
+      <Summary
+        artifactBytes={artifactBytes}
+        cacheBytes={cacheBytes}
+        folders={candidates.length}
+        activeJobs={activeJobs}
+        reclaimingBytes={reclaimingBytes}
+        freedBytes={freedBytes}
+        trashedBytes={trashedBytes}
+      />
       <StackPanel
         title="Disk"
         withShare

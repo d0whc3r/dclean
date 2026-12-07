@@ -155,6 +155,18 @@ impl Store {
         }
     }
 
+    /// The cleanable artifact bytes from the newest scan snapshot of `root`, if one exists.
+    pub fn latest_cleanable(&self, root: &Path) -> Option<u64> {
+        let db = self.db.as_ref()?;
+        db.query_row(
+            "SELECT cleanable_bytes FROM scan_snapshots WHERE root = ?1 ORDER BY at DESC, id DESC LIMIT 1",
+            params![root.display().to_string()],
+            |row| row.get::<_, i64>(0),
+        )
+        .ok()
+        .and_then(|v| u64::try_from(v).ok())
+    }
+
     /// The cleanups that match `filter`, newest first.
     pub fn list(&self, filter: &HistoryFilter) -> Result<Vec<HistoryEntry>, rusqlite::Error> {
         let Some(db) = &self.db else {

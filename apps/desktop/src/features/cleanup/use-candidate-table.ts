@@ -18,11 +18,16 @@ const PINNING = { start: ['select'], end: ['path'] }
 export function useCandidateTable(
   candidates: Candidate[],
   onCurrent: (path: string) => void,
+  sharedPrefix: string,
+  staleProjects: ReadonlyMap<string, number>,
 ): DataTableModel<Candidate> {
   'use no memo'
   const { filters, rowSelection } = useCleanupView()
   const largest = candidates[0]?.size ?? 1
-  const columns = useMemo(() => candidateColumns(largest, onCurrent), [largest, onCurrent])
+  const columns = useMemo(
+    () => candidateColumns(largest, onCurrent, sharedPrefix, staleProjects),
+    [largest, onCurrent, sharedPrefix, staleProjects],
+  )
   return useDataTable({
     id: 'cleanup',
     rows: candidates,

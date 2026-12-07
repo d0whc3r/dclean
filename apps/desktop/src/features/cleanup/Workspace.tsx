@@ -1,14 +1,14 @@
 import type { Candidate } from '@dclean/api'
-import { type ReactNode, useCallback, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import { CandidateTable } from './CandidateTable'
-import { useCleanItems, useExclude } from './clean-actions'
+import { useBulkExclude, useCleanItems, useExclude } from './clean-actions'
 import { CleanupFilters } from './CleanupFilters'
 import { NoCurrent } from './CleanupStates'
 import { DeleteDialog } from './DeleteDialog'
 import { Inspector } from './Inspector'
 import { SelectionBar } from './SelectionBar'
-import { useCandidateTable } from './use-candidate-table'
+import { useCleanupWorkspace } from './use-cleanup-workspace'
 
 interface WorkspaceProps {
   candidates: Candidate[]
@@ -22,59 +22,100 @@ interface WorkspaceProps {
 export function Workspace({ candidates, linked, notice, onClearFilters }: WorkspaceProps) {
   // The table changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
-  const [current, setCurrent] = useState<string | null>(linked)
-  const [deleting, setDeleting] = useState<Candidate[]>([])
-  const onCurrent = useCallback((path: string) => setCurrent(path), [])
-  const model = useCandidateTable(candidates, onCurrent)
-  const { table } = model
-  const { cleanItems, queueing } = useCleanItems()
+  const ws = useCleanupWorkspace(candidates, linked)
+  const { item } = ws
+  const { cleanItems, cleanPreferCommand, queueing } = useCleanItems()
   const exclude = useExclude()
-
-  const rows = table.getRowModel().rows
-  const item = candidates.find((candidate) => candidate.path === current) ?? rows[0]?.original
-  const picked = table.getSelectedRowModel().rows.map((row) => row.original)
-  const busy = queueing || exclude.isPending
+  const bulkExclude = useBulkExclude()
+  const busy = queueing || exclude.isPending || bulkExclude.isPending
 
   return (
     <>
-      <CleanupFilters model={model} />
+      <CleanupFilters
+        model={ws.model}
+        groupBy={ws.groupBy}
+        onGroupByChange={ws.onGroupByChange}
+        onExpandAll={ws.onExpandAll}
+        onCollapseAll={ws.onCollapseAll}
+        hasGroups={ws.groups.length > 0}
+        allCollapsed={ws.allCollapsed}
+        staleCount={ws.staleCount}
+        onPreset={ws.onPreset}
+        inspectorOpen={ws.inspectorOpen}
+        onToggleInspector={ws.onToggleInspector}
+      />
       {notice}
-      <div className="grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-4 max-xl:grid-cols-1">
+      <div
+        className={
+          ws.inspectorOpen
+            ? 'grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-4 max-xl:grid-cols-1'
+            : 'grid grid-cols-1 items-start gap-4'
+        }
+      >
         <CandidateTable
-          model={model}
-          current={item?.path ?? null}
+          model={ws.model}
+          current={ws.item?.path ?? null}
           found={candidates.length > 0}
+          groupBy={ws.groupBy}
+          groups={ws.groups}
+          collapsed={ws.collapsed}
+          selection={ws.rowSelection}
+          sharedPrefix={ws.visiblePrefix}
+          staleProjects={ws.staleProjects}
+          onToggleGroup={ws.onToggleGroup}
+          onSelectionChange={ws.onSelectionChange}
+          onCurrent={ws.onCurrent}
           onClearFilters={onClearFilters}
         />
-        {item === undefined ? (
-          <NoCurrent />
-        ) : (
-          <Inspector
-            candidate={item}
-            busy={busy}
-            onTrash={() => cleanItems([item], 'trash')}
-            onRun={() => cleanItems([item], 'command')}
-            onIgnore={() => exclude.mutate({ path: item.path, kind: 'ignore' })}
-            onProtect={(project) => exclude.mutate({ path: project, kind: 'protect' })}
-            onDelete={() => setDeleting([item])}
-          />
-        )}
+        {ws.inspectorOpen &&
+          (item === undefined ? (
+            <NoCurrent />
+          ) : (
+            <Inspector
+              candidate={item}
+              busy={busy}
+              onTrash={() => cleanItems([item], 'trash')}
+              onRun={() => cleanItems([item], 'command')}
+              onIgnore={() => exclude.mutate({ path: item.path, kind: 'ignore' })}
+              onProtect={(project) => exclude.mutate({ path: project, kind: 'protect' })}
+              onDelete={() => ws.setDeleting([item])}
+            />
+          ))}
       </div>
-      {picked.length > 0 && (
+      {ws.picked.length > 0 && (
         <SelectionBar
-          items={picked}
+          items={ws.picked}
           busy={busy}
-          onClear={() => table.resetRowSelection(true)}
-          onDelete={() => setDeleting(picked)}
-          onTrash={() => cleanItems(picked, 'trash')}
+          onClear={() => ws.table.resetRowSelection(true)}
+          onDelete={() => ws.setDeleting(ws.picked)}
+          onTrash={() => cleanItems(ws.picked, 'trash')}
+          onRunCommands={() => cleanItems(ws.picked, 'command')}
+          onPreferCommands={() => cleanPreferCommand(ws.picked, 'trash')}
+          onIgnore={() =>
+            bulkExclude.mutate({
+              paths: ws.picked.map((candidate) => candidate.path),
+              kind: 'ignore',
+            })
+          }
+          onProtect={(projects) =>
+            bulkExclude.mutate({
+              paths: projects,
+              kind: 'protect',
+              deselectPaths: ws.picked
+                .filter(
+                  (candidate) => candidate.project !== null && projects.includes(candidate.project),
+                )
+                .map((candidate) => candidate.path),
+            })
+          }
         />
       )}
       <DeleteDialog
-        open={deleting.length > 0}
-        items={deleting}
-        onClose={() => setDeleting([])}
-        onTrash={() => cleanItems(deleting, 'trash')}
-        onDelete={() => cleanItems(deleting, 'delete')}
+        open={ws.deleting.length > 0}
+        items={ws.deleting}
+        onClose={() => ws.setDeleting([])}
+        onTrash={() => cleanItems(ws.deleting, 'trash')}
+        onDelete={() => cleanItems(ws.deleting, 'delete')}
       />
     </>
   )

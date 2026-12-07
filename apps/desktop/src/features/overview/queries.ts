@@ -3,27 +3,42 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
+import { useJobs } from '@/lib/job-queries'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
-/** How often the disk meter reads the volume again. A clean also refreshes it: it invalidates every query. */
-export const DISK_POLL_MS = 5000
+/** Prefix of every disk query key, used to invalidate all disk entries at once. */
+export const DISK_QUERY_PREFIX = ['disk'] as const
+
+/** Passive poll interval for the disk meter; scan, job, and focus events refresh immediately. */
+export const DISK_POLL_MS = 20_000
 
 /**
- * The volume of the root. It polls only while the overview is mounted, and TanStack Query pauses
- * the poll while the window is hidden (`refetchIntervalInBackground` is false).
+ * The volume of `root`. Shared between the persistent TopBar meter and the Overview panel so
+ * there is a single cache entry (`['disk', root]`) and no duplicate requests. Polling pauses
+ * when the window is hidden (`refetchIntervalInBackground` is false).
  */
-export const diskQuery = queryOptions({
-  queryKey: ['disk'],
-  queryFn: () => api.diskUsage(),
-  refetchInterval: DISK_POLL_MS,
-})
+export function diskQuery(root: string) {
+  return queryOptions({
+    queryKey: [...DISK_QUERY_PREFIX, root] as const,
+    queryFn: () => api.diskUsage(root),
+    refetchInterval: DISK_POLL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
+  })
+}
 
-/** The data of the overview: the state, the candidates, the caches, and the disk. */
+/** The data of the overview: the state, the candidates, the caches, the disk, and the jobs. */
 export function useOverview() {
+  const state = useQuery(stateQuery).data
   return {
-    state: useQuery(stateQuery).data,
+    state,
     candidates: useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data,
     caches: useQuery({ ...cachesQuery, throwOnError: throwWhenEmpty }).data,
-    disk: useQuery({ ...diskQuery, throwOnError: throwWhenEmpty }).data,
+    disk: useQuery({
+      ...diskQuery(state?.root ?? ''),
+      enabled: state !== undefined,
+      throwOnError: throwWhenEmpty,
+    }).data,
+    jobs: useJobs(),
   }
 }

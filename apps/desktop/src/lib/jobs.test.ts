@@ -5,10 +5,18 @@ import { appsQuery } from '@/features/apps/queries'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { historyQuery } from '@/features/history/queries'
-import { diskQuery } from '@/features/overview/queries'
+import { DISK_QUERY_PREFIX, diskQuery } from '@/features/overview/queries'
 import { rulesQuery } from '@/features/rules/queries'
+import { stateQuery } from '@/lib/section-queries'
 
-import { jobInvalidations, jobMessage, latestByPath, rowJob, upsertJob } from './jobs'
+import {
+  jobInvalidations,
+  jobMessage,
+  latestByPath,
+  rowJob,
+  sessionJobTotals,
+  upsertJob,
+} from './jobs'
 
 function job(patch: Partial<Job> = {}): Job {
   return {
@@ -56,38 +64,77 @@ describe('row decoration', () => {
 })
 
 describe('invalidation', () => {
-  it('reads again the list, the rules, the history, and the disk after a job that ran', () => {
-    expect(jobInvalidations(job({ state: 'done' }), true, false)).toEqual([
+  it('reads again the state, lists, tree, rules, history, and disk after a job that ran', () => {
+    expect(jobInvalidations(job({ state: 'done' }), true)).toEqual([
+      ['state'],
       ['candidates'],
+      ['caches'],
+      ['children'],
       ['rules'],
       ['history'],
       ['disk'],
     ])
-    expect(jobInvalidations(job({ state: 'failed' }), true, true)[0]).toEqual(['caches'])
-    expect(
-      jobInvalidations(job({ state: 'cancelled', action: 'command' }), true, true),
-    ).toHaveLength(4)
+    expect(jobInvalidations(job({ state: 'failed' }), true)).toContainEqual(['caches'])
+    expect(jobInvalidations(job({ state: 'cancelled', action: 'command' }), true)).toHaveLength(7)
   })
 
   it('names the keys of the real queries', () => {
-    const keys = [candidatesQuery, rulesQuery, historyQuery, diskQuery].map((q) => q.queryKey)
-    expect(jobInvalidations(job({ state: 'done' }), true, false)).toEqual(keys)
-    expect(jobInvalidations(job({ state: 'done' }), true, true)[0]).toEqual(cachesQuery.queryKey)
+    const keys = [
+      stateQuery.queryKey,
+      candidatesQuery.queryKey,
+      cachesQuery.queryKey,
+      ['children'],
+      rulesQuery.queryKey,
+      historyQuery.queryKey,
+      DISK_QUERY_PREFIX,
+    ]
+    expect(jobInvalidations(job({ state: 'done' }), true)).toEqual(keys)
+    expect(diskQuery('/root').queryKey[0]).toBe(DISK_QUERY_PREFIX[0])
   })
 
-  it('reads the apps and their plans again after an uninstall job', () => {
+  it('reads the state, apps, history, and disk again after an uninstall job', () => {
     const uninstall = job({ path: '/Applications/A.app', action: 'uninstall', state: 'done' })
-    expect(jobInvalidations(uninstall, true, false)).toEqual([
+    expect(jobInvalidations(uninstall, true)).toEqual([
+      stateQuery.queryKey,
       appsQuery.queryKey,
       historyQuery.queryKey,
-      diskQuery.queryKey,
+      DISK_QUERY_PREFIX,
     ])
   })
 
   it('reads nothing again for a job that never ran or has not ended', () => {
-    expect(jobInvalidations(job({ state: 'failed', error: 'overlaps' }), false, false)).toEqual([])
-    expect(jobInvalidations(job({ state: 'cancelled' }), false, false)).toEqual([])
-    expect(jobInvalidations(job({ state: 'running' }), true, false)).toEqual([])
+    expect(jobInvalidations(job({ state: 'failed', error: 'overlaps' }), false)).toEqual([])
+    expect(jobInvalidations(job({ state: 'cancelled' }), false)).toEqual([])
+    expect(jobInvalidations(job({ state: 'running' }), true)).toEqual([])
+  })
+})
+
+describe('sessionJobTotals', () => {
+  it('separates active reclaiming bytes, immediate freed bytes, and bytes pending in Trash', () => {
+    const jobs: Job[] = [
+      job({ id: 1, path: '/p/a/node_modules', action: 'trash', state: 'done', freed_bytes: 1000 }),
+      job({ id: 2, path: '/p/b/target', action: 'delete', state: 'done', freed_bytes: 2000 }),
+      job({ id: 3, path: '/p/c/target', action: 'command', state: 'done', freed_bytes: 3000 }),
+      job({
+        id: 4,
+        path: '/Applications/Foo.app',
+        action: 'uninstall',
+        state: 'done',
+        freed_bytes: 4000,
+      }),
+      job({ id: 5, path: '/p/d/node_modules', action: 'trash', state: 'running', freed_bytes: 0 }),
+      job({ id: 6, path: '/home/.cache/npm', action: 'delete', state: 'queued', freed_bytes: 0 }),
+      job({ id: 7, path: '/p/e/target', action: 'delete', state: 'failed', freed_bytes: 0 }),
+    ]
+    const candidates = [{ path: '/p/d/node_modules', size: 5000 }]
+    const caches = [{ path: '/home/.cache/npm', size: 6000 }]
+
+    expect(sessionJobTotals(jobs, candidates, caches)).toEqual({
+      activeJobs: 2,
+      reclaimingBytes: 11_000,
+      freedBytes: 5000,
+      trashedBytes: 5000,
+    })
   })
 })
 

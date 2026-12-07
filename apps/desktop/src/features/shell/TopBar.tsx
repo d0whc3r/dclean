@@ -6,6 +6,7 @@ import { RefreshCw } from 'lucide-react'
 import { formatBytes, formatCount } from '@/lib/format'
 import { useCancelScan, useStartScan } from '@/lib/scan-actions'
 
+import { DiskMeter } from './DiskMeter'
 import { JobsPanel } from './JobsPanel'
 import { ScopeDialog } from './ScopeDialog'
 
@@ -66,7 +67,8 @@ export function TopBar({ state, progress }: { state: AppState; progress: ScanPro
       <div role="status" aria-live="polite" className="min-w-0 text-muted-foreground max-md:hidden">
         <ScanStatus state={state} progress={progress} onStop={() => cancel.mutate()} />
       </div>
-      <div className="ms-auto flex gap-2">
+      <div className="ms-auto flex items-center gap-2">
+        <DiskMeter state={state} />
         <JobsPanel />
         <Button
           variant="outline"

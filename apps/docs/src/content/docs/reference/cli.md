@@ -16,11 +16,11 @@ Usage: dclean <COMMAND>
 
 Commands:
   scan     Scan a directory: show the biggest entries and the artifacts that can be cleaned
-  clean    Clean artifact folders or global caches, without a full scan. An enabled rule must match each path. The Trash is the default
+  clean    Clean artifact folders, workspace roots, or global caches. The Trash is the default
   caches   Show the size of the global tool caches that exist on this machine
   rules    List the cleanup rules (built-in plus rules.d), also the disabled ones, or switch one
   history  Show the cleanups of the app, the CLI, and the MCP server, newest first
-  df       Show the total, used, and free space of the volume of a folder
+  df       Show the total, used, free, used %, and reclaimable space of the volume of a folder
   mcp      Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web      Serve the dclean UI on 127.0.0.1 and open it in the browser
   tui      Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
@@ -41,19 +41,51 @@ Scan a directory: show the biggest entries and the artifacts that can be cleaned
 Usage: dclean scan [OPTIONS] [PATH]
 
 Arguments:
-  [PATH]  Folder to scan. Defaults to the first of `scan.roots` in the config
+  [PATH]
+          Folder to scan. Defaults to the first of `scan.roots` in the config
 
 Options:
-      --at <AT>    Show the entries of this folder inside the scan instead of the root. A relative path starts at the scanned folder
-  -t, --top <TOP>  Number of entries to show in each list [default: 15]
-      --json       Print JSON: the state, the entries, and the candidates
-  -h, --help       Print help
+      --at <AT>
+          Show the entries of this folder inside the scan instead of the root. A relative path starts at the scanned folder
+
+  -t, --top <TOP>
+          Number of entries to show in each list
+
+          [default: 15]
+
+      --group-by <GROUP_BY>
+          Group cleanable artifacts by project, ecosystem, or rule
+
+          Possible values:
+          - project:   Group candidates by their project or parent directory
+          - ecosystem: Group candidates by ecosystem (rust, js, python, ...)
+          - rule:      Group candidates by rule / artifact kind
+
+      --safety <SAFETY>
+          Only include candidates with these safety levels (repeatable or comma-separated)
+
+          [possible values: safe, caution, dangerous]
+
+      --ecosystem <ECOSYSTEM>
+          Only include candidates from these ecosystems (repeatable or comma-separated)
+
+      --min-size <MIN_SIZE>
+          Only include candidates at least this large (e.g. `100M`, `1G`, `500MiB`, or bytes)
+
+      --older-than <OLDER_THAN>
+          Only include candidates untouched for at least this duration (e.g. `30d`, `24h`)
+
+      --json
+          Print JSON: the state, the entries, and the candidates (plus groups when `--group-by` is set)
+
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `dclean clean`
 
 ```text
-Clean artifact folders or global caches, without a full scan. An enabled rule must match each path. The Trash is the default
+Clean artifact folders, workspace roots, or global caches. The Trash is the default
 
 Usage: dclean clean [OPTIONS] <PATHS>...
 
@@ -69,14 +101,54 @@ Options:
 
           [default: trash]
 
+      --trash
+          Move matched folders to the Trash (shorthand for `--method trash`)
+
+      --delete
+          Delete matched folders permanently (shorthand for `--method delete`)
+
       --command
           Run the official clean command of the rule instead, for example `cargo clean`
+
+      --prefer-command
+          Prefer the rule's official clean command when available, falling back to Trash or Delete
+
+      --ignore
+          Add matched folders to `ignored` in config.toml instead of cleaning them
+
+      --dry-run
+          Show what would be cleaned or ignored without making any changes
+
+      --group-by <GROUP_BY>
+          Group matched candidates by project, ecosystem, or rule
+
+          Possible values:
+          - project:   Group candidates by their project or parent directory
+          - ecosystem: Group candidates by ecosystem (rust, js, python, ...)
+          - rule:      Group candidates by rule / artifact kind
+
+      --safety <SAFETY>
+          Only include candidates with these safety levels (repeatable or comma-separated)
+
+          [possible values: safe, caution, dangerous]
+
+      --ecosystem <ECOSYSTEM>
+          Only include candidates from these ecosystems (repeatable or comma-separated)
+
+      --min-size <MIN_SIZE>
+          Only include candidates at least this large (e.g. `100M`, `1G`, `500MiB`, or bytes)
+
+      --older-than <OLDER_THAN>
+          Only include candidates untouched for at least this duration (e.g. `30d`, `24h`)
 
       --yes
           Do not ask before a permanent delete
 
       --jobs <N>
           Run the cleanups as jobs, at most N at once (1 to 4), and print each job as it ends. Ctrl-C cancels the queued jobs; a second Ctrl-C also stops the running clean commands
+
+      --json
+          Print JSON: per-path results, freed vs Trash totals, and remaining reclaimable bytes
 
   -h, --help
           Print help (see a summary with '-h')
@@ -159,14 +231,15 @@ Options:
 ### `dclean df`
 
 ```text
-Show the total, used, and free space of the volume of a folder
+Show the total, used, free, used %, and reclaimable space of the volume of a folder
 
-Usage: dclean df [PATH]
+Usage: dclean df [OPTIONS] [PATH]
 
 Arguments:
   [PATH]  Defaults to the first of `scan.roots` in the config
 
 Options:
+      --json  Print JSON
   -h, --help  Print help
 ```
 

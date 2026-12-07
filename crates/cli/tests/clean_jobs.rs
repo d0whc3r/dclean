@@ -115,3 +115,103 @@ fn clean_jobs_ctrl_c_cancels_the_queued_jobs() {
     assert!(first_cleaned, "the running job ends by itself");
     assert_eq!(stderr.matches(": cancelled").count(), 2, "{stderr}");
 }
+
+#[test]
+fn clean_json_and_text_report_freed_vs_trash_and_remaining_reclaimable() {
+    let dir = temp("report");
+    let arts = setup(&dir, 1, "rm -f art/f && echo x > art/keep");
+    let art = arts[0].display().to_string();
+
+    // Partial clean command leaves `art/keep` on disk: remaining_reclaimable_bytes > 0.
+    let out = clean(&dir, &["--command", "--json", &art])
+        .output()
+        .unwrap();
+    let stdout = text(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert!(report["freed_bytes"].as_u64().unwrap() > 0, "{report}");
+    assert_eq!(report["trashed_bytes"].as_u64().unwrap(), 0, "{report}");
+    assert!(
+        report["remaining_reclaimable_bytes"].as_u64().unwrap() > 0,
+        "{report}"
+    );
+    assert_eq!(report["failed"].as_u64().unwrap(), 0, "{report}");
+
+    // Permanent delete removes the rest: remaining_reclaimable_bytes == 0.
+    let out_del = clean(&dir, &["--method", "delete", "--yes", "--json", &art])
+        .output()
+        .unwrap();
+    let stdout_del = text(&out_del.stdout);
+    assert!(
+        out_del.status.success(),
+        "{stdout_del}{}",
+        text(&out_del.stderr)
+    );
+    let report_del: serde_json::Value = serde_json::from_str(&stdout_del).unwrap();
+    assert!(
+        report_del["freed_bytes"].as_u64().unwrap() > 0,
+        "{report_del}"
+    );
+    assert_eq!(
+        report_del["trashed_bytes"].as_u64().unwrap(),
+        0,
+        "{report_del}"
+    );
+    assert_eq!(
+        report_del["remaining_reclaimable_bytes"].as_u64().unwrap(),
+        0,
+        "{report_del}"
+    );
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn caches_reports_reclaimable_bytes_in_json_and_text() {
+    let dir = temp("caches");
+    let _ = fs::remove_dir_all(&dir);
+    let cache = dir.join("my-cache");
+    let rules = dir.join("config/dclean/rules.d");
+    fs::create_dir_all(&cache).unwrap();
+    fs::create_dir_all(&rules).unwrap();
+    fs::write(cache.join("blob"), vec![1u8; 8192]).unwrap();
+    fs::write(
+        dir.join("config/dclean/config.toml"),
+        "protected = [\"~\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        rules.join("tmp-cache.toml"),
+        format!(
+            "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\"]\n",
+            cache.display()
+        ),
+    )
+    .unwrap();
+
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_dclean"))
+            .env("HOME", dir.join("home"))
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .arg("caches")
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+
+    let json_out = run(&["--json"]);
+    let text_out = run(&[]);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(json_out.status.success(), "{}", text(&json_out.stderr));
+    let value: serde_json::Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert!(value["reclaimable_bytes"].as_u64().unwrap() > 0, "{value}");
+    assert_eq!(value["caches"].as_array().unwrap().len(), 1, "{value}");
+
+    assert!(text_out.status.success(), "{}", text(&text_out.stderr));
+    assert!(
+        text(&text_out.stdout).contains("Reclaimable in caches:"),
+        "{}",
+        text(&text_out.stdout)
+    );
+}

@@ -6,23 +6,19 @@ use dclean_app::{App, Job, JobAction, JobRequest, JobState};
 use dclean_core::format_size;
 use tokio::signal::unix::{SignalKind, signal};
 
-/// Runs one job per path, at most `limit` at once, and prints each job as it ends. Ctrl-C
-/// cancels the queued jobs. Returns the count of the jobs that did not end as done.
-pub fn run(app: &App, paths: &[String], action: JobAction, limit: usize) -> usize {
+/// Runs the job requests, for example `--prefer-command` mixing `Command` and `Trash`, at most
+/// `limit` at once, and prints each job as it ends when `verbose` is true. Returns the ended jobs.
+pub fn run_requests(app: &App, requests: Vec<JobRequest>, limit: usize, verbose: bool) -> Vec<Job> {
     app.set_job_limit(limit);
     if let Err(e) = cancel_on_ctrl_c(app.clone()) {
         eprintln!("Ctrl-C cannot cancel the jobs: {e}");
     }
-    let requests = paths
-        .iter()
-        .map(|path| JobRequest {
-            path: path.clone(),
-            action,
-        })
-        .collect();
     let ids: Vec<u32> = app.start_jobs(requests).iter().map(|j| j.id).collect();
-    let jobs = app.wait_jobs(&ids, print);
-    jobs.iter().filter(|j| j.state != JobState::Done).count()
+    app.wait_jobs(&ids, |job| {
+        if verbose {
+            print(job);
+        }
+    })
 }
 
 fn print(job: &Job) {
@@ -30,7 +26,17 @@ fn print(job: &Job) {
         println!("{line}");
     }
     match (job.state, &job.error) {
-        (JobState::Done, _) => println!("freed {}  {}", format_size(job.freed_bytes), job.path),
+        (JobState::Done, _) => {
+            if matches!(job.action, JobAction::Trash | JobAction::Uninstall) {
+                println!(
+                    "moved {} to Trash (pending empty)  {}",
+                    format_size(job.freed_bytes),
+                    job.path
+                );
+            } else {
+                println!("freed {}  {}", format_size(job.freed_bytes), job.path);
+            }
+        }
         (JobState::Cancelled, _) => eprintln!("{}: cancelled", job.path),
         (_, error) => eprintln!("{}: {}", job.path, error.as_deref().unwrap_or("failed")),
     }

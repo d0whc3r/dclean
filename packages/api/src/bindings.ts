@@ -153,6 +153,8 @@ export type DiskUsage = {
  *  `{ "type": "scan_progress", "data": { ... } }`.
  */
 export type Event = { type: "scan_progress"; data: ScanProgress } | { type: "scan_finished"; data: AppState } | 
+/**  The scan summary or in-memory tree changed after a cleanup, rule toggle, or exclusion. */
+{ type: "state_updated"; data: AppState } | 
 /**  A request of the MCP `gui_*` tools for the UI to apply. */
 { type: "gui_command"; data: GuiRequest } | 
 /**  A job was added or changed its state, its result, or its output. */

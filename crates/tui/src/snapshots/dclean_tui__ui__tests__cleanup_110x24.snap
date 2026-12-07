@@ -2,7 +2,7 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut m, 110, 24)"
 ---
-" dclean  1 Overview  2 Explorer [3 Cleanup] 4 Tool caches  5 Rules  6 History                  412.0 GiB free "
+" dclean  1 Overview  2 Explorer [3 Cleanup] 4 Tool caches  5 Rules  6 History                                 "
 "+ Cleanup candidates  sort: size ------------------------------------------++ Details -----------------------+"
 "|    size       safety  rule           path                                ||rule: Cargo                     |"
 "|[x]    8.0 GiB safe    Cargo          /home/u/code/dclean/target          ||safety: safe                    |"
@@ -25,4 +25,4 @@ expression: "draw(&mut m, 110, 24)"
 "|trash   /home/u/code/web/node_modules  ok, 2.1 GiB freed                                                    |"
 "|trash   /home/u/code/web/node_modules  queued                                                               |"
 "+------------------------------------------------------------------------------------------------------------+"
-" space mark  a all  d trash  D delete  x command  / filter  ? help  q quit                                    "
+" space mark  a all  d trash  D delete  x command  / filter  ? help  q quit         / 412.0 GiB free, 17% used "

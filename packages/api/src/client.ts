@@ -255,6 +255,7 @@ export const api = {
   onScanProgress: (callback: (progress: ScanProgress) => void) =>
     subscribe('scan_progress', callback),
   onScanFinished: (callback: (state: AppState) => void) => subscribe('scan_finished', callback),
+  onStateUpdated: (callback: (state: AppState) => void) => subscribe('state_updated', callback),
   onGuiCommand: (callback: (request: GuiRequest) => void) => subscribe('gui_command', callback),
   onJobUpdated: (callback: (job: Job) => void) => subscribe('job_updated', callback),
 }

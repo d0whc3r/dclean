@@ -9,12 +9,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use anyhow::{Result, bail};
-use dclean_app::{App, HistoryFilter};
-use dclean_core::Config;
+use dclean_app::{AnalysisFilter, App, HistoryFilter};
+use dclean_core::{Config, all_rules};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
@@ -26,6 +26,8 @@ use model::{Action, Effect, Load, Loaded, Model};
 
 /// The time between two ticks, which move the spinner and check the signals.
 const TICK: Duration = Duration::from_millis(100);
+/// Passive idle refresh interval for the disk meter (cached-mount `statvfs`, zero disk wear).
+const DISK_POLL: Duration = Duration::from_secs(20);
 /// The history rows to show.
 const HISTORY_ROWS: u32 = 500;
 
@@ -50,7 +52,7 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     let events = tx.clone();
     let app = App::new(
         config,
-        dir,
+        dir.clone(),
         Arc::new(move |e| {
             let _ = events.send(Msg::App(e));
         }),
@@ -62,6 +64,13 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     let no_color = env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     let mut model = Model::new(app.get_state().root, !unicode(), !no_color);
     model.home = env::var("HOME").ok().filter(|h| h.len() > 1);
+    if let Ok(rules) = all_rules(&dir.join("rules.d")) {
+        model.command_only_rules = rules
+            .into_iter()
+            .filter(|r| r.command_only)
+            .map(|r| r.id)
+            .collect();
+    }
 
     // ratatui::init enters the alternate screen and raw mode, and installs a panic hook that
     // restores the terminal.
@@ -104,6 +113,7 @@ fn event_loop(
     stop: &AtomicBool,
 ) -> Result<()> {
     let mut dirty = true;
+    let mut last_disk_poll = Instant::now();
     while !model.quit && !stop.load(Ordering::Relaxed) {
         if dirty {
             terminal.draw(|f| ui::render(f, model))?;
@@ -118,10 +128,22 @@ fn event_loop(
             }
             Ok(Msg::Term(_)) => None,
             Ok(Msg::App(e)) => Some(Action::App(e)),
-            Ok(Msg::Loaded(l)) => Some(Action::Loaded(l)),
-            // Only a spinner on screen needs a tick.
+            Ok(Msg::Loaded(l)) => {
+                if matches!(l, Loaded::Disk(_)) {
+                    last_disk_poll = Instant::now();
+                }
+                Some(Action::Loaded(l))
+            }
+            // Spinners tick at 100 ms; when idle, gently refresh the disk meter every DISK_POLL.
             Err(RecvTimeoutError::Timeout) => {
-                (model.scanning || model.active_jobs() > 0).then_some(Action::Tick)
+                if model.scanning || model.active_jobs() > 0 {
+                    Some(Action::Tick)
+                } else if last_disk_poll.elapsed() >= DISK_POLL {
+                    last_disk_poll = Instant::now();
+                    Some(Action::PollDisk)
+                } else {
+                    None
+                }
             }
             Err(RecvTimeoutError::Disconnected) => break,
         };
@@ -164,6 +186,16 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                         .for_each(|l| send(load(&app, l))),
                     Err(e) => error(e),
                 },
+                Effect::Exclude(items) => {
+                    for (path, kind) in items {
+                        if let Err(e) = app.exclude_path(&path, kind) {
+                            error(e);
+                        }
+                    }
+                    [Load::Candidates, Load::Caches, Load::Rules]
+                        .into_iter()
+                        .for_each(|l| send(load(&app, l)));
+                }
                 Effect::Load(l) => send(load(&app, l)),
             }
         });
@@ -183,6 +215,14 @@ fn load(app: &App, load: Load) -> Loaded {
         Load::Rules => app.list_rules().map(Loaded::Rules),
         Load::History => app.history(&filter).map(Loaded::History),
         Load::Disk => app.disk_usage(None).map(Loaded::Disk),
+        Load::Analysis => app.analysis(&AnalysisFilter::default()).map(|a| {
+            Loaded::Stale(
+                a.stale
+                    .into_iter()
+                    .map(|s| (s.project, u64::from(s.days_unchanged)))
+                    .collect(),
+            )
+        }),
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
     };
     loaded.unwrap_or_else(|e| Loaded::Error(e.message))

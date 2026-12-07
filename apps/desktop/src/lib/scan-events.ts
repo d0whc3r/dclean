@@ -21,12 +21,18 @@ export function useScanEvents(): ScanProgress | null {
 
   useEffect(() => {
     const stopProgress = api.onScanProgress(setProgress)
+    // A short scan can end before the state poll sees it running, so the event reads the results.
     const stopFinished = api.onScanFinished((state) => {
+      queryClient.setQueryData(stateQuery.queryKey, state)
+      void invalidateResults(queryClient)
+    })
+    const stopUpdated = api.onStateUpdated((state) => {
       queryClient.setQueryData(stateQuery.queryKey, state)
     })
     return () => {
       stopProgress()
       stopFinished()
+      stopUpdated()
     }
   }, [queryClient])
 

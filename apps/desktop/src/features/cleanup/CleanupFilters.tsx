@@ -1,4 +1,3 @@
-import type { Candidate } from '@dclean/api'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@dclean/ui/components/input-group'
 import {
   Select,
@@ -10,22 +9,23 @@ import {
 import { SafetyToggle, type Safety } from '@dclean/ui/patterns/safety'
 import { Search } from 'lucide-react'
 
-import { ColumnsMenu } from '@/components/data-table/ColumnsMenu'
-import type { DataTableModel } from '@/components/data-table/useDataTable'
 import { ecoName } from '@/lib/ecosystems'
 import { formatCount } from '@/lib/format'
 
+import { CleanupToolbarActions, type CleanupToolbarActionsProps } from './CleanupToolbarActions'
 import { FILTER_COLUMN, MIN_SIZES } from './filters'
 
 const LEVELS: readonly Safety[] = ['safe', 'caution', 'dangerous']
 
+export type CleanupFiltersProps = CleanupToolbarActionsProps
+
 /**
  * The filters of the cleanup table: the search is its global filter; safety, ecosystem, and
- * minimum size are column filters. The counts and the ecosystems come from the column facets.
+ * minimum size are column filters. Also renders grouping, selection presets, and inspector toggle.
  */
-export function CleanupFilters({ model }: { model: DataTableModel<Candidate> }) {
+export function CleanupFilters(props: CleanupFiltersProps) {
   'use no memo'
-  const { table } = model
+  const { table } = props.model
   const safety = table.getColumn(FILTER_COLUMN.safety)
   const ecosystem = table.getColumn(FILTER_COLUMN.ecosystem)
   const minBytes = table.getColumn(FILTER_COLUMN.minBytes)
@@ -112,9 +112,7 @@ export function CleanupFilters({ model }: { model: DataTableModel<Candidate> }) 
           ))}
         </SelectContent>
       </Select>
-      <div className="ms-auto">
-        <ColumnsMenu model={model} />
-      </div>
+      <CleanupToolbarActions {...props} />
     </div>
   )
 }

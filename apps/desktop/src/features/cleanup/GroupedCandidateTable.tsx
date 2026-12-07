@@ -1,0 +1,127 @@
+import type { Candidate } from '@dclean/api'
+import type { RowSelectionState } from '@tanstack/react-table'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { useCallback, useRef } from 'react'
+
+import { GroupedCandidateRow, GroupHeaderRow } from './GroupedRows'
+import {
+  type CandidateGroup,
+  flattenGroups,
+  groupCheckState,
+  staleDaysFor,
+  toggleGroupSelection,
+} from './grouping'
+
+interface GroupedCandidateTableProps {
+  groups: readonly CandidateGroup[]
+  collapsed: ReadonlySet<string>
+  selection: Readonly<RowSelectionState>
+  current: string | null
+  sharedPrefix: string
+  staleProjects: ReadonlyMap<string, number>
+  onToggleGroup: (key: string) => void
+  onSelectionChange: (next: RowSelectionState) => void
+  onCurrent: (path: string) => void
+}
+
+/**
+ * Virtualized grouped view of cleanup candidates. Each group header carries a tri-state checkbox,
+ * collapse toggle, aggregate size bar, item count, and safety breakdown.
+ */
+export function GroupedCandidateTable({
+  groups,
+  collapsed,
+  selection,
+  current,
+  sharedPrefix,
+  staleProjects,
+  onToggleGroup,
+  onSelectionChange,
+  onCurrent,
+}: GroupedCandidateTableProps) {
+  'use no memo'
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const scrollElement = useCallback(() => scrollRef.current, [])
+  const flatRows = flattenGroups(groups, collapsed)
+  const largestGroup = groups[0]?.totalSize ?? 1
+  const largestItem = Math.max(
+    1,
+    ...groups.flatMap((group) => group.items.map((item) => item.size)),
+  )
+
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: flatRows.length,
+    getScrollElement: scrollElement,
+    estimateSize: (index) => (flatRows[index]?.kind === 'group' ? 48 : 56),
+    getItemKey: (index) => {
+      const row = flatRows[index]
+      if (row === undefined) {
+        return index
+      }
+      return row.kind === 'group' ? `group:${row.group.key}` : `item:${row.candidate.path}`
+    },
+    overscan: 8,
+  })
+
+  function toggleItem(candidate: Candidate, checked: boolean) {
+    const next = { ...selection }
+    if (checked) {
+      next[candidate.path] = true
+    } else {
+      delete next[candidate.path]
+    }
+    onSelectionChange(next)
+  }
+
+  return (
+    <div role="table" aria-label="Grouped cleanable folders" aria-rowcount={flatRows.length}>
+      <div ref={scrollRef} role="presentation" className="max-h-[calc(100dvh-16rem)] overflow-auto">
+        <div role="rowgroup" className="relative" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((virtualItem) => {
+            const row = flatRows[virtualItem.index]
+            if (row === undefined) {
+              return null
+            }
+            if (row.kind === 'group') {
+              return (
+                <GroupHeaderRow
+                  key={`group:${row.group.key}`}
+                  group={row.group}
+                  checkState={groupCheckState(row.group, selection)}
+                  isCollapsed={collapsed.has(row.group.key)}
+                  largestGroup={largestGroup}
+                  sharedPrefix={sharedPrefix}
+                  index={virtualItem.index}
+                  start={virtualItem.start}
+                  measureRef={virtualizer.measureElement}
+                  onToggleCollapse={() => onToggleGroup(row.group.key)}
+                  onToggleSelect={() =>
+                    onSelectionChange(toggleGroupSelection(row.group, selection))
+                  }
+                />
+              )
+            }
+            const { candidate } = row
+            return (
+              <GroupedCandidateRow
+                key={`item:${candidate.path}`}
+                candidate={candidate}
+                selected={Object.hasOwn(selection, candidate.path)}
+                isCurrent={candidate.path === current}
+                largestItem={largestItem}
+                sharedPrefix={sharedPrefix}
+                ageDays={staleDaysFor(candidate, staleProjects)}
+                index={virtualItem.index}
+                start={virtualItem.start}
+                measureRef={virtualizer.measureElement}
+                onToggleSelect={(checked) => toggleItem(candidate, checked)}
+                onCurrent={() => onCurrent(candidate.path)}
+              />
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

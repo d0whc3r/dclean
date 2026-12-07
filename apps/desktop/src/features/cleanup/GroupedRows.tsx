@@ -1,0 +1,180 @@
+import type { Candidate } from '@dclean/api'
+import { Checkbox } from '@dclean/ui/components/checkbox'
+import { SafetyBadge } from '@dclean/ui/patterns/safety'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+
+import { RuleCell, Swatch } from '@/components/data'
+import { RowJobCell } from '@/components/JobStatus'
+import { ecoColor } from '@/lib/ecosystems'
+import { formatBytes, formatCount } from '@/lib/format'
+
+import { AgeBadge, CandidateSize, DimmedPath, Proof, SafetySummary } from './CandidateCells'
+import type { CandidateGroup, GroupCheckState } from './grouping'
+
+const GROUP_ROW =
+  'absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-muted/40 px-4 py-2 hover:bg-muted/70'
+
+const ITEM_ROW =
+  'absolute inset-x-0 top-0 grid grid-cols-[40px_112px_180px_104px_minmax(160px,1fr)_auto] items-center border-b py-2 ps-6 pe-3 hover:bg-muted/50 data-[selected=true]:bg-info/15 aria-[current=true]:outline aria-[current=true]:outline-1 aria-[current=true]:outline-offset-[-1px] aria-[current=true]:outline-info'
+
+export function GroupHeaderRow({
+  group,
+  checkState,
+  isCollapsed,
+  largestGroup,
+  sharedPrefix,
+  index,
+  start,
+  measureRef,
+  onToggleCollapse,
+  onToggleSelect,
+}: {
+  group: CandidateGroup
+  checkState: GroupCheckState
+  isCollapsed: boolean
+  largestGroup: number
+  sharedPrefix: string
+  index: number
+  start: number
+  measureRef: (node: HTMLDivElement | null) => void
+  onToggleCollapse: () => void
+  onToggleSelect: () => void
+}) {
+  const barBackground = group.ecosystem === null ? undefined : ecoColor(group.ecosystem)
+  const displaySubtitle =
+    group.subtitle !== null && sharedPrefix.length > 0 && group.subtitle.startsWith(sharedPrefix)
+      ? group.subtitle.slice(sharedPrefix.length)
+      : group.subtitle
+
+  return (
+    <div
+      ref={measureRef}
+      data-index={index}
+      role="row"
+      aria-rowindex={index + 1}
+      className={GROUP_ROW}
+      style={{ transform: `translateY(${start}px)` }}
+    >
+      <Checkbox
+        aria-label={`Select all in ${group.label}`}
+        // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
+        checked={checkState === 'checked'}
+        indeterminate={checkState === 'indeterminate'}
+        onCheckedChange={onToggleSelect}
+      />
+      <button
+        type="button"
+        aria-expanded={!isCollapsed}
+        aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${group.label}`}
+        onClick={onToggleCollapse}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+      >
+        {isCollapsed ? (
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        )}
+        {group.ecosystem !== null && <Swatch color={ecoColor(group.ecosystem)} />}
+        <span className="truncate font-medium text-foreground">{group.label}</span>
+        {displaySubtitle !== null && (
+          <span className="hidden truncate font-mono text-xs text-muted-foreground/70 sm:inline">
+            {displaySubtitle}
+          </span>
+        )}
+        <span className="shrink-0 rounded bg-background/80 px-1.5 py-0.5 text-xs text-muted-foreground">
+          <span className="measured">{formatCount(group.items.length)}</span>{' '}
+          {group.items.length === 1 ? 'item' : 'items'}
+        </span>
+      </button>
+      <div className="hidden shrink-0 md:block">
+        <SafetySummary counts={group.safetyCounts} />
+      </div>
+      <div className="grid shrink-0 justify-items-end gap-1">
+        <span className="measured text-sm font-medium">{formatBytes(group.totalSize)}</span>
+        <span className="h-1 w-[72px] overflow-hidden rounded-sm bg-border">
+          <span
+            className="block h-full rounded-r-sm bg-foreground/45"
+            style={{
+              width: `${Math.max(2, (group.totalSize / Math.max(1, largestGroup)) * 100)}%`,
+              background: barBackground,
+            }}
+          />
+        </span>
+      </div>
+    </div>
+  )
+}
+
+export function GroupedCandidateRow({
+  candidate,
+  selected,
+  isCurrent,
+  largestItem,
+  sharedPrefix,
+  ageDays,
+  index,
+  start,
+  measureRef,
+  onToggleSelect,
+  onCurrent,
+}: {
+  candidate: Candidate
+  selected: boolean
+  isCurrent: boolean
+  largestItem: number
+  sharedPrefix: string
+  ageDays: number | null
+  index: number
+  start: number
+  measureRef: (node: HTMLDivElement | null) => void
+  onToggleSelect: (checked: boolean) => void
+  onCurrent: () => void
+}) {
+  return (
+    <div
+      ref={measureRef}
+      data-index={index}
+      data-selected={selected}
+      role="row"
+      aria-rowindex={index + 1}
+      aria-current={isCurrent ? 'true' : undefined}
+      className={ITEM_ROW}
+      style={{ transform: `translateY(${start}px)` }}
+    >
+      <span role="cell" className="relative z-10 flex items-center">
+        <Checkbox
+          aria-label={`Select ${candidate.path}`}
+          // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
+          checked={selected}
+          onCheckedChange={onToggleSelect}
+        />
+      </span>
+      <span role="cell" className="flex justify-end px-2">
+        <CandidateSize candidate={candidate} largest={largestItem} />
+      </span>
+      <span role="cell" className="min-w-0 px-2">
+        <RuleCell ecosystem={candidate.ecosystem}>{candidate.rule_name}</RuleCell>
+        <Proof marker={candidate.marker} />
+      </span>
+      <span role="cell" className="px-2">
+        <SafetyBadge safety={candidate.safety} />
+      </span>
+      <span role="cell" className="min-w-0 px-2">
+        <button
+          type="button"
+          onClick={onCurrent}
+          aria-label={`Show the details of ${candidate.path}`}
+          className="flex w-full cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:content-['']"
+        >
+          <span className="line-clamp-2 min-w-0 flex-1">
+            <DimmedPath path={candidate.path} prefix={sharedPrefix} />
+          </span>
+          {ageDays !== null && <AgeBadge days={ageDays} />}
+        </button>
+      </span>
+      <span role="cell" className="relative z-10 px-2">
+        <RowJobCell path={candidate.path} />
+      </span>
+    </div>
+  )
+}

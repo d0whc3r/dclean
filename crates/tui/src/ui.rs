@@ -9,7 +9,7 @@ use ratatui::symbols::border;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
-use crate::model::{DELETE_WORD, Model, Pending, Sort, Tab};
+use crate::model::{CleanupRow, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
 
 /// The width from which the details pane shows next to the list.
 const WIDE: u16 = 100;
@@ -131,19 +131,32 @@ pub fn render(frame: &mut Frame, m: &mut Model) {
     }
 }
 
+const DISK_WARNING_PCT: u64 = 85;
+const DISK_CRITICAL_PCT: u64 = 95;
+
+fn disk_color(used_pct: u64) -> Option<Color> {
+    if used_pct >= DISK_CRITICAL_PCT {
+        Some(Color::Red)
+    } else if used_pct >= DISK_WARNING_PCT {
+        Some(Color::Yellow)
+    } else {
+        None
+    }
+}
+
+fn volume_label(mount: &str) -> String {
+    if mount == "/" || mount.is_empty() {
+        return "/".into();
+    }
+    let last = mount.rsplit('/').find(|s| !s.is_empty()).unwrap_or(mount);
+    clean(last)
+}
+
 fn render_header(frame: &mut Frame, m: &mut Model, area: Rect) {
-    let mut free = m
-        .disk
-        .as_ref()
-        .map(|d| format!("{} free ", format_size(d.free_bytes)));
     let label = |t: Tab| format!("{} {}", t.index() + 1, t.title());
     let all: usize = Tab::ALL.iter().map(|&t| label(t).len() + 2).sum::<usize>() + 8;
     let width = usize::from(area.width);
-    // All the tabs and the free space, else all the tabs, else the current tab and the free space.
-    let tabs: Vec<Tab> = if all + free.as_ref().map_or(0, String::len) <= width {
-        Tab::ALL.to_vec()
-    } else if all <= width {
-        free = None;
+    let tabs: Vec<Tab> = if all <= width {
         Tab::ALL.to_vec()
     } else {
         vec![m.tab]
@@ -167,11 +180,36 @@ fn render_header(frame: &mut Frame, m: &mut Model, area: Rect) {
         });
     }
     frame.render_widget(Line::from(spans), area);
-    frame.render_widget(Line::from(free.unwrap_or_default()).right_aligned(), area);
+}
+
+/// The disk meter of the footer: the longest form that fits in `room` columns, else the shortest.
+fn disk_status_span(m: &Model, room: usize) -> Option<Span<'static>> {
+    let d = m.disk.as_ref()?;
+    let pct = percent(d.used_bytes, d.total_bytes);
+    let free = format_size(d.free_bytes);
+    let volume = volume_label(&d.mount);
+    let forms = [
+        format!(
+            " {} {volume} {free} free, {pct}% used ",
+            m.bar(d.used_bytes, d.total_bytes, 8)
+        ),
+        format!(" {volume} {free} free, {pct}% used "),
+        format!(" {free} free "),
+    ];
+    let text = forms
+        .iter()
+        .find(|f| f.chars().count() <= room)
+        .unwrap_or(&forms[2])
+        .clone();
+    let span = Span::from(text);
+    Some(match disk_color(pct) {
+        Some(color) => span.fg(color).bold(),
+        None => span.dim(),
+    })
 }
 
 fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
-    let line = if let Some(msg) = &m.message {
+    let left = if let Some(msg) = &m.message {
         Line::from(format!(" ! {}", clean(msg))).bold().yellow()
     } else if m.filtering {
         Line::from(format!(" /{}_  Enter keep  Esc clear", clean(&m.filter)))
@@ -190,7 +228,16 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
         };
         Line::from(format!(" {keys}")).dim()
     };
-    frame.render_widget(line, area);
+    let room = usize::from(area.width).saturating_sub(left.width());
+    if let Some(disk) = disk_status_span(m, room) {
+        let disk_w = (disk.content.chars().count() as u16).min(area.width);
+        let [keys_area, disk_area] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(disk_w)]).areas(area);
+        frame.render_widget(left, keys_area);
+        frame.render_widget(Line::from(disk).right_aligned(), disk_area);
+    } else {
+        frame.render_widget(left, area);
+    }
 }
 
 fn render_main(frame: &mut Frame, m: &mut Model, area: Rect) {
@@ -254,6 +301,10 @@ fn overview(m: &Model) -> Text<'static> {
             s.unreadable
         )));
         lines.push(Line::from(format!(
+            "Reclaimable: {}",
+            format_size(m.reclaimable_bytes())
+        )));
+        lines.push(Line::from(format!(
             "Cleanable:   {} in {} candidates",
             format_size(s.cleanable_bytes),
             s.candidates
@@ -276,10 +327,33 @@ fn overview(m: &Model) -> Text<'static> {
             format_size(d.total_bytes)
         )));
     }
-    lines.push(Line::from(format!(
-        "Freed:       {} this session",
-        format_size(m.freed())
-    )));
+    let active = m.active_jobs();
+    if active > 0 {
+        let reclaiming = m.reclaiming_bytes();
+        let text = if reclaiming > 0 {
+            format!(
+                "In progress: {} reclaiming {} ({})",
+                m.spin(),
+                format_size(reclaiming),
+                plural(active, "job")
+            )
+        } else {
+            format!("In progress: {} {}", m.spin(), plural(active, "job"))
+        };
+        lines.push(Line::from(text).cyan());
+    }
+    let freed = m.freed_immediately();
+    let trashed = m.pending_in_trash();
+    let session = if trashed > 0 {
+        format!(
+            "Freed:       {} this session; {} in Trash (pending empty)",
+            format_size(freed),
+            format_size(trashed)
+        )
+    } else {
+        format!("Freed:       {} this session", format_size(freed))
+    };
+    lines.push(Line::from(session));
     if !m.candidates.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from("Largest candidates:").bold());
@@ -361,28 +435,116 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
             }
             Tab::Cleanup | Tab::Caches => {
                 let list = m.list();
-                let rows = visible
-                    .iter()
-                    .map(|&i| {
-                        let c = &list[i];
-                        let mark = if m.marked.contains(&c.path) {
-                            "[x]"
-                        } else {
-                            "[ ]"
-                        };
-                        let (word, color) = safety(c.safety);
-                        let mut cells = vec![
-                            Cell::from(mark),
-                            Cell::from(format!("{:>10}", format_size(c.size))),
-                        ];
-                        if !narrow {
-                            cells.push(Cell::from(Span::from(word).fg(color)));
-                            cells.push(Cell::from(clean(&c.rule_name)));
-                        }
-                        cells.push(Cell::from(m.path(&c.path)));
-                        cells
-                    })
-                    .collect();
+                let grouped = m.is_grouped_cleanup();
+                let rows: Vec<Vec<Cell>> = if grouped {
+                    m.cleanup_rows()
+                        .into_iter()
+                        .map(|row| match row {
+                            CleanupRow::Group {
+                                label,
+                                total_bytes,
+                                indices,
+                                safe,
+                                caution,
+                                dangerous,
+                                collapsed,
+                                ..
+                            } => {
+                                let marked_count = indices
+                                    .iter()
+                                    .filter(|&&i| m.marked.contains(&list[i].path))
+                                    .count();
+                                let mark = if marked_count == 0 {
+                                    "[ ]"
+                                } else if marked_count == indices.len() {
+                                    "[x]"
+                                } else {
+                                    "[-]"
+                                };
+                                let chevron = match (m.ascii, collapsed) {
+                                    (true, true) => ">",
+                                    (true, false) => "v",
+                                    (false, true) => "▸",
+                                    (false, false) => "▾",
+                                };
+                                let mut breakdown = Vec::new();
+                                if safe > 0 {
+                                    breakdown.push(format!("{safe}S"));
+                                }
+                                if caution > 0 {
+                                    breakdown.push(format!("{caution}C"));
+                                }
+                                if dangerous > 0 {
+                                    breakdown.push(format!("{dangerous}D"));
+                                }
+                                let mut cells = vec![
+                                    Cell::from(Span::from(mark).bold()),
+                                    Cell::from(
+                                        Span::from(format!("{:>10}", format_size(total_bytes)))
+                                            .bold(),
+                                    ),
+                                ];
+                                if !narrow {
+                                    cells.push(Cell::from(Span::from(breakdown.join(" ")).dim()));
+                                    cells.push(Cell::from(
+                                        Span::from(format!(
+                                            "{} {}",
+                                            indices.len(),
+                                            if indices.len() == 1 { "item" } else { "items" }
+                                        ))
+                                        .dim(),
+                                    ));
+                                }
+                                cells.push(Cell::from(
+                                    Span::from(format!("{chevron} {}", clean(&label))).bold(),
+                                ));
+                                cells
+                            }
+                            CleanupRow::Item(i) => {
+                                let c = &list[i];
+                                let mark = if m.marked.contains(&c.path) {
+                                    "[x]"
+                                } else {
+                                    "[ ]"
+                                };
+                                let (word, color) = safety(c.safety);
+                                let mut cells = vec![
+                                    Cell::from(mark),
+                                    Cell::from(format!("{:>10}", format_size(c.size))),
+                                ];
+                                if !narrow {
+                                    cells.push(Cell::from(Span::from(word).fg(color)));
+                                    cells.push(Cell::from(clean(&c.rule_name)));
+                                }
+                                cells.push(Cell::from(format!("  {}", m.path(&c.path))));
+                                cells
+                            }
+                        })
+                        .collect()
+                } else {
+                    visible
+                        .iter()
+                        .map(|&i| {
+                            let c = &list[i];
+                            let mark = if m.marked.contains(&c.path) {
+                                "[x]"
+                            } else {
+                                "[ ]"
+                            };
+                            let (word, color) = safety(c.safety);
+                            let mut cells = vec![
+                                Cell::from(mark),
+                                Cell::from(format!("{:>10}", format_size(c.size))),
+                            ];
+                            if !narrow {
+                                cells.push(Cell::from(Span::from(word).fg(color)));
+                                cells.push(Cell::from(clean(&c.rule_name)));
+                            }
+                            cells.push(Cell::from(m.path(&c.path)));
+                            cells
+                        })
+                        .collect()
+                };
                 let name = if m.tab == Tab::Caches {
                     "Tool caches"
                 } else {
@@ -394,7 +556,12 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                 } else {
                     ""
                 };
-                let title = format!(" {name}{note}  sort: {sort}{filter} ");
+                let group_tag = if m.tab == Tab::Cleanup && m.group_by != GroupBy::Flat {
+                    format!("  group: {}", m.group_by.label())
+                } else {
+                    String::new()
+                };
+                let title = format!(" {name}{note}{group_tag}  sort: {sort}{filter} ");
                 let (header, widths) = if narrow {
                     (
                         vec!["", "size", "path"],
@@ -566,6 +733,26 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
                 add("candidate", clean(eco));
             }
         }
+        (Tab::Cleanup, None) if m.is_grouped_cleanup() => {
+            if let Some(CleanupRow::Group {
+                label,
+                total_bytes,
+                indices,
+                safe,
+                caution,
+                dangerous,
+                ..
+            }) = m.current_cleanup_row()
+            {
+                add("group", clean(&label));
+                add("items", indices.len().to_string());
+                add("size", format_size(total_bytes));
+                add(
+                    "safety",
+                    format!("{safe} safe, {caution} caution, {dangerous} dangerous"),
+                );
+            }
+        }
         (Tab::Cleanup | Tab::Caches, Some(i)) => {
             let c = &m.list()[i];
             add("rule", clean(&c.rule_name));
@@ -721,6 +908,24 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 Line::from("[y] yes   [n] no").bold(),
             ],
         ),
+        Pending::MixedJobs(requests) => {
+            let cmds = requests
+                .iter()
+                .filter(|r| r.action == JobAction::Command)
+                .count();
+            let trashed = requests.len() - cmds;
+            (
+                " Clean selection ",
+                vec![
+                    Line::from(format!(
+                        "Run {cmds} clean command(s) and move {trashed} to Trash?"
+                    )),
+                    Line::from(format!("This frees up to {size}.")),
+                    Line::from(""),
+                    Line::from("[y] yes   [n] no").bold(),
+                ],
+            )
+        }
         Pending::Jobs(JobAction::Delete, paths) => (
             " ! Delete permanently ",
             vec![
@@ -882,5 +1087,29 @@ mod tests {
         let mut m = full();
         m.update(Action::Help);
         insta::assert_snapshot!(draw(&mut m, 80, 24));
+    }
+
+    #[test]
+    fn disk_meter_is_visible_on_every_tab_at_80x24() {
+        for tab in Tab::ALL {
+            let mut m = full();
+            m.update(Action::Tab(tab));
+            let rendered = draw(&mut m, 80, 24);
+            let footer = rendered.lines().last().unwrap_or("");
+            assert!(
+                footer.contains("412.0 GiB free"),
+                "expected disk meter in status bar for {tab:?}, got: {footer}"
+            );
+        }
+    }
+
+    #[test]
+    fn disk_color_uses_calm_semantic_thresholds() {
+        assert_eq!(disk_color(0), None);
+        assert_eq!(disk_color(84), None);
+        assert_eq!(disk_color(85), Some(Color::Yellow));
+        assert_eq!(disk_color(94), Some(Color::Yellow));
+        assert_eq!(disk_color(95), Some(Color::Red));
+        assert_eq!(disk_color(100), Some(Color::Red));
     }
 }

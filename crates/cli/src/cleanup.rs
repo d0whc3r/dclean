@@ -1,0 +1,332 @@
+//! Shared grouping, filtering, and size/age parsing for `dclean scan` and `dclean clean`.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+use clap::{Args, ValueEnum};
+use dclean_app::Candidate;
+use dclean_core::{Safety, format_size};
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum GroupBy {
+    /// Group candidates by their project or parent directory.
+    Project,
+    /// Group candidates by ecosystem (rust, js, python, ...).
+    Ecosystem,
+    /// Group candidates by rule / artifact kind.
+    Rule,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SafetyArg {
+    Safe,
+    Caution,
+    Dangerous,
+}
+
+impl From<SafetyArg> for Safety {
+    fn from(value: SafetyArg) -> Self {
+        match value {
+            SafetyArg::Safe => Safety::Safe,
+            SafetyArg::Caution => Safety::Caution,
+            SafetyArg::Dangerous => Safety::Dangerous,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Args)]
+pub struct FilterArgs {
+    /// Only include candidates with these safety levels (repeatable or comma-separated).
+    #[arg(long, value_enum, value_delimiter = ',')]
+    pub safety: Vec<SafetyArg>,
+    /// Only include candidates from these ecosystems (repeatable or comma-separated).
+    #[arg(long, value_delimiter = ',')]
+    pub ecosystem: Vec<String>,
+    /// Only include candidates at least this large (e.g. `100M`, `1G`, `500MiB`, or bytes).
+    #[arg(long, value_parser = parse_size)]
+    pub min_size: Option<u64>,
+    /// Only include candidates untouched for at least this duration (e.g. `30d`, `24h`).
+    #[arg(long, value_parser = parse_age)]
+    pub older_than: Option<u64>,
+}
+
+/// Parses an age such as `30d` into the Unix time that long ago, in seconds.
+pub fn parse_age(text: &str) -> Result<u64, String> {
+    let split = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number
+        .parse()
+        .map_err(|_| format!("{text}: start with a number, for example 30d"))?;
+    let seconds = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86_400,
+        _ => return Err(format!("{text}: end with s, m, h, or d")),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Ok(now.saturating_sub(number.saturating_mul(seconds)))
+}
+
+/// Parses a human-readable byte size such as `100M`, `1GiB`, `512K`, or plain bytes `1024`.
+pub fn parse_size(text: &str) -> Result<u64, String> {
+    let trimmed = text.trim();
+    let split = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    let (number, unit) = trimmed.split_at(split);
+    let number: u64 = number
+        .parse()
+        .map_err(|_| format!("{text}: start with a number, for example 100M"))?;
+    let mult: u64 = match unit.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1,
+        "k" | "kb" | "kib" => 1024,
+        "m" | "mb" | "mib" => 1024 * 1024,
+        "g" | "gb" | "gib" => 1024 * 1024 * 1024,
+        "t" | "tb" | "tib" => 1024 * 1024 * 1024 * 1024,
+        _ => return Err(format!("{text}: unknown size unit (use B, K, M, G, or T)")),
+    };
+    number
+        .checked_mul(mult)
+        .ok_or_else(|| format!("{text}: size is too large"))
+}
+
+fn newest_mtime_secs(candidate: &Candidate) -> Option<u64> {
+    let mtime = |p: &Path| {
+        std::fs::symlink_metadata(p)
+            .ok()?
+            .modified()
+            .ok()?
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs())
+    };
+    let mut newest = mtime(Path::new(&candidate.path));
+    if let (Some(project), Some(marker)) = (&candidate.project, &candidate.marker) {
+        let marker_time = mtime(&Path::new(project).join(marker));
+        newest = newest.max(marker_time);
+    }
+    newest
+}
+
+/// Filters `candidates` in place according to `filters`.
+pub fn apply_filters(candidates: Vec<Candidate>, filters: &FilterArgs) -> Vec<Candidate> {
+    let safeties: Vec<Safety> = filters.safety.iter().copied().map(Safety::from).collect();
+    let ecosystems: Vec<String> = filters
+        .ecosystem
+        .iter()
+        .map(|e| e.to_ascii_lowercase())
+        .collect();
+    candidates
+        .into_iter()
+        .filter(|c| {
+            if !safeties.is_empty() && !safeties.contains(&c.safety) {
+                return false;
+            }
+            if !ecosystems.is_empty() && !ecosystems.contains(&c.ecosystem.to_ascii_lowercase()) {
+                return false;
+            }
+            if let Some(min) = filters.min_size
+                && c.size < min
+            {
+                return false;
+            }
+            if let Some(cutoff) = filters.older_than {
+                let Some(mtime) = newest_mtime_secs(c) else {
+                    return false;
+                };
+                if mtime > cutoff {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SafetyCounts {
+    pub safe: usize,
+    pub caution: usize,
+    pub dangerous: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CandidateGroup {
+    pub key: String,
+    pub label: String,
+    pub total_bytes: u64,
+    pub count: usize,
+    pub safety: SafetyCounts,
+    pub candidates: Vec<Candidate>,
+}
+
+/// Groups `candidates` by `mode`, sorted by aggregate size descending.
+pub fn group_candidates(candidates: &[Candidate], mode: GroupBy) -> Vec<CandidateGroup> {
+    let mut map: BTreeMap<String, CandidateGroup> = BTreeMap::new();
+    for c in candidates {
+        let (key, label) = match mode {
+            GroupBy::Project => {
+                let dir = c.project.as_deref().unwrap_or_else(|| {
+                    Path::new(&c.path)
+                        .parent()
+                        .and_then(|p| p.to_str())
+                        .unwrap_or(&c.path)
+                });
+                let name = Path::new(dir)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(dir);
+                (dir.to_owned(), format!("{name} ({dir})"))
+            }
+            GroupBy::Ecosystem => (c.ecosystem.clone(), c.ecosystem.clone()),
+            GroupBy::Rule => (c.rule_id.clone(), c.rule_name.clone()),
+        };
+        let entry = map.entry(key.clone()).or_insert_with(|| CandidateGroup {
+            key,
+            label,
+            total_bytes: 0,
+            count: 0,
+            safety: SafetyCounts {
+                safe: 0,
+                caution: 0,
+                dangerous: 0,
+            },
+            candidates: Vec::new(),
+        });
+        entry.total_bytes = entry.total_bytes.saturating_add(c.size);
+        entry.count += 1;
+        match c.safety {
+            Safety::Safe => entry.safety.safe += 1,
+            Safety::Caution => entry.safety.caution += 1,
+            Safety::Dangerous => entry.safety.dangerous += 1,
+        }
+        entry.candidates.push(c.clone());
+    }
+    let mut groups: Vec<CandidateGroup> = map.into_values().collect();
+    groups.sort_by(|a, b| {
+        b.total_bytes
+            .cmp(&a.total_bytes)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    groups
+}
+
+/// Prints grouped candidates in human-readable text format.
+pub fn print_groups(groups: &[CandidateGroup]) {
+    for group in groups {
+        let mut parts = Vec::new();
+        if group.safety.safe > 0 {
+            parts.push(format!("{} safe", group.safety.safe));
+        }
+        if group.safety.caution > 0 {
+            parts.push(format!("{} caution", group.safety.caution));
+        }
+        if group.safety.dangerous > 0 {
+            parts.push(format!("{} dangerous", group.safety.dangerous));
+        }
+        println!(
+            "{:>10}  {} ({} {}, {})",
+            format_size(group.total_bytes),
+            group.label,
+            group.count,
+            if group.count == 1 { "item" } else { "items" },
+            parts.join(", ")
+        );
+        for c in &group.candidates {
+            println!(
+                "  {:>10}  {:<9} {:<14} {}",
+                format_size(c.size),
+                format!("{:?}", c.safety).to_lowercase(),
+                c.rule_id,
+                c.path
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(path: &str, rule_id: &str, ecosystem: &str, safety: Safety, size: u64) -> Candidate {
+        Candidate {
+            path: path.into(),
+            size,
+            rule_id: rule_id.into(),
+            rule_name: rule_id.into(),
+            ecosystem: ecosystem.into(),
+            safety,
+            marker: None,
+            clean_cmd: None,
+            restore: "rebuild".into(),
+            project: Path::new(path)
+                .parent()
+                .and_then(|p| p.to_str())
+                .map(ToOwned::to_owned),
+        }
+    }
+
+    #[test]
+    fn parse_size_handles_units_and_rejects_invalid() {
+        assert_eq!(parse_size("512").unwrap(), 512);
+        assert_eq!(parse_size("10K").unwrap(), 10 * 1024);
+        assert_eq!(parse_size("100M").unwrap(), 100 * 1024 * 1024);
+        assert_eq!(parse_size("2GiB").unwrap(), 2 * 1024 * 1024 * 1024);
+        assert!(parse_size("abc").is_err());
+        assert!(parse_size("10X").is_err());
+    }
+
+    #[test]
+    fn group_candidates_aggregates_by_project_ecosystem_and_rule() {
+        let items = vec![
+            sample("/w/app/node_modules", "node", "js", Safety::Safe, 500),
+            sample("/w/app/.next", "nextjs", "js", Safety::Caution, 300),
+            sample("/w/api/target", "cargo", "rust", Safety::Safe, 900),
+        ];
+
+        let by_project = group_candidates(&items, GroupBy::Project);
+        assert_eq!(by_project.len(), 2);
+        assert_eq!(by_project[0].key, "/w/api");
+        assert_eq!(by_project[0].total_bytes, 900);
+        assert_eq!(by_project[1].key, "/w/app");
+        assert_eq!(by_project[1].total_bytes, 800);
+        assert_eq!(by_project[1].safety.safe, 1);
+        assert_eq!(by_project[1].safety.caution, 1);
+
+        let by_eco = group_candidates(&items, GroupBy::Ecosystem);
+        assert_eq!(by_eco.len(), 2);
+        assert_eq!(by_eco[0].key, "rust");
+        assert_eq!(by_eco[1].key, "js");
+
+        let by_rule = group_candidates(&items, GroupBy::Rule);
+        assert_eq!(by_rule.len(), 3);
+    }
+
+    #[test]
+    fn apply_filters_matches_safety_ecosystem_and_min_size() {
+        let items = vec![
+            sample("/w/app/node_modules", "node", "js", Safety::Safe, 500),
+            sample("/w/app/.next", "nextjs", "js", Safety::Caution, 300),
+            sample("/w/api/target", "cargo", "rust", Safety::Safe, 900),
+        ];
+
+        let filtered = apply_filters(
+            items,
+            &FilterArgs {
+                safety: vec![SafetyArg::Safe],
+                ecosystem: vec!["rust".into()],
+                min_size: Some(600),
+                older_than: None,
+            },
+        );
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].path, "/w/api/target");
+    }
+}

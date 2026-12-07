@@ -2,13 +2,14 @@ import type { Candidate } from '@dclean/api'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
-import { PathText, RuleCell } from '@/components/data'
+import { RuleCell } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { RowJobCell } from '@/components/JobStatus'
 import { sortBySafety } from '@/lib/safety'
 
-import { CandidateSize, Proof } from './CandidateCells'
+import { AgeBadge, CandidateSize, DimmedPath, Proof } from './CandidateCells'
 import { columnFilter } from './filters'
+import { staleDaysFor } from './grouping'
 
 /** The state of the newest job of the row, with Cancel. */
 const jobColumn: DataColumn<Candidate> = {
@@ -23,8 +24,47 @@ const jobColumn: DataColumn<Candidate> = {
   cell: ({ row }) => <RowJobCell path={row.original.path} />,
 }
 
+function pathColumn(
+  onCurrent: (path: string) => void,
+  sharedPrefix: string,
+  staleProjects: ReadonlyMap<string, number>,
+): DataColumn<Candidate> {
+  return {
+    id: 'path',
+    header: 'Path',
+    meta: { label: 'Path', grow: true },
+    size: 160,
+    enableResizing: false,
+    enableHiding: false,
+    enableGlobalFilter: true,
+    accessorFn: (row) => row.path,
+    sortFn: 'text',
+    cell: ({ row }) => {
+      const ageDays = staleDaysFor(row.original, staleProjects)
+      return (
+        <button
+          type="button"
+          onClick={() => onCurrent(row.original.path)}
+          aria-label={`Show the details of ${row.original.path}`}
+          className="flex w-full cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:content-['']"
+        >
+          <span className="line-clamp-2 min-w-0 flex-1">
+            <DimmedPath path={row.original.path} prefix={sharedPrefix} />
+          </span>
+          {ageDays !== null && <AgeBadge days={ageDays} />}
+        </button>
+      )
+    },
+  }
+}
+
 /** The columns of the cleanup table. Size, Rule (by ecosystem), and Safety carry the column filters. */
-export function candidateColumns(largest: number, onCurrent: (path: string) => void) {
+export function candidateColumns(
+  largest: number,
+  onCurrent: (path: string) => void,
+  sharedPrefix: string,
+  staleProjects: ReadonlyMap<string, number>,
+) {
   const columns: DataColumn<Candidate>[] = [
     {
       id: 'select',
@@ -103,27 +143,7 @@ export function candidateColumns(largest: number, onCurrent: (path: string) => v
       cell: ({ row }) => <SafetyBadge safety={row.original.safety} />,
     },
     jobColumn,
-    {
-      id: 'path',
-      header: 'Path',
-      meta: { label: 'Path', grow: true },
-      size: 160,
-      enableResizing: false,
-      enableHiding: false,
-      enableGlobalFilter: true,
-      accessorFn: (row) => row.path,
-      sortFn: 'text',
-      cell: ({ row }) => (
-        <button
-          type="button"
-          onClick={() => onCurrent(row.original.path)}
-          aria-label={`Show the details of ${row.original.path}`}
-          className="line-clamp-2 cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
-        >
-          <PathText path={row.original.path} />
-        </button>
-      ),
-    },
+    pathColumn(onCurrent, sharedPrefix, staleProjects),
   ]
   return columns
 }

@@ -9,8 +9,6 @@ import {
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 
-import { cachesQuery } from '@/features/caches/queries'
-
 import { isActive, isEnded, jobInvalidations, jobMessage, latestByPath, upsertJob } from './jobs.ts'
 
 /** The jobs of this session, oldest first. The `job_updated` events keep them current. */
@@ -44,10 +42,7 @@ function onJob(queryClient: QueryClient, job: Job) {
     showToast(job)
   }
   const ran = job.state === 'done' || previous?.state === 'running'
-  const isCache =
-    queryClient.getQueryData(cachesQuery.queryKey)?.some((cache) => cache.path === job.path) ??
-    false
-  for (const queryKey of jobInvalidations(job, ran, isCache)) {
+  for (const queryKey of jobInvalidations(job, ran)) {
     void queryClient.invalidateQueries({ queryKey })
   }
 }

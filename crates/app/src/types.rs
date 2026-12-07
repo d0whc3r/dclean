@@ -353,6 +353,8 @@ pub struct Filter {
 pub enum Event {
     ScanProgress(ScanProgress),
     ScanFinished(AppState),
+    /// The scan summary or in-memory tree changed after a cleanup, rule toggle, or exclusion.
+    StateUpdated(AppState),
     /// A request of the MCP `gui_*` tools for the UI to apply.
     GuiCommand(GuiRequest),
     /// A job was added or changed its state, its result, or its output.
