@@ -1,0 +1,35 @@
+<p align="center"><img src="design/logo/app-icon.svg" width="96" height="96" alt="dclean logo"></p>
+
+# dclean
+
+dclean finds and cleans developer caches and build artifacts on macOS and Linux.
+
+It shows where the disk space goes, and it proposes only the folders that a rule proves are safe to clean, such as `target/` next to `Cargo.toml`. It moves folders to the Trash by default. Use it as a CLI, a desktop app, a web UI, or an MCP server for AI clients.
+
+<!-- ponytail: no screenshot yet. Add src/assets/screenshots from the Playwright project of issue #2. -->
+
+## Install
+
+The repository is private, so `install.sh` uses the GitHub CLI. Log in with `gh auth login`, then run:
+
+```sh
+sh install.sh
+```
+
+The script puts `dclean` in `~/.local/bin`. The desktop app (`.dmg`, AppImage, `.deb`) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
+
+## Quick start
+
+```sh
+dclean scan ~/projects   # show the biggest folders and the cleanable artifacts
+dclean caches            # show the size of the global tool caches
+dclean web               # open the UI in your browser to clean
+```
+
+## Links
+
+- [Documentation](https://d0whc3r.github.io/dclean/)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- License: MIT

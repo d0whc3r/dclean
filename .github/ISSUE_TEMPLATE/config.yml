@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://d0whc3r.github.io/dclean/
+    about: Read the guides, the reference, and the FAQ.
+  - name: Report a vulnerability
+    url: https://github.com/d0whc3r/dclean/security/advisories/new
+    about: Report a security problem in private.
