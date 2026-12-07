@@ -146,6 +146,12 @@ function ExplorerHeader() {
   )
 }
 
+const LINK_SECTION: Record<EntryLink['to'], string> = {
+  '/cleanup': 'Cleanup',
+  '/caches': 'Tool caches',
+  '/apps': 'Apps',
+}
+
 function ExplorerRow({
   entry,
   index,
@@ -207,10 +213,10 @@ function ExplorerRow({
             // The row opens its folder on a click; the link goes to the section instead.
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
-            aria-label={`Clean ${entry.name} in ${link.to === '/cleanup' ? 'Cleanup' : 'Tool caches'}`}
+            aria-label={`${link.to === '/apps' ? 'Uninstall' : 'Clean'} ${entry.name} in ${LINK_SECTION[link.to]}`}
             className="text-xs text-foreground/80 underline hover:text-foreground"
           >
-            {link.to === '/cleanup' ? 'In Cleanup' : 'In Tool caches'}
+            In {LINK_SECTION[link.to]}
           </Link>
         )}
       </span>

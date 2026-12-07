@@ -1,6 +1,7 @@
 import type { Job } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
+import { appsQuery } from '@/features/apps/queries'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { historyQuery } from '@/features/history/queries'
@@ -74,6 +75,15 @@ describe('invalidation', () => {
     expect(jobInvalidations(job({ state: 'done' }), true, true)[0]).toEqual(cachesQuery.queryKey)
   })
 
+  it('reads the apps and their plans again after an uninstall job', () => {
+    const uninstall = job({ path: '/Applications/A.app', action: 'uninstall', state: 'done' })
+    expect(jobInvalidations(uninstall, true, false)).toEqual([
+      appsQuery.queryKey,
+      historyQuery.queryKey,
+      diskQuery.queryKey,
+    ])
+  })
+
   it('reads nothing again for a job that never ran or has not ended', () => {
     expect(jobInvalidations(job({ state: 'failed', error: 'overlaps' }), false, false)).toEqual([])
     expect(jobInvalidations(job({ state: 'cancelled' }), false, false)).toEqual([])
@@ -86,6 +96,11 @@ describe('message', () => {
     expect(jobMessage(job({ state: 'done', freed_bytes: 2048 }))).toBe(
       'Moved app/node_modules to the Trash. Empty the Trash to free 2.0 KiB.',
     )
+    expect(
+      jobMessage(
+        job({ path: '/Applications/A.app', action: 'uninstall', state: 'done', freed_bytes: 2048 }),
+      ),
+    ).toBe('Moved Applications/A.app to the Trash. Empty the Trash to free 2.0 KiB.')
   })
 
   it('names the error of a failed job', () => {

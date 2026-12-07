@@ -1,4 +1,4 @@
-import type { Candidate } from '@dclean/api'
+import type { Candidate, InstalledApp } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
 import { childPath, entryLink } from './entry-link'
@@ -21,20 +21,35 @@ function candidate(path: string): Candidate {
 describe('entryLink', () => {
   const candidates = [candidate('/p/app/node_modules')]
   const caches = [candidate('/home/u/.npm')]
+  const app: InstalledApp = {
+    id: 'com.example.a',
+    name: 'A',
+    version: null,
+    path: '/Applications/A.app',
+    source: 'bundle',
+    package: null,
+  }
 
   it('links a candidate to Cleanup and a cache to Tool caches', () => {
-    expect(entryLink('/p/app/node_modules', candidates, caches)).toEqual({
+    expect(entryLink('/p/app/node_modules', candidates, caches, [app])).toEqual({
       to: '/cleanup',
       path: '/p/app/node_modules',
     })
-    expect(entryLink('/home/u/.npm', candidates, caches)).toEqual({
+    expect(entryLink('/home/u/.npm', candidates, caches, [app])).toEqual({
       to: '/caches',
       path: '/home/u/.npm',
     })
   })
 
-  it('gives no link to an entry that is neither', () => {
-    expect(entryLink('/p/app/src', candidates, caches)).toBeNull()
+  it('links an installed app to Apps', () => {
+    expect(entryLink('/Applications/A.app', candidates, caches, [app])).toEqual({
+      to: '/apps',
+      path: '/Applications/A.app',
+    })
+  })
+
+  it('gives no link to an entry that is none of them', () => {
+    expect(entryLink('/p/app/src', candidates, caches, [app])).toBeNull()
   })
 })
 

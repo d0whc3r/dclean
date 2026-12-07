@@ -1,6 +1,7 @@
 import { api, ApiError, type PathCrumb, type TreeEntry } from '@dclean/api'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 
+import { appsQuery } from '@/features/apps/queries'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
@@ -33,6 +34,6 @@ export function useFolder(node: number) {
 export function useEntryLinks(crumbs: PathCrumb[]): (entry: TreeEntry) => EntryLink | null {
   const candidates = useQuery(candidatesQuery).data ?? []
   const caches = useQuery(cachesQuery).data ?? []
-  return (entry) =>
-    entry.cleanable_bytes > 0 ? entryLink(childPath(crumbs, entry.name), candidates, caches) : null
+  const apps = useQuery(appsQuery).data ?? []
+  return (entry) => entryLink(childPath(crumbs, entry.name), candidates, caches, apps)
 }

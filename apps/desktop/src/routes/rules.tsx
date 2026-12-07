@@ -8,7 +8,7 @@ export const Route = createFileRoute('/rules')({
     section: {
       id: 'rules',
       label: 'Rules',
-      order: 5,
+      order: 6,
       count: rulesQuery,
     },
   },

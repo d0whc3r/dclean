@@ -19,6 +19,7 @@ Start a scan from the top bar. Without a folder, the app scans the first folder 
 | Explorer | The folder tree of the scan, largest first, with a treemap. |
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |
+| Apps | The installed apps, and the uninstall plan of each app: the app and its leftovers. |
 | Rules | The built-in rules and your rules, with what each rule found. You can switch a rule on or off. |
 | History | The cleanups of the app, the CLI, and the MCP server, kept between runs. |
 
@@ -31,6 +32,14 @@ Start a scan from the top bar. Without a folder, the app scans the first folder 
    - **Move to Trash** moves the folders to the Trash. This is the default.
    - **Run** runs the official clean command of the rule, for example `cargo clean`, and shows its output.
    - **Delete permanently** removes the folders after a confirmation. You cannot undo it.
+
+## Uninstall an app
+
+1. Open the **Apps** tab and click an app. The plan lists the app and its leftovers, each with a size and a match level.
+2. Check the selection. dclean selects the high matches first. Check a medium or low match before you select it. An item that needs an administrator cannot be selected.
+3. Click **Uninstall** and confirm. dclean moves each selected item to the Trash. The space comes back when you empty the Trash.
+
+The Explorer links an app bundle to its plan with **In Apps**.
 
 ## Keep a folder out of the list
 

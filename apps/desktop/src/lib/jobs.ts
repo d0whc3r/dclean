@@ -94,7 +94,7 @@ export function jobMessage(job: Job): string {
         ? `Running the clean command of ${name}.`
         : `Cleaning ${name}.`
     case 'done':
-      if (job.action === 'trash') {
+      if (job.action === 'trash' || job.action === 'uninstall') {
         return `Moved ${name} to the Trash. Empty the Trash to free ${freed}.`
       }
       return job.action === 'delete'
@@ -108,13 +108,16 @@ export function jobMessage(job: Job): string {
 }
 
 /**
- * The queries that a job changed when it ended: its list (the tool caches or the candidates), the
- * found counts of the rules, the history, and the disk. A job that never ran, because the app
- * refused it or it left the queue, changed nothing.
+ * The queries that a job changed when it ended: its list (the tool caches, the candidates, or the
+ * apps and their plans), the found counts of the rules, the history, and the disk. A job that never
+ * ran, because the app refused it or it left the queue, changed nothing.
  */
 export function jobInvalidations(job: Job, ran: boolean, isCache: boolean): QueryKey[] {
   if (!isEnded(job.state) || !ran) {
     return []
+  }
+  if (job.action === 'uninstall') {
+    return [['apps'], ['history'], ['disk']]
   }
   return [[isCache ? 'caches' : 'candidates'], ['rules'], ['history'], ['disk']]
 }
