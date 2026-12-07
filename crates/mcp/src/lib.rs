@@ -1,5 +1,6 @@
-//! MCP stdio server for dclean. An AI client can read scans, propose rules (switched off),
-//! drive the desktop app, and move candidates to the Trash when the config allows it.
+//! MCP stdio server for dclean. An AI client can read scans and installed apps, propose rules
+//! (switched off), drive the desktop app, and move candidates or uninstall plan items to the
+//! Trash when the config allows it.
 //! It never deletes permanently and never runs a clean command.
 //!
 //! The tools call [`App`], the same operations as the UI and the CLI. The limits of an AI client
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use dclean_app::ipc::{self, GuiRequest, GuiResponse};
-use dclean_app::{App, AppError, Filter};
+use dclean_app::{App, AppError, Filter, JobAction, JobRequest};
 use dclean_core::{Config, McpConfig, Method, Rule, RuleFile, expand_home, format_size};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
@@ -57,6 +58,18 @@ pub struct PathArgs {
 #[derive(Deserialize, JsonSchema)]
 pub struct PathsArgs {
     /// Paths exactly as the `scan` or `list_caches` results show them.
+    pub paths: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AppIdArgs {
+    /// The id of an app, as `list_apps` shows it.
+    pub id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ItemsArgs {
+    /// Item paths exactly as the last `plan_uninstall` result of their app shows them.
     pub paths: Vec<String>,
 }
 
@@ -284,6 +297,43 @@ impl Server {
         .await
     }
 
+    #[tool(
+        description = "List the installed apps: id, name, version, path, source (bundle, desktop, flatpak, snap), and package."
+    )]
+    async fn list_apps(&self) -> ToolResult {
+        self.call(|app| Ok(app.list_apps())).await
+    }
+
+    #[tool(
+        description = "Plan the uninstall of an app without changing anything: the app and its leftovers, each with path, size in bytes, confidence (high, medium, low), and needs_root. A flatpak or a snap has the package manager command in `command`. Read only."
+    )]
+    async fn plan_uninstall(&self, Parameters(args): Parameters<AppIdArgs>) -> ToolResult {
+        self.call(move |app| app.plan_uninstall(&args.id)).await
+    }
+
+    #[tool(
+        description = "Move items of the last plan_uninstall result to the Trash, one job per item. Works only when the user set [mcp] allow_trash = true. Never deletes permanently. An item that needs root, or that changed since the plan, fails. Returns the jobs with their state, freed_bytes, and error."
+    )]
+    async fn uninstall(&self, Parameters(args): Parameters<ItemsArgs>) -> ToolResult {
+        if !self.mcp.allow_trash {
+            return Err("moving to the Trash is off. The user can set `allow_trash = true` under [mcp] in config.toml".into());
+        }
+        // The app refuses a path that is not an item of a plan and records each move in its history.
+        self.call(move |app| {
+            let requests = args
+                .paths
+                .into_iter()
+                .map(|path| JobRequest {
+                    path,
+                    action: JobAction::Uninstall,
+                })
+                .collect();
+            let ids: Vec<u32> = app.start_jobs(requests).iter().map(|j| j.id).collect();
+            Ok(app.wait_jobs(&ids, |_| {}))
+        })
+        .await
+    }
+
     async fn gui(&self, req: GuiRequest) -> ToolResult {
         if !self.mcp.gui_link {
             return Err("the GUI link is off. The user can set `gui_link = true` under [mcp] in config.toml".into());
@@ -340,7 +390,7 @@ impl Server {
 #[tool_handler(
     router = self.tool_router,
     name = "dclean",
-    instructions = "dclean finds developer caches and build artifacts. Call scan or list_caches first. Propose rules with propose_rule; they stay off until the user enables them. trash moves only scanned candidates to the Trash, and only when the user allows it."
+    instructions = "dclean finds developer caches and build artifacts. Call scan or list_caches first. Propose rules with propose_rule; they stay off until the user enables them. trash moves only scanned candidates to the Trash, and only when the user allows it. list_apps and plan_uninstall read the installed apps; uninstall moves items of a plan to the Trash, also only when the user allows it."
 )]
 impl ServerHandler for Server {}
 
@@ -417,6 +467,51 @@ mod tests {
         assert!(reply.contains("not a candidate"));
         assert!(reply.contains(r#""freed": 0"#));
         assert!(still_there);
+    }
+
+    #[tokio::test]
+    async fn apps_tools_read_and_uninstall_needs_allow_trash() {
+        let dir = temp_dir("apps");
+        let off = Server::new(Config::default(), dir.clone());
+        let mut config = Config::default();
+        config.mcp.allow_trash = true;
+        let on = Server::new(config, dir.clone());
+        let item = dir.join("item").display().to_string();
+
+        let tools: Vec<String> = Server::tool_router()
+            .list_all()
+            .into_iter()
+            .map(|t| t.name.into_owned())
+            .collect();
+        let missing = on
+            .plan_uninstall(Parameters(AppIdArgs {
+                id: "com.example.no-such-app".into(),
+            }))
+            .await;
+        let refused = off
+            .uninstall(Parameters(ItemsArgs {
+                paths: vec![item.clone()],
+            }))
+            .await;
+        let not_planned = on
+            .uninstall(Parameters(ItemsArgs { paths: vec![item] }))
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        for name in ["list_apps", "plan_uninstall", "uninstall"] {
+            assert!(tools.iter().any(|t| t == name), "{name} in {tools:?}");
+        }
+        assert!(missing.unwrap_err().contains("no app with the id"));
+        assert!(refused.unwrap_err().contains("allow_trash"));
+        assert!(
+            not_planned.contains("not an item of an uninstall plan"),
+            "{not_planned}"
+        );
+        assert!(
+            not_planned.contains(r#""state": "failed""#),
+            "{not_planned}"
+        );
     }
 
     #[tokio::test]

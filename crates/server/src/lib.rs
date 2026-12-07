@@ -256,6 +256,11 @@ struct JobsArgs {
 }
 
 #[derive(Deserialize)]
+struct AppIdArgs {
+    id: String,
+}
+
+#[derive(Deserialize)]
 struct JobIdArgs {
     id: u32,
 }
@@ -295,6 +300,8 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "start_jobs" => reply(app.start_jobs(args::<JobsArgs>(value)?.items)),
         "list_jobs" => reply(app.list_jobs()),
         "cancel_job" => reply(app.cancel_job(args::<JobIdArgs>(value)?.id)?),
+        "list_apps" => reply(app.list_apps()),
+        "plan_uninstall" => reply(app.plan_uninstall(&args::<AppIdArgs>(value)?.id)?),
         "exclude_path" => {
             let a: ExcludeArgs = args(value)?;
             reply(app.exclude_path(&a.path, a.kind)?)

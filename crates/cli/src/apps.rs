@@ -1,13 +1,12 @@
 //! `dclean apps`: list the installed apps, show the uninstall plan of one, and remove it.
 
-use std::path::PathBuf;
-
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use clap::Subcommand;
-use dclean_apps::{Confidence, InstalledApp, Plan, Roots, find_app, list_apps, plan_uninstall};
+use dclean_app::{App, JobAction, JobRequest, JobState};
+use dclean_apps::{Confidence, Plan};
 use dclean_core::format_size;
 
-use crate::{confirm, print_json};
+use crate::{confirm, err, print_json};
 
 #[derive(Subcommand)]
 pub enum AppsAction {
@@ -45,10 +44,6 @@ fn lower(value: impl std::fmt::Debug) -> String {
     format!("{value:?}").to_lowercase()
 }
 
-fn app(roots: &Roots, id: &str) -> Result<InstalledApp> {
-    find_app(roots, id).ok_or_else(|| anyhow!("no app with the id {id}; see dclean apps list"))
-}
-
 fn print_plan(plan: &Plan) {
     let app = &plan.app;
     println!(
@@ -74,11 +69,10 @@ fn print_plan(plan: &Plan) {
     }
 }
 
-pub fn run(action: AppsAction) -> Result<()> {
-    let roots = Roots::system();
+pub fn run(app: &App, action: AppsAction) -> Result<()> {
     match action {
         AppsAction::List { json } => {
-            let apps = list_apps(&roots);
+            let apps = app.list_apps();
             if json {
                 return print_json(&apps);
             }
@@ -93,14 +87,14 @@ pub fn run(action: AppsAction) -> Result<()> {
             }
         }
         AppsAction::Show { id, json } => {
-            let plan = plan_uninstall(&app(&roots, &id)?, &roots);
+            let plan = app.plan_uninstall(&id).map_err(err)?;
             if json {
                 return print_json(&plan);
             }
             print_plan(&plan);
         }
         AppsAction::Remove { id, low, yes, json } => {
-            let plan = plan_uninstall(&app(&roots, &id)?, &roots);
+            let plan = app.plan_uninstall(&id).map_err(err)?;
             if !json {
                 print_plan(&plan);
             }
@@ -109,21 +103,11 @@ pub fn run(action: AppsAction) -> Result<()> {
             } else {
                 Confidence::Medium
             };
-            let selection: Vec<PathBuf> = plan
-                .items
-                .iter()
-                .filter(|i| i.confidence >= min)
-                .map(|i| i.path.clone())
-                .collect();
+            let selection: Vec<_> = plan.items.iter().filter(|i| i.confidence >= min).collect();
             if selection.is_empty() {
                 bail!("nothing to move");
             }
-            let total = plan
-                .items
-                .iter()
-                .filter(|i| selection.contains(&i.path))
-                .map(|i| i.size)
-                .sum();
+            let total = selection.iter().map(|i| i.size).sum();
             let question = format!(
                 "Move {} items ({}) to the Trash",
                 selection.len(),
@@ -132,20 +116,29 @@ pub fn run(action: AppsAction) -> Result<()> {
             if !yes && !confirm(&question)? {
                 bail!("nothing moved");
             }
-            let outcomes = dclean_apps::uninstall(&plan, &selection);
-            let failed = outcomes.iter().filter(|o| o.error.is_some()).count();
-            if json {
-                print_json(&serde_json::json!({ "plan": plan, "outcomes": outcomes }))?;
-            } else {
-                for o in &outcomes {
-                    match &o.error {
-                        None => println!("moved to the Trash  {}", o.path.display()),
-                        Some(e) => eprintln!("{}: {e}", o.path.display()),
-                    }
+            let requests = selection
+                .iter()
+                .map(|i| JobRequest {
+                    path: i.path.display().to_string(),
+                    action: JobAction::Uninstall,
+                })
+                .collect();
+            let ids: Vec<u32> = app.start_jobs(requests).iter().map(|j| j.id).collect();
+            let jobs = app.wait_jobs(&ids, |j| {
+                if json {
+                    return;
                 }
+                match &j.error {
+                    None => println!("moved to the Trash  {}", j.path),
+                    Some(e) => eprintln!("{}: {e}", j.path),
+                }
+            });
+            if json {
+                print_json(&serde_json::json!({ "plan": plan, "jobs": jobs }))?;
             }
+            let failed = jobs.iter().filter(|j| j.state != JobState::Done).count();
             if failed > 0 {
-                bail!("{failed} of {} items failed", outcomes.len());
+                bail!("{failed} of {} items failed", jobs.len());
             }
         }
     }

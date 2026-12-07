@@ -474,7 +474,7 @@ fn main() -> Result<()> {
                 .exclude_path(&absolute(&path)?, ExcludeKind::Ignore)
                 .map_err(err)?,
         },
-        Command::Apps { action } => apps::run(action)?,
+        Command::Apps { action } => apps::run(&app, action)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());
         }

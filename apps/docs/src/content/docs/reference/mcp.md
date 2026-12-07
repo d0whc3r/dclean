@@ -15,6 +15,8 @@ sidebar:
 | `list_caches` | none | The global tool caches that exist on this machine (path, size in bytes, `rule_id`, safety, restore), largest first. |
 | `list_rules` | none | Every rule, also the disabled ones: id, name, ecosystem, safety, kind, markers, dirs, paths, `clean_cmd`, restore, `enabled`, and what the last scan found. |
 | `explain_path` | `path` | The rule that matches the path, its safety and restore text, its size in the last scan, and whether the config protects or ignores it. |
+| `list_apps` | none | The installed apps: id, name, version, path, source (`bundle`, `desktop`, `flatpak`, or `snap`), and package. |
+| `plan_uninstall` | `id` | The dry run of the uninstall of an app: the app and its leftovers, each with path, size in bytes, confidence, and `needs_root`. A flatpak or a snap has its package manager command in `command`. It changes nothing. |
 
 ## Write tools
 
@@ -22,6 +24,7 @@ sidebar:
 | --- | --- | --- |
 | `propose_rule` | `id`, `name`, `ecosystem`, `safety`, `markers`, `dirs`, `paths`, `clean_cmd`, `restore` | Writes `rules.d/proposed-<id>.toml` with `enabled = false`. A project rule needs `markers` and `dirs`. A global rule needs `paths`. It never overwrites a file. |
 | `trash` | `paths` | Moves candidates of the last `scan` or `list_caches` to the Trash. Works only when `allow_trash = true`. Records each cleanup in the history of the app. Returns the result for each path and the bytes freed. |
+| `uninstall` | `paths` | Moves items of the last `plan_uninstall` result to the Trash, one job per item. Works only when `allow_trash = true`. An item that needs root, or that changed since the plan, fails. Records each move in the history of the app. Returns the jobs. |
 
 ## GUI tools
 

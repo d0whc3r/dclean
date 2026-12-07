@@ -19,6 +19,8 @@ export const commands = {
 	startJobs: (items: JobRequest[], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("start_jobs", { items }, options)),
 	listJobs: (options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("list_jobs", undefined, options)),
 	cancelJob: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_job", { id }, options)),
+	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
+	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
 	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
@@ -76,6 +78,15 @@ export type CommandOutput = {
 	stdout: string,
 	stderr: string,
 };
+
+/**  How sure the match of a leftover is. */
+export type Confidence = 
+/**  The name contains no exact key, only the app name with other words. */
+"low" | 
+/**  The name is the app name. */
+"medium" | 
+/**  The name is the bundle id or the package, or the app itself. */
+"high";
 
 export type Config = {
 	scan?: ScanConfig,
@@ -182,6 +193,18 @@ export type HistoryFilter = {
 
 export type HistoryMethod = "trash" | "delete" | "command";
 
+export type InstalledApp = {
+	/**  The bundle id on macOS, the name of the desktop file without `.desktop` on Linux. */
+	id: string,
+	name: string,
+	version: string | null,
+	/**  The `*.app` bundle or the `*.desktop` file. */
+	path: string,
+	source: Source,
+	/**  The flatpak id or the snap name. */
+	package: string | null,
+};
+
 export type Job = {
 	id: number,
 	path: string,
@@ -196,7 +219,9 @@ export type Job = {
 /**  What a job does with its candidate. */
 export type JobAction = "trash" | "delete" | 
 /**  The clean command of the rule. */
-"command";
+"command" | 
+/**  Moves an item of the last uninstall plan of its app (`plan_uninstall`) to the Trash. */
+"uninstall";
 
 /**  One item of `start_jobs`. */
 export type JobRequest = {
@@ -217,6 +242,27 @@ export type Method = "trash" | "delete";
 export type PathCrumb = {
 	node: number,
 	name: string,
+};
+
+/**  The dry run of an uninstall: what [`uninstall`] can move to the Trash. */
+export type Plan = {
+	app: InstalledApp,
+	/**  The app first, then by confidence and size. */
+	items: PlanItem[],
+	/**  The package manager command that removes a flatpak or a snap. dclean does not run it. */
+	command: string | null,
+};
+
+/**  One path of a [`Plan`]. `dev` and `ino` identify it at plan time. */
+export type PlanItem = {
+	path: string,
+	/**  Allocated size on disk in bytes. */
+	size: number,
+	confidence: Confidence,
+	/**  The current user cannot move it: it needs an administrator prompt or pkexec. */
+	needs_root: boolean,
+	dev: number,
+	ino: number,
 };
 
 export type RuleKind = "project" | "cache";
@@ -261,6 +307,13 @@ export type ScanSummary = {
 	candidates: number,
 	duration_ms: number,
 };
+
+/**  Where an app comes from. */
+export type Source = 
+/**  A macOS `*.app` bundle. */
+"bundle" | 
+/**  A `*.desktop` file of a system package or of the user. */
+"desktop" | "flatpak" | "snap";
 
 export type TreeEntry = {
 	node: number,

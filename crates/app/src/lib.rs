@@ -1,6 +1,7 @@
 //! The operations of docs/api.md over `dclean-core`, shared by the Tauri app and `dclean web`.
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
+mod apps;
 mod folders;
 mod gui_link;
 mod history;
@@ -16,11 +17,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use dclean_apps::Roots;
 use dclean_core::{
     Candidate as Found, Config, Method, Rule, Tree, all_rules, cache_candidates, candidate_at,
     clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan, scan_with,
 };
 
+pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
@@ -44,6 +47,10 @@ struct Inner {
     ui_reported: Condvar,
     /// The cleanup jobs; apart from `state`, so a job update does not wait for a scan result.
     jobs: Mutex<jobs::Jobs>,
+    /// Wakes [`App::wait_jobs`] when a job changes.
+    jobs_changed: Condvar,
+    /// The folders of the installed apps and of their leftovers.
+    roots: Roots,
     /// `history.db`; its own lock keeps the database IO out of `state`.
     history: Mutex<history::Store>,
 }
@@ -83,6 +90,8 @@ struct State {
     ui_reports: u64,
     /// Every rule, also the ones switched off; `None` until read, and again after a change.
     rules: Option<Vec<Rule>>,
+    /// The last uninstall plan of each app: an uninstall job accepts only their items.
+    plans: Vec<Plan>,
 }
 
 impl State {
@@ -199,6 +208,11 @@ impl App {
     }
 
     pub fn new(config: Config, dir: PathBuf, emit: Emit) -> Self {
+        Self::with_roots(config, dir, emit, Roots::system())
+    }
+
+    /// Like [`App::new`], with other app and leftover folders than the ones of this system.
+    pub(crate) fn with_roots(config: Config, dir: PathBuf, emit: Emit, roots: Roots) -> Self {
         let root = expand_home(config.scan.roots.first().map_or("~", String::as_str));
         Self(Arc::new(Inner {
             history: Mutex::new(history::Store::open(&dir)),
@@ -221,10 +235,13 @@ impl App {
                 ui: None,
                 ui_reports: 0,
                 rules: None,
+                plans: Vec::new(),
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
             jobs: Mutex::default(),
+            jobs_changed: Condvar::new(),
+            roots,
         }))
     }
 

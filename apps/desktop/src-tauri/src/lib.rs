@@ -6,8 +6,8 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     App, AppError, AppState, Candidate, CleanResult, CommandOutput, ConfigView, DiskUsage, Emit,
-    Event, ExcludeKind, FolderList, GuiLink, HistoryEntry, HistoryFilter, Job, JobRequest,
-    PathCrumb, RuleView, TreeEntry,
+    Event, ExcludeKind, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job,
+    JobRequest, PathCrumb, Plan, RuleView, TreeEntry,
 };
 use dclean_core::Method;
 use serde::{Deserialize, Serialize};
@@ -123,6 +123,18 @@ async fn cancel_job(app: State<'_, App>, id: u32) -> Result<(), AppError> {
 
 #[tauri::command]
 #[specta::specta]
+async fn list_apps(app: State<'_, App>) -> Result<Vec<InstalledApp>, AppError> {
+    blocking(&app, |a| Ok(a.list_apps())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn plan_uninstall(app: State<'_, App>, id: String) -> Result<Plan, AppError> {
+    blocking(&app, move |a| a.plan_uninstall(&id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn exclude_path(
     app: State<'_, App>,
     path: String,
@@ -190,6 +202,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             start_jobs,
             list_jobs,
             cancel_job,
+            list_apps,
+            plan_uninstall,
             exclude_path,
             set_rule_enabled,
             get_config,

@@ -26,11 +26,22 @@ const KEEP_ENDED: usize = 100;
 /// The time between SIGTERM and SIGKILL when a clean command is cancelled.
 const KILL_AFTER: Duration = Duration::from_secs(3);
 
-#[derive(Default)]
 pub(crate) struct Jobs {
     next_id: u32,
     /// Oldest first.
     list: Vec<Entry>,
+    /// The most jobs that run at once, 1 to [`MAX_RUNNING`].
+    limit: usize,
+}
+
+impl Default for Jobs {
+    fn default() -> Self {
+        Self {
+            next_id: 0,
+            list: Vec::new(),
+            limit: MAX_RUNNING,
+        }
+    }
 }
 
 struct Entry {
@@ -85,7 +96,7 @@ impl Jobs {
 }
 
 /// The end of a job: its state, the freed bytes, and the error.
-type Outcome = (JobState, u64, Option<String>);
+pub(crate) type Outcome = (JobState, u64, Option<String>);
 
 impl App {
     fn jobs(&self) -> MutexGuard<'_, Jobs> {
@@ -97,12 +108,14 @@ impl App {
         if let Some(entry) = jobs.get(id) {
             change(&mut entry.job);
             (self.0.emit)(Event::JobUpdated(entry.job.clone()));
+            self.0.jobs_changed.notify_all();
         }
     }
 
     /// Queues a job for each item, in order, and starts up to 4 of them. An item whose path
-    /// overlaps a job in progress, or that is not a candidate, becomes a failed job with the
-    /// reason in `error`. Returns the jobs as they were queued.
+    /// overlaps a job in progress, or that is not a candidate (an item of an uninstall plan for
+    /// [`JobAction::Uninstall`]), becomes a failed job with the reason in `error`. Returns the
+    /// jobs as they were queued.
     pub fn start_jobs(&self, items: Vec<JobRequest>) -> Vec<Job> {
         let jobs = items.into_iter().map(|item| self.add_job(item)).collect();
         self.pump();
@@ -111,11 +124,15 @@ impl App {
 
     fn add_job(&self, item: JobRequest) -> Job {
         let path = expand_home(&item.path);
-        let is_candidate = self.lock().find(&path).is_some();
+        let missing = if item.action == JobAction::Uninstall {
+            let in_plan = self.plan_holding(&path).is_some();
+            (!in_plan).then_some("not an item of an uninstall plan: call plan_uninstall first")
+        } else {
+            let is_candidate = self.lock().find(&path).is_some();
+            (!is_candidate).then_some("not a candidate of the last scan or cache list")
+        };
         let mut jobs = self.jobs();
-        let error = jobs.overlap(&path).or_else(|| {
-            (!is_candidate).then(|| "not a candidate of the last scan or cache list".to_owned())
-        });
+        let error = jobs.overlap(&path).or_else(|| missing.map(str::to_owned));
         jobs.next_id += 1;
         let job = Job {
             id: jobs.next_id,
@@ -143,6 +160,49 @@ impl App {
     /// The jobs of this session, oldest first: the queued and running ones, and the last ended ones.
     pub fn list_jobs(&self) -> Vec<Job> {
         self.jobs().list.iter().map(|e| e.job.clone()).collect()
+    }
+
+    /// Sets the most jobs that run at once, clamped to 1 to 4. For `dclean clean --jobs`.
+    pub fn set_job_limit(&self, limit: usize) {
+        self.jobs().limit = limit.clamp(1, MAX_RUNNING);
+        self.pump();
+    }
+
+    /// Blocks until each job of `ids` ends, and calls `on_end` with each one as it ends, outside
+    /// the jobs lock. Returns the ended jobs in the order they ended. An unknown id is skipped.
+    /// For the CLI and the MCP server, which have no events.
+    pub fn wait_jobs(&self, ids: &[u32], mut on_end: impl FnMut(&Job)) -> Vec<Job> {
+        let mut left = ids.to_vec();
+        let mut ended = Vec::new();
+        let mut jobs = self.jobs();
+        while !left.is_empty() {
+            let now: Vec<Job> = jobs
+                .list
+                .iter()
+                .filter(|e| left.contains(&e.job.id) && !e.job.state.is_active())
+                .map(|e| e.job.clone())
+                .collect();
+            left.retain(|id| {
+                jobs.list
+                    .iter()
+                    .any(|e| e.job.id == *id && e.job.state.is_active())
+            });
+            if now.is_empty() {
+                if !left.is_empty() {
+                    jobs = self
+                        .0
+                        .jobs_changed
+                        .wait(jobs)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+                continue;
+            }
+            drop(jobs);
+            now.iter().for_each(&mut on_end);
+            ended.extend(now);
+            jobs = self.jobs();
+        }
+        ended
     }
 
     /// Cancels job `id`. A queued job leaves the queue. A running clean command gets SIGTERM on
@@ -181,7 +241,7 @@ impl App {
                 Ok(())
             }
             (JobState::Running, _) => Err(AppError::new(format!(
-                "job {id} is a running trash or delete: it cannot stop midway, and it ends by itself"
+                "job {id} is a running trash, delete, or uninstall: it cannot stop midway, and it ends by itself"
             ))),
             _ => Err(AppError::new(format!("job {id} has already ended"))),
         }
@@ -190,7 +250,7 @@ impl App {
     /// Starts queued jobs while fewer than [`MAX_RUNNING`] run.
     fn pump(&self) {
         let mut jobs = self.jobs();
-        while jobs.count(JobState::Running) < MAX_RUNNING {
+        while jobs.count(JobState::Running) < jobs.limit {
             let Some(entry) = jobs
                 .list
                 .iter_mut()
@@ -222,6 +282,7 @@ impl App {
             JobAction::Command => self
                 .command_job(id, &job.path)
                 .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
+            JobAction::Uninstall => self.uninstall_job(&job.path),
         };
         {
             let mut jobs = self.jobs();

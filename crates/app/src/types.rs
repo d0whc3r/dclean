@@ -191,6 +191,8 @@ pub enum JobAction {
     Delete,
     /// The clean command of the rule.
     Command,
+    /// Moves an item of the last uninstall plan of its app (`plan_uninstall`) to the Trash.
+    Uninstall,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

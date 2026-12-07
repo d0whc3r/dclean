@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 
 use dclean_core::{expand_home, scan};
 use serde::{Deserialize, Serialize};
+use specta::Type;
 
 /// Where an app comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     /// A macOS `*.app` bundle.
@@ -24,7 +25,7 @@ pub enum Source {
     Snap,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct InstalledApp {
     /// The bundle id on macOS, the name of the desktop file without `.desktop` on Linux.
     pub id: String,
@@ -38,7 +39,7 @@ pub struct InstalledApp {
 }
 
 /// How sure the match of a leftover is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Confidence {
     /// The name contains no exact key, only the app name with other words.
@@ -50,7 +51,7 @@ pub enum Confidence {
 }
 
 /// One path of a [`Plan`]. `dev` and `ino` identify it at plan time.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct PlanItem {
     pub path: PathBuf,
     /// Allocated size on disk in bytes.
@@ -63,7 +64,7 @@ pub struct PlanItem {
 }
 
 /// The dry run of an uninstall: what [`uninstall`] can move to the Trash.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct Plan {
     pub app: InstalledApp,
     /// The app first, then by confidence and size.
@@ -73,7 +74,7 @@ pub struct Plan {
 }
 
 /// The result of one selected path of [`uninstall`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct Outcome {
     pub path: PathBuf,
     pub error: Option<String>,
