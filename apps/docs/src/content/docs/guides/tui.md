@@ -34,6 +34,7 @@ The UI scans the folder first. Without a folder, it scans [the start folder](/dc
 | `5` | Rules    | The cleanup rules. Press `space` to switch a rule on or off.                 |
 | `6` | History  | The cleanups of the app, the CLI, and the MCP server, newest first.          |
 | `7` | Apps     | The installed apps with their size, leftovers, total, scope, and kind.       |
+| `8` | MCP      | The MCP settings, the calls of AI clients by tool and day, and recent calls. |
 
 In the Overview, `j` and `k` select an ecosystem or a recommendation. `Enter` opens Cleanup filtered to the ecosystem or to the project, or Rules filtered to the failing rule.
 
@@ -59,6 +60,17 @@ The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel,
 | `q`, `Ctrl+C`    | Quit.                                             |
 
 When no candidate is marked, `d`, `D`, and `x` act on the selected candidate.
+
+## MCP
+
+The MCP tab shows the `[mcp]` settings, the command that registers the server, whether the GUI link answers, the calls of AI clients by tool and by day, the last call, and the 50 newest calls.
+
+| Key      | Action                                                                  |
+| -------- | ----------------------------------------------------------------------- |
+| `e`      | Switch the MCP server on or off.                                        |
+| `t`      | Switch the moves to the Trash. Turning them on asks for a confirmation. |
+| `g`      | Switch the GUI link.                                                    |
+| `j`, `k` | Scroll the tab one line down or up.                                     |
 
 ## Apps
 

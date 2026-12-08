@@ -114,7 +114,7 @@ pub struct RulesConfig {
     pub approved: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct McpConfig {
     pub enabled: bool,

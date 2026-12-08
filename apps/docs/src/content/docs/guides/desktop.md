@@ -26,6 +26,7 @@ Start a scan from the top bar. Without a folder, the app scans [the start folder
 | Apps | The installed apps with their size, leftovers, total, scope, and kind, and the uninstall plan of each app: the app and its leftovers. System apps are hidden until you select the System chip, and dclean never removes them. |
 | Rules | The built-in rules and your rules, with what each rule found. You can switch a rule on or off. |
 | History | The cleanups of the app, the CLI, and the MCP server, kept between runs. |
+| MCP | The MCP settings, the setup command, the calls of AI clients by tool and by day, and the recent calls. Read [Use dclean from an AI client](/dclean/guides/mcp/). |
 
 ## Clean a folder
 

@@ -12,12 +12,13 @@ use dclean_app::{
     SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
-use dclean_core::{RuleOrigin, Safety, TrashStatus};
+use dclean_core::{McpConfig, RuleOrigin, Safety, TrashStatus};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::Rect;
 
+use crate::mcp::{McpPage, McpSwitch};
 use crate::overview::ECO_FILTER;
 
 /// The word to type before a permanent delete.
@@ -32,10 +33,11 @@ pub enum Tab {
     Rules,
     History,
     Apps,
+    Mcp,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::Overview,
         Tab::Explorer,
         Tab::Cleanup,
@@ -43,6 +45,7 @@ impl Tab {
         Tab::Rules,
         Tab::History,
         Tab::Apps,
+        Tab::Mcp,
     ];
 
     pub fn title(self) -> &'static str {
@@ -54,6 +57,7 @@ impl Tab {
             Tab::Rules => "Rules",
             Tab::History => "History",
             Tab::Apps => "Apps",
+            Tab::Mcp => "MCP",
         }
     }
 
@@ -138,6 +142,8 @@ pub enum Effect {
     PlanApp(String),
     /// The sizes of the candidates of a cleanup confirmation.
     MeasureSelection(Vec<String>),
+    /// Writes `[mcp]` in config.toml.
+    SetMcp(McpConfig),
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -154,6 +160,7 @@ pub enum Load {
     Children(u32),
     Apps,
     AppSizes,
+    Mcp,
 }
 
 /// The result of a [`Load`].
@@ -172,6 +179,7 @@ pub enum Loaded {
     Apps(Vec<InstalledApp>),
     AppSizes(Vec<AppSize>),
     Plan(Plan),
+    Mcp(Box<McpPage>),
     Selection(Vec<String>, SelectionSize),
     /// A line for the status bar.
     Info(String),
@@ -192,6 +200,8 @@ pub enum Pending {
         id: String,
         origin: RuleOrigin,
     },
+    /// Writes this `[mcp]`, which lets an AI client move files to the Trash.
+    AllowTrash(McpConfig),
     Quit,
 }
 
@@ -263,6 +273,7 @@ pub enum Action {
     NewRule,
     ToggleSystem,
     Uninstall,
+    Mcp(McpSwitch),
     /// A character typed into the filter or a confirmation.
     Input(char),
     Erase,
@@ -326,11 +337,13 @@ pub struct Model {
     pub show_system: bool,
     /// The last uninstall plan, of the app that Enter opened.
     pub plan: Option<Plan>,
+    /// `None` until the MCP tab is read.
+    pub mcp: Option<McpPage>,
     pub jobs: Vec<Job>,
     /// The marked candidate paths, in the Cleanup and Tool caches tabs.
     pub marked: BTreeSet<String>,
     /// The selected row of each tab, an index into its visible rows.
-    pub selected: [usize; 7],
+    pub selected: [usize; Tab::ALL.len()],
     pub job_selected: usize,
     pub jobs_focus: bool,
     pub filter: String,
@@ -380,9 +393,10 @@ impl Model {
             app_sizes: None,
             show_system: false,
             plan: None,
+            mcp: None,
             jobs: Vec::new(),
             marked: BTreeSet::new(),
-            selected: [0; 7],
+            selected: [0; Tab::ALL.len()],
             job_selected: 0,
             jobs_focus: false,
             filter: String::new(),
@@ -452,6 +466,7 @@ impl Model {
                         && keep(&[&a.name, &a.id, &a.path.to_string_lossy()])
                 })
             }
+            Tab::Mcp => Vec::new(),
         }
     }
 
@@ -548,6 +563,9 @@ impl Model {
     fn row_count(&self) -> usize {
         if self.is_grouped_cleanup() {
             self.cleanup_rows().len()
+        } else if self.tab == Tab::Mcp {
+            // The MCP tab has no rows: j and k scroll its lines.
+            crate::mcp::mcp_text(self).lines.len()
         } else {
             self.visible().len()
         }
@@ -712,7 +730,11 @@ impl Model {
         let rules = self.tab == Tab::Rules && !self.jobs_focus;
         let apps = self.tab == Tab::Apps && !self.jobs_focus;
         let explorer = self.tab == Tab::Explorer && !self.jobs_focus;
+        let mcp = self.tab == Tab::Mcp && !self.jobs_focus;
         Some(match key.code {
+            KeyCode::Char('e') if mcp => Action::Mcp(McpSwitch::Enabled),
+            KeyCode::Char('t') if mcp => Action::Mcp(McpSwitch::AllowTrash),
+            KeyCode::Char('g') if mcp => Action::Mcp(McpSwitch::GuiLink),
             KeyCode::Char('S') if apps => Action::ToggleSystem,
             KeyCode::Char('u') if apps => Action::Uninstall,
             KeyCode::Char('o') if rules => Action::RuleOrigin,
@@ -723,7 +745,7 @@ impl Model {
             KeyCode::Char('D') if rules => Action::DeleteRule,
             KeyCode::Char('n') if explorer => Action::NewRule,
             KeyCode::Char('q') => Action::Quit,
-            KeyCode::Char(c @ '1'..='7') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='8') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
             KeyCode::Tab => Action::NextTab,
             KeyCode::BackTab => Action::PrevTab,
             KeyCode::Char('k') | KeyCode::Up => Action::Up,
@@ -929,6 +951,7 @@ impl Model {
             Action::NewRule => return self.new_rule(),
             Action::ToggleSystem => self.toggle_system(),
             Action::Uninstall => self.ask_uninstall(),
+            Action::Mcp(switch) => return self.mcp_switch(switch),
             Action::Command => {
                 self.ask(JobAction::Command);
                 return self.measure_confirm();
@@ -991,6 +1014,7 @@ impl Model {
             Tab::Caches if self.caches.is_none() && self.summary.is_some() => Some(Load::Caches),
             Tab::Rules if self.rules.is_none() => Some(Load::Rules),
             Tab::History => Some(Load::History),
+            Tab::Mcp => Some(Load::Mcp),
             // The sizes take a while: the list shows first, the sizes follow.
             Tab::Apps if self.apps.is_none() => {
                 return vec![Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)];
@@ -1315,6 +1339,7 @@ impl Model {
                 action: JobAction::EmptyTrash,
             }])],
             Pending::DeleteRule { id, .. } => vec![Effect::DeleteRule(id)],
+            Pending::AllowTrash(config) => vec![Effect::SetMcp(config)],
         }
     }
 
@@ -1488,6 +1513,7 @@ impl Model {
             Loaded::Apps(apps) => self.apps = Some(apps),
             Loaded::AppSizes(sizes) => self.app_sizes = Some(sizes),
             Loaded::Plan(plan) => self.plan = Some(plan),
+            Loaded::Mcp(page) => self.mcp = Some(*page),
             // A late answer for a confirmation that is no longer open is dropped.
             Loaded::Selection(paths, size) => {
                 if let Some(c) = &mut self.confirm

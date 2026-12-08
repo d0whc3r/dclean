@@ -1,6 +1,6 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::{AlertScope, Config, RuleOrigin, Safety, SizeNote};
+use dclean_core::{AlertScope, Config, McpConfig, RuleOrigin, Safety, SizeNote};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -654,6 +654,66 @@ pub struct CleanReport {
     pub trashed_bytes: u64,
     pub remaining_reclaimable_bytes: u64,
     pub failed: usize,
+}
+
+/// One call of an MCP tool, from `history.db`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct McpCall {
+    /// The row id in `history.db`.
+    pub id: u32,
+    /// RFC 3339, UTC.
+    pub at: String,
+    pub tool: String,
+    /// A short summary of the arguments, such as the paths or the app id.
+    pub args: String,
+    pub ok: bool,
+    pub error: Option<String>,
+    /// The bytes that the call moved to the Trash.
+    pub trashed_bytes: u64,
+}
+
+/// The calls of one MCP tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct McpToolStats {
+    pub tool: String,
+    pub calls: u32,
+    pub errors: u32,
+    pub trashed_bytes: u64,
+    /// RFC 3339, UTC.
+    pub last_at: String,
+}
+
+/// The MCP calls of one day (UTC).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct McpDay {
+    /// "YYYY-MM-DD".
+    pub day: String,
+    pub calls: u32,
+    pub errors: u32,
+    pub trashed_bytes: u64,
+}
+
+/// The result of `mcp_stats`: every recorded MCP call.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct McpStats {
+    pub calls: u32,
+    pub errors: u32,
+    pub trashed_bytes: u64,
+    pub last_call: Option<McpCall>,
+    /// The most called tool first.
+    pub tools: Vec<McpToolStats>,
+    /// The oldest day first.
+    pub by_day: Vec<McpDay>,
+}
+
+/// The result of `mcp_status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct McpStatus {
+    pub config: McpConfig,
+    /// The command that registers the server in Claude Code.
+    pub register_command: String,
+    /// True when an app answers on the GUI link socket now.
+    pub link_live: bool,
 }
 
 #[cfg(test)]

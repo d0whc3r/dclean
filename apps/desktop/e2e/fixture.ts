@@ -100,15 +100,20 @@ export interface Server {
   stop: () => Promise<void>
 }
 
+/** The environment of a `dclean` process on the workspace. */
+function envOf(ws: Workspace): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    HOME: join(ws.root, 'home'),
+    XDG_CONFIG_HOME: join(ws.root, 'config'),
+    XDG_DATA_HOME: join(ws.root, 'home/.local/share'),
+  }
+}
+
 /** Starts `dclean web` on the workspace and resolves with its URL once the port is bound. */
 export function startServer(ws: Workspace): Promise<Server> {
   const child: ChildProcess = spawn(BIN, ['web', '--port', '0', '--no-open'], {
-    env: {
-      ...process.env,
-      HOME: join(ws.root, 'home'),
-      XDG_CONFIG_HOME: join(ws.root, 'config'),
-      XDG_DATA_HOME: join(ws.root, 'home/.local/share'),
-    },
+    env: envOf(ws),
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   const stop = () =>
@@ -132,6 +137,45 @@ export function startServer(ws: Workspace): Promise<Server> {
       if (url !== undefined) {
         resolve({ url, stop })
       }
+    })
+  })
+}
+
+/**
+ * Calls one tool of `dclean mcp` on the workspace as an MCP client does, and resolves with the
+ * JSON-RPC line of its result. The server must be on in config.toml.
+ */
+export function callMcpTool(ws: Workspace, tool: string): Promise<string> {
+  const child = spawn(BIN, ['mcp'], { env: envOf(ws), stdio: ['pipe', 'pipe', 'inherit'] })
+  const send = (message: object) => child.stdin?.write(`${JSON.stringify(message)}\n`)
+  return new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', (code) => reject(new Error(`dclean mcp exited with ${code}`)))
+    if (child.stdout === null) {
+      reject(new Error('dclean mcp has no stdout'))
+      return
+    }
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      const message: unknown = JSON.parse(line)
+      const id =
+        typeof message === 'object' && message !== null && 'id' in message ? message.id : null
+      if (id === 1) {
+        send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+        send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: {} } })
+      } else if (id === 2) {
+        resolve(line)
+        child.stdin?.end()
+      }
+    })
+    send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'dclean-e2e', version: '1' },
+      },
     })
   })
 }

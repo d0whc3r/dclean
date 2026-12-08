@@ -10,6 +10,7 @@ mod gui_link;
 mod history;
 pub mod ipc;
 mod jobs;
+mod mcp;
 mod rules;
 mod scan_roots;
 mod trash;

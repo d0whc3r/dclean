@@ -17,6 +17,7 @@ import { Route as CleanupRouteImport } from './routes/cleanup'
 import { Route as DuplicatesRouteImport } from './routes/duplicates'
 import { Route as ExplorerRouteImport } from './routes/explorer'
 import { Route as HistoryRouteImport } from './routes/history'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as RulesRouteImport } from './routes/rules'
 
 const IndexRoute = IndexRouteImport.update({
@@ -59,6 +60,11 @@ const HistoryRoute = HistoryRouteImport.update({
   path: '/history',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RulesRoute = RulesRouteImport.update({
   id: '/rules',
   path: '/rules',
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/duplicates': typeof DuplicatesRoute
   '/explorer': typeof ExplorerRoute
   '/history': typeof HistoryRoute
+  '/mcp': typeof McpRoute
   '/rules': typeof RulesRoute
 }
 export interface FileRoutesByTo {
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/duplicates': typeof DuplicatesRoute
   '/explorer': typeof ExplorerRoute
   '/history': typeof HistoryRoute
+  '/mcp': typeof McpRoute
   '/rules': typeof RulesRoute
 }
 export interface FileRoutesById {
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/duplicates': typeof DuplicatesRoute
   '/explorer': typeof ExplorerRoute
   '/history': typeof HistoryRoute
+  '/mcp': typeof McpRoute
   '/rules': typeof RulesRoute
 }
 export interface FileRouteTypes {
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/duplicates'
     | '/explorer'
     | '/history'
+    | '/mcp'
     | '/rules'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -121,6 +131,7 @@ export interface FileRouteTypes {
     | '/duplicates'
     | '/explorer'
     | '/history'
+    | '/mcp'
     | '/rules'
   id:
     | '__root__'
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/duplicates'
     | '/explorer'
     | '/history'
+    | '/mcp'
     | '/rules'
   fileRoutesById: FileRoutesById
 }
@@ -144,6 +156,7 @@ export interface RootRouteChildren {
   DuplicatesRoute: typeof DuplicatesRoute
   ExplorerRoute: typeof ExplorerRoute
   HistoryRoute: typeof HistoryRoute
+  McpRoute: typeof McpRoute
   RulesRoute: typeof RulesRoute
 }
 
@@ -205,6 +218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rules': {
       id: '/rules'
       path: '/rules'
@@ -224,6 +244,7 @@ const rootRouteChildren: RootRouteChildren = {
   DuplicatesRoute: DuplicatesRoute,
   ExplorerRoute: ExplorerRoute,
   HistoryRoute: HistoryRoute,
+  McpRoute: McpRoute,
   RulesRoute: RulesRoute,
 }
 export const routeTree = rootRouteImport

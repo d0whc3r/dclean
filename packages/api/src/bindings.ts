@@ -43,6 +43,10 @@ export const commands = {
 	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
 	checkAlerts: (root: string | null, options?: InvokeOptions) => typedError<AlertCheck, AppError>(__TAURI_INVOKE("check_alerts", { root }, options)),
 	dockerStorage: (options?: InvokeOptions) => typedError<DockerStorage, AppError>(__TAURI_INVOKE("docker_storage", undefined, options)),
+	mcpStatus: (options?: InvokeOptions) => typedError<McpStatus, AppError>(__TAURI_INVOKE("mcp_status", undefined, options)),
+	setMcpConfig: (mcp: McpConfig, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_mcp_config", { mcp }, options)),
+	mcpStats: (options?: InvokeOptions) => typedError<McpStats, AppError>(__TAURI_INVOKE("mcp_stats", undefined, options)),
+	mcpCalls: (limit: number, options?: InvokeOptions) => typedError<McpCall[], AppError>(__TAURI_INVOKE("mcp_calls", { limit }, options)),
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
 	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
@@ -513,10 +517,65 @@ export type JobRequest = {
 
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
 
+/**  One call of an MCP tool, from `history.db`. */
+export type McpCall = {
+	/**  The row id in `history.db`. */
+	id: number,
+	/**  RFC 3339, UTC. */
+	at: string,
+	tool: string,
+	/**  A short summary of the arguments, such as the paths or the app id. */
+	args: string,
+	ok: boolean,
+	error: string | null,
+	/**  The bytes that the call moved to the Trash. */
+	trashed_bytes: number,
+};
+
 export type McpConfig = {
 	enabled?: boolean,
 	allow_trash?: boolean,
 	gui_link?: boolean,
+};
+
+/**  The MCP calls of one day (UTC). */
+export type McpDay = {
+	/**  "YYYY-MM-DD". */
+	day: string,
+	calls: number,
+	errors: number,
+	trashed_bytes: number,
+};
+
+/**  The result of `mcp_stats`: every recorded MCP call. */
+export type McpStats = {
+	calls: number,
+	errors: number,
+	trashed_bytes: number,
+	last_call: McpCall | null,
+	/**  The most called tool first. */
+	tools: McpToolStats[],
+	/**  The oldest day first. */
+	by_day: McpDay[],
+};
+
+/**  The result of `mcp_status`. */
+export type McpStatus = {
+	config: McpConfig,
+	/**  The command that registers the server in Claude Code. */
+	register_command: string,
+	/**  True when an app answers on the GUI link socket now. */
+	link_live: boolean,
+};
+
+/**  The calls of one MCP tool. */
+export type McpToolStats = {
+	tool: string,
+	calls: number,
+	errors: number,
+	trashed_bytes: number,
+	/**  RFC 3339, UTC. */
+	last_at: string,
 };
 
 export type Method = "trash" | "delete";

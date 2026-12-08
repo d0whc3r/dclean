@@ -126,7 +126,7 @@ describe('checkUpdate', () => {
     const check = vi.fn()
     vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
     vi.resetModules()
-    const { checkUpdate } = await import('./client.ts')
+    const { checkUpdate } = await import('./update.ts')
 
     await expect(checkUpdate()).resolves.toBeNull()
     expect(check).not.toHaveBeenCalled()
@@ -138,7 +138,7 @@ describe('checkUpdate', () => {
       check: vi.fn().mockResolvedValue({ version: '0.2.0', downloadAndInstall: vi.fn() }),
     }))
     vi.resetModules()
-    const { checkUpdate } = await import('./client.ts')
+    const { checkUpdate } = await import('./update.ts')
 
     await expect(checkUpdate()).resolves.toMatchObject({ version: '0.2.0' })
   })

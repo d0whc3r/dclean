@@ -3,7 +3,7 @@ source: crates/tui/src/ui.rs
 assertion_line: 1438
 expression: "on_tab(tab, width, height)"
 ---
-" dclean  1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps                              "
+" dclean  1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps  8 MCP                       "
 "+ Cleanup candidates  sort: size ------------------------------------------++ Details -----------------------+"
 "|    disk       reclaim     safety  rule           path                    ||rule: Cargo                     |"
 "|[x]    8.0 GiB     8.0 GiB safe    Cargo          /home/u/code/dclean/targ||safety: safe                    |"

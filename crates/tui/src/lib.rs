@@ -2,6 +2,7 @@
 //! gets the app events over the same channel as the keys.
 
 mod apps;
+mod mcp;
 mod model;
 mod overview;
 mod rules;
@@ -35,6 +36,8 @@ const DISK_POLL: Duration = Duration::from_secs(20);
 const INPUT_POLL: Duration = Duration::from_millis(50);
 /// The history rows to show.
 const HISTORY_ROWS: u32 = 500;
+/// The recent calls of the MCP tab.
+const MCP_ROWS: u32 = 50;
 
 enum Msg {
     Term(Event),
@@ -303,6 +306,10 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(plan) => send(Loaded::Plan(plan)),
                     Err(e) => error(e),
                 },
+                Effect::SetMcp(config) => match app.set_mcp_config(config) {
+                    Ok(()) => send(load(&app, Load::Mcp)),
+                    Err(e) => error(e),
+                },
                 Effect::MeasureSelection(paths) => match app.measure_selection(&paths) {
                     Ok(size) => send(Loaded::Selection(paths, size)),
                     Err(e) => error(e),
@@ -392,6 +399,13 @@ fn load(app: &App, load: Load) -> Loaded {
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
         Load::Apps => Ok(Loaded::Apps(app.list_apps())),
         Load::AppSizes => Ok(Loaded::AppSizes(app.app_sizes())),
+        Load::Mcp => app.mcp_stats().and_then(|stats| {
+            Ok(Loaded::Mcp(Box::new(mcp::McpPage {
+                status: app.mcp_status(),
+                stats,
+                calls: app.mcp_calls(MCP_ROWS)?,
+            })))
+        }),
     };
     loaded.unwrap_or_else(|e| Loaded::Error(e.message))
 }

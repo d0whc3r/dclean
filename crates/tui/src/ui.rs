@@ -13,6 +13,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::apps::{scope_word, size_text};
+use crate::mcp::mcp_text;
 use crate::model::{CleanupRow, Confirm, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
 use crate::overview::{OverviewRow, sparkline};
 use crate::rules::origin_word;
@@ -244,14 +245,15 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
                 "j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit"
             }
             Tab::Explorer => {
-                "1-7 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
+                "1-8 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
             }
             Tab::Cleanup | Tab::Caches => {
                 "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
             }
             Tab::Rules => "o origin  A approve  t test  e edit  C clone  D remove  ? help",
-            Tab::History => "1-7 tab  j/k move  Enter details  / filter  ? help  q quit",
+            Tab::History => "1-8 tab  j/k move  Enter details  / filter  ? help  q quit",
             Tab::Apps => "Enter plan  u uninstall  S system apps  s sort  / filter  ? help",
+            Tab::Mcp => "e server  t Trash moves  g GUI link  1-8 tab  ? help  q quit",
         };
         Line::from(format!(" {keys}")).dim()
     };
@@ -274,6 +276,16 @@ fn render_main(frame: &mut Frame, m: &mut Model, area: Rect) {
             Paragraph::new(text)
                 .block(m.block(" Overview "))
                 .wrap(Wrap { trim: false }),
+            area,
+        );
+        return;
+    }
+    if m.tab == Tab::Mcp {
+        frame.render_widget(
+            Paragraph::new(mcp_text(m))
+                .block(m.block(" MCP "))
+                .wrap(Wrap { trim: false })
+                .scroll((u16::try_from(m.sel()).unwrap_or(u16::MAX), 0)),
             area,
         );
         return;
@@ -878,7 +890,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                 (format!(" History{filter} "), header, widths, rows)
             }
             Tab::Apps => apps_table(m, &visible, narrow, &filter, sort),
-            Tab::Overview => return,
+            Tab::Overview | Tab::Mcp => return,
         };
     let block = m.block(title);
     let inner = block.inner(area);
@@ -1278,6 +1290,17 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 Line::from("Esc cancels.").dim(),
             ],
         ),
+        Pending::AllowTrash(_) => (
+            " Allow Trash moves ",
+            vec![
+                Line::from("Let AI clients move files to the Trash?").bold(),
+                Line::from("They can move scan candidates and uninstall"),
+                Line::from("plan items without asking you."),
+                Line::from("Nothing is deleted for good."),
+                Line::from(""),
+                Line::from("[y] yes   [n] no").bold(),
+            ],
+        ),
         Pending::DeleteRule { id, origin } => (
             " Remove rule ",
             vec![
@@ -1369,16 +1392,15 @@ fn snapshot_note(local_snapshots: Option<u32>) -> Option<String> {
 }
 
 const HELP: [(&str, &str); 22] = [
-    ("1-7, Tab", "switch tab"),
-    ("j/k, arrows", "move"),
+    ("1-8, Tab", "switch tab"),
+    ("j/k, arrows", "move, or scroll the MCP tab"),
     ("Enter, l", "open folder, details, plan, or an Overview row"),
     ("h, Backspace", "back to the parent folder"),
     ("space", "mark, or switch a rule"),
     ("a", "mark all, or none"),
     ("d", "move to the Trash"),
     ("D", "delete, or remove a rule"),
-    ("E", "empty the Trash"),
-    ("x", "run the clean command"),
+    ("x, E", "clean command, empty Trash"),
     ("/", "filter; eco:js keeps one ecosystem"),
     ("s", "sort by size or name"),
     ("r", "scan again"),
@@ -1387,6 +1409,7 @@ const HELP: [(&str, &str); 22] = [
     ("o, t", "rules: origin filter, test"),
     ("A, e, C", "rules: approve, edit, clone"),
     ("n", "explorer: rule from folder"),
+    ("e, t, g", "mcp: server, Trash, GUI link"),
     ("Esc", "close, or stop the scan"),
     ("?", "this help"),
     ("q, Ctrl+C", "quit"),

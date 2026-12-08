@@ -3,8 +3,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { relaunch } from '@tauri-apps/plugin-process'
-import { check } from '@tauri-apps/plugin-updater'
 
 import type {
   AlertCheck,
@@ -29,6 +27,10 @@ import type {
   InstalledApp,
   Job,
   JobRequest,
+  McpCall,
+  McpConfig,
+  McpStats,
+  McpStatus,
   Method,
   PathCrumb,
   Plan,
@@ -48,38 +50,13 @@ const TOKEN_KEY = 'dclean.token'
 
 let token: string | null = null
 
-function isTauri(): boolean {
+export function isTauri(): boolean {
   return '__TAURI_INTERNALS__' in window
 }
 
 /** True in the desktop app, which has the native folder dialog `api.pickFolder`. */
 export function hasFolderDialog(): boolean {
   return isTauri()
-}
-
-/** A newer release of the desktop app, from `latest.json` of the latest GitHub release. */
-export interface AppUpdate {
-  version: string
-  /** Downloads and installs the release, then restarts the app. */
-  install: () => Promise<void>
-}
-
-/** The newer release of the desktop app, or null. Always null under `dclean web`. */
-export async function checkUpdate(): Promise<AppUpdate | null> {
-  if (!isTauri()) {
-    return null
-  }
-  const update = await check()
-  if (update === null) {
-    return null
-  }
-  return {
-    version: update.version,
-    install: async () => {
-      await update.downloadAndInstall()
-      await relaunch()
-    },
-  }
 }
 
 /**
@@ -340,6 +317,11 @@ export const api = {
   checkAlerts: (root: string | null = null) => call<AlertCheck>('check_alerts', { root }),
   /** What the local Docker engine reports; read-only. */
   dockerStorage: () => call<DockerStorage>('docker_storage'),
+  mcpStatus: () => call<McpStatus>('mcp_status'),
+  setMcpConfig: (mcp: McpConfig) => call<null>('set_mcp_config', { mcp }),
+  mcpStats: () => call<McpStats>('mcp_stats'),
+  /** The newest `limit` MCP tool calls, newest first. */
+  mcpCalls: (limit = 100) => call<McpCall[]>('mcp_calls', { limit }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   scanRoots: () => call<ScanRoot[]>('scan_roots'),
   addScanRoot: (path: string) => call<ScanRoot[]>('add_scan_root', { path }),

@@ -3,14 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::{Connection, ToSql, params_from_iter};
 
-use super::{Projects, Store, method_name};
+use super::{Projects, Store, method_name, time};
 use crate::{
     Analysis, AnalysisFilter, DayFreed, GroupTotal, Recommendation, RecommendationKind, Regrowth,
-    RuleFailures, StaleProject, rfc3339,
+    RuleFailures, StaleProject,
 };
 
 /// A project with artifacts and no change for this many days is stale.
@@ -256,10 +255,6 @@ fn distinct(db: &Connection, column: &str) -> Result<Vec<String>, rusqlite::Erro
     ))?
     .query_map([], |r| r.get(0))?
     .collect()
-}
-
-fn time(secs: u64) -> String {
-    rfc3339(UNIX_EPOCH + Duration::from_secs(secs))
 }
 
 #[cfg(test)]

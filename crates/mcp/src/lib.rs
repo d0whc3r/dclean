@@ -17,11 +17,14 @@ use dclean_app::{App, AppError, Filter, JobAction, JobRequest};
 use dclean_core::{
     Config, McpConfig, Method, Rule, RuleFile, expand_home, format_size, proposed_file,
 };
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
-use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use rmcp::model::{CallToolRequestParams, CallToolResponse, JsonObject};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 type ToolResult = Result<String, String>;
 
@@ -386,12 +389,97 @@ impl Server {
     }
 }
 
+/// A short summary of the arguments of a call: the first non-empty one of the paths, the path,
+/// the app id, the section, and the root, else every value.
+fn summary(args: Option<&JsonObject>) -> String {
+    let text = |v: &Value| match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|i| i.as_str().map_or_else(|| i.to_string(), str::to_owned))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    };
+    let Some(args) = args else {
+        return String::new();
+    };
+    match ["paths", "path", "id", "section", "root"]
+        .iter()
+        .find_map(|k| args.get(*k).map(text).filter(|t| !t.is_empty()))
+    {
+        Some(t) => t,
+        None => args
+            .values()
+            .map(text)
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// The error of a call, and the bytes that a `trash` or an `uninstall` call moved to the Trash.
+fn outcome(tool: &str, response: &Result<CallToolResponse, ErrorData>) -> (Option<String>, u64) {
+    let result = match response {
+        Ok(CallToolResponse::Complete(result)) => result,
+        Ok(_) => return (None, 0),
+        Err(e) => return (Some(e.message.to_string()), 0),
+    };
+    let text = result
+        .content
+        .first()
+        .and_then(|c| c.as_text())
+        .map_or("", |t| t.text.as_str());
+    if result.is_error == Some(true) {
+        return (Some(text.to_owned()), 0);
+    }
+    if tool != "trash" && tool != "uninstall" {
+        return (None, 0);
+    }
+    let value: Option<Value> = serde_json::from_str(text).ok();
+    let moved = value.and_then(|v| match tool {
+        "trash" => v["freed"].as_u64(),
+        _ => v["jobs"]
+            .as_array()
+            .map(|jobs| jobs.iter().filter_map(|j| j["freed_bytes"].as_u64()).sum()),
+    });
+    let trashed = moved.unwrap_or_else(|| {
+        // Stderr only: stdout is the MCP channel.
+        eprintln!("dclean: the result of {tool} has no moved bytes; the MCP history records 0");
+        0
+    });
+    (None, trashed)
+}
+
 #[tool_handler(
     router = self.tool_router,
     name = "dclean",
     instructions = "dclean finds developer caches and build artifacts. Call scan or list_caches first. Propose rules with propose_rule; they stay off until the user enables them. trash moves only scanned candidates to the Trash, and only when the user allows it. list_apps and plan_uninstall read the installed apps; uninstall moves items of a plan to the Trash, also only when the user allows it."
 )]
-impl ServerHandler for Server {}
+impl ServerHandler for Server {
+    /// Runs the tool and records the call, a success or an error, in `history.db`.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let tool = request.name.to_string();
+        let args = summary(request.arguments.as_ref());
+        let response = self
+            .tool_router
+            .call(ToolCallContext::new(self, request, context))
+            .await;
+        let (error, trashed) = outcome(&tool, &response);
+        let app = self.app.clone();
+        let recorded =
+            blocking(move || app.record_mcp_call(&tool, &args, error.as_deref(), trashed)).await;
+        if let Err(e) = recorded {
+            eprintln!("dclean: cannot record an MCP call: {e}");
+        }
+        response
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -547,6 +635,116 @@ mod tests {
         );
     }
 
+    /// Calls the tool `name` through `call_tool`, as an MCP client does.
+    async fn call(
+        server: &Server,
+        name: &'static str,
+        args: Value,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let (transport, _client) = tokio::io::duplex(4096);
+        let running = rmcp::service::serve_directly(server.clone(), transport, None);
+        let context = RequestContext::new(
+            rmcp::model::NumberOrString::Number(1),
+            running.peer().clone(),
+        );
+        let request = match args {
+            Value::Object(args) => CallToolRequestParams::new(name).with_arguments(args),
+            _ => CallToolRequestParams::new(name),
+        };
+        server.call_tool(request, context).await
+    }
+
+    /// The first text of a tool result.
+    fn text(response: CallToolResponse) -> String {
+        match response {
+            CallToolResponse::Complete(result) => result.content[0].as_text().unwrap().text.clone(),
+            _ => panic!("not a complete result"),
+        }
+    }
+
+    /// A successful result with this text.
+    fn done(text: &str) -> Result<CallToolResponse, ErrorData> {
+        Ok(
+            rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(text)])
+                .into(),
+        )
+    }
+
+    #[tokio::test]
+    async fn mcp_records_each_tool_call() {
+        let dir = temp_dir("record");
+        let server = Server::new(Config::default(), dir.clone());
+
+        call(&server, "list_rules", Value::Null).await.unwrap();
+        call(
+            &server,
+            "trash",
+            json!({ "paths": ["/src/web/node_modules"] }),
+        )
+        .await
+        .unwrap();
+        let unknown = call(&server, "no_such_tool", Value::Null).await;
+        let calls = server.app.mcp_calls(10).unwrap();
+        let stats = server.app.mcp_stats().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(unknown.is_err());
+        assert_eq!(calls.len(), 3);
+        assert_eq!(
+            (calls[0].tool.as_str(), calls[0].ok),
+            ("no_such_tool", false)
+        );
+        assert_eq!(
+            (calls[1].tool.as_str(), calls[1].args.as_str(), calls[1].ok),
+            ("trash", "/src/web/node_modules", false)
+        );
+        assert!(
+            calls[1].error.as_deref().unwrap().contains("allow_trash"),
+            "{calls:?}"
+        );
+        assert_eq!((calls[2].tool.as_str(), calls[2].ok), ("list_rules", true));
+        assert_eq!((stats.calls, stats.errors), (3, 2));
+        // A trash or an uninstall call records the bytes that its result reports as moved.
+        assert_eq!(
+            outcome("trash", &done(r#"{"freed": 300, "results": []}"#)),
+            (None, 300)
+        );
+        assert_eq!(
+            outcome(
+                "uninstall",
+                &done(r#"{"jobs": [{"freed_bytes": 100}, {"freed_bytes": 200}]}"#)
+            ),
+            (None, 300)
+        );
+        assert_eq!(outcome("trash", &done("not json")), (None, 0));
+        assert_eq!(outcome("list_rules", &done("{}")), (None, 0));
+    }
+
+    #[test]
+    fn mcp_summary_prefers_the_paths_then_the_path_then_the_id_else_every_value() {
+        let summary_of = |args: Value| match args {
+            Value::Object(args) => summary(Some(&args)),
+            _ => summary(None),
+        };
+
+        assert_eq!(
+            summary_of(json!({ "paths": ["/a", "/b"], "path": "/p" })),
+            "/a, /b"
+        );
+        assert_eq!(summary_of(json!({ "root": "/r", "path": "/p" })), "/p");
+        // A project rule of propose_rule has no paths: its id names it.
+        assert_eq!(
+            summary_of(json!({ "id": "bazel", "name": "Bazel", "paths": [] })),
+            "bazel"
+        );
+        // gui_set_filter has none of the keys: every value that is set.
+        assert_eq!(
+            summary_of(json!({ "query": "node", "ecosystem": null })),
+            "node"
+        );
+        assert_eq!(summary_of(Value::Null), "");
+    }
+
     #[tokio::test]
     async fn trash_records_history_through_the_app() {
         let dir = temp_dir("history");
@@ -565,16 +763,16 @@ mod tests {
         let candidate = server.app.list_candidates().unwrap().remove(0).path;
         // A folder gone since the scan fails the identity check, so nothing reaches the Trash.
         std::fs::remove_dir_all(&candidate).unwrap();
-        let reply = server
-            .trash(Parameters(PathsArgs {
-                paths: vec![candidate.clone()],
-            }))
-            .await
-            .unwrap();
+        let reply = text(
+            call(&server, "trash", json!({ "paths": [candidate.clone()] }))
+                .await
+                .unwrap(),
+        );
         let history = server
             .app
             .history(&dclean_app::HistoryFilter::default())
             .unwrap();
+        let recorded = server.app.mcp_calls(1).unwrap().remove(0);
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert!(scanned.contains(r#""rule_id": "node""#), "{scanned}");
@@ -582,5 +780,10 @@ mod tests {
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].path, candidate);
         assert_eq!(history[0].method, dclean_app::HistoryMethod::Trash);
+        let freed: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(
+            (recorded.tool.as_str(), recorded.trashed_bytes),
+            ("trash", freed["freed"].as_u64().unwrap())
+        );
     }
 }

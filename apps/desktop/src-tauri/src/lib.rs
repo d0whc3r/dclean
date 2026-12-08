@@ -7,11 +7,12 @@ use dclean_app::ipc::GuiState;
 use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, DockerStorage, Duplicates, Emit, Event, ExcludeKind,
-    FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb,
-    Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job, JobRequest, McpCall,
+    McpStats, McpStatus, PathCrumb, Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot,
+    SelectionSize, TreeEntry,
 };
 use dclean_apps::AppSize;
-use dclean_core::{Method, Rule, TrashStatus};
+use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
@@ -309,6 +310,30 @@ async fn docker_storage(app: State<'_, App>) -> Result<DockerStorage, AppError> 
 
 #[tauri::command]
 #[specta::specta]
+async fn mcp_status(app: State<'_, App>) -> Result<McpStatus, AppError> {
+    blocking(&app, |a| Ok(a.mcp_status())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn set_mcp_config(app: State<'_, App>, mcp: McpConfig) -> Result<(), AppError> {
+    blocking(&app, move |a| a.set_mcp_config(mcp)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn mcp_stats(app: State<'_, App>) -> Result<McpStats, AppError> {
+    blocking(&app, |a| a.mcp_stats()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn mcp_calls(app: State<'_, App>, limit: u32) -> Result<Vec<McpCall>, AppError> {
+    blocking(&app, move |a| a.mcp_calls(limit)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<FolderList, AppError> {
     blocking(&app, move |_| dclean_app::list_folders(path.as_deref())).await
 }
@@ -381,6 +406,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             scan_diff,
             check_alerts,
             docker_storage,
+            mcp_status,
+            set_mcp_config,
+            mcp_stats,
+            mcp_calls,
             reveal_path,
             open_rule_docs,
             list_folders,

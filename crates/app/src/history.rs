@@ -1,5 +1,6 @@
-//! The persistent history in `<config dir>/history.db`: the cleanups (`events`) and the scan
-//! totals (`scan_snapshots`). The app, the CLI, and the MCP server all write through [`App`].
+//! The persistent history in `<config dir>/history.db`: the cleanups (`events`), the scan
+//! totals (`scan_snapshots`), and the MCP tool calls (`mcp_calls`).
+//! The app, the CLI, and the MCP server all write through [`App`].
 //!
 //! [`App`]: crate::App
 
@@ -12,6 +13,7 @@ use rusqlite::{Connection, params};
 mod alerts;
 mod analysis;
 mod diff;
+mod mcp;
 
 use dclean_core::Safety;
 
@@ -19,7 +21,7 @@ use crate::{HistoryEntry, HistoryFilter, HistoryMethod, rfc3339};
 
 /// The version of [`SCHEMA`] in `user_version`. Raise it on each change of the schema: dclean
 /// deletes a history.db with another version and creates it again.
-const SCHEMA_VERSION: usize = 4;
+const SCHEMA_VERSION: usize = 5;
 
 const SCHEMA: &str = "
     CREATE TABLE events (
@@ -49,6 +51,16 @@ const SCHEMA: &str = "
         rules_hash TEXT NOT NULL
     );
     CREATE INDEX scan_snapshots_root_at ON scan_snapshots (root, at);
+    CREATE TABLE mcp_calls (
+        id INTEGER PRIMARY KEY,
+        at INTEGER NOT NULL,
+        tool TEXT NOT NULL,
+        ok INTEGER NOT NULL,
+        error TEXT,
+        trashed_bytes INTEGER NOT NULL,
+        args TEXT NOT NULL
+    );
+    CREATE INDEX mcp_calls_at ON mcp_calls (at);
 ";
 
 /// One cleanup to record.
@@ -302,6 +314,11 @@ fn method_name(method: HistoryMethod) -> &'static str {
         HistoryMethod::Delete => "delete",
         HistoryMethod::Command => "command",
     }
+}
+
+/// Unix seconds as RFC 3339, UTC.
+pub(super) fn time(secs: u64) -> String {
+    rfc3339(UNIX_EPOCH + Duration::from_secs(secs))
 }
 
 fn now() -> u64 {

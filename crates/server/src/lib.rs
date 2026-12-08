@@ -17,7 +17,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
 use dclean_app::{AnalysisFilter, App, AppError, Event, ExcludeKind, HistoryFilter, JobRequest};
-use dclean_core::{Config, Method, Rule};
+use dclean_core::{Config, McpConfig, Method, Rule};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -289,6 +289,16 @@ struct AnalysisArgs {
 }
 
 #[derive(Deserialize)]
+struct McpArgs {
+    mcp: McpConfig,
+}
+
+#[derive(Deserialize)]
+struct LimitArgs {
+    limit: u32,
+}
+
+#[derive(Deserialize)]
 struct RuleEnabledArgs {
     id: String,
     enabled: bool,
@@ -393,6 +403,10 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "scan_diff" => reply(app.scan_diff(args::<RootArgs>(value)?.root.as_deref())?),
         "check_alerts" => reply(app.check_alerts(args::<RootArgs>(value)?.root.as_deref())?),
         "docker_storage" => reply(dclean_app::docker_storage()),
+        "mcp_status" => reply(app.mcp_status()),
+        "set_mcp_config" => reply(app.set_mcp_config(args::<McpArgs>(value)?.mcp)?),
+        "mcp_stats" => reply(app.mcp_stats()?),
+        "mcp_calls" => reply(app.mcp_calls(args::<LimitArgs>(value)?.limit)?),
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
         )?),
