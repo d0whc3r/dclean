@@ -19,7 +19,8 @@ A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rule
 | `safety` | string | yes | `safe`, `caution`, or `dangerous`. Read [the safety model](/dclean/concepts/safety/). |
 | `markers` | list of strings | project rule | Names of entries next to the artifact. `*.ext` matches a name ending. |
 | `dirs` | list of strings | project rule | Names of the artifact folders. |
-| `paths` | list of strings | global rule | Cache paths. `~/` is the home folder. dclean skips paths that do not exist. |
+| `paths` | list of strings | global rule | Cache folders or files. `~/` is the home folder. A `*` in a path component matches the names of one folder level, for example `~/.gemini/tmp/*/checkpoints`. dclean skips paths that do not exist and never takes a symlink. |
+| `keep_newest` | integer | no | For each path, the N newest matches by modification time are not candidates, for example the installed version of a tool. A path can end in a bare `*` only with `keep_newest`. The default is `0`. |
 | `clean_cmd` | string | no | The official clean command of the tool, for example `cargo clean`. |
 | `restore` | string | no | How the content comes back. The UI shows it. |
 | `enabled` | boolean | no | `false` switches the rule off. The default is `true`. |

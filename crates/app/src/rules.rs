@@ -51,6 +51,7 @@ impl App {
                     restore: r.restore,
                     min_age_days: r.min_age_days,
                     min_size: r.min_size,
+                    keep_newest: r.keep_newest,
                     command_only: r.command_only,
                     found_bytes,
                     found_count,
@@ -191,6 +192,7 @@ mod tests {
             enabled: true,
             min_age_days: 0,
             min_size: 0,
+            keep_newest: 0,
             command_only: false,
         }
     }

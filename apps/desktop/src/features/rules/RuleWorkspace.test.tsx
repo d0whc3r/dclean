@@ -37,6 +37,7 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
     enabled: true,
     min_age_days: 0,
     min_size: 0,
+    keep_newest: 0,
     command_only: false,
     origin: 'builtin',
     file: null,

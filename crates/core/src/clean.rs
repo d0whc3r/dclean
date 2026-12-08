@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::rules::find_artifacts;
 use crate::{Config, Error, Method, Rule, Safety, Tree, scan};
 
-/// A folder that a rule says can be cleaned. `dev` and `ino` identify the folder
+/// A folder or file that a rule says can be cleaned. `dev` and `ino` identify it
 /// at scan time, so an action never removes a folder that was replaced since.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Candidate {
@@ -118,8 +118,10 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     let refuse = |why: &str| Error::Other(format!("{}: {why}", path.display()));
     let path = real_parent(path).ok_or_else(|| refuse("no such folder"))?;
     let meta = std::fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
-    if !meta.is_dir() {
-        return Err(refuse("not a folder (a symlink is never cleaned)"));
+    if !meta.is_dir() && !meta.is_file() {
+        return Err(refuse(
+            "not a folder or a file (a symlink is never cleaned)",
+        ));
     }
     if config.is_excluded(&path) {
         return Err(refuse("the config protects or ignores it"));
@@ -133,13 +135,12 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     let (rule, marker) = rules
         .iter()
         .find_map(|r| {
-            if r.paths
-                .iter()
-                .any(|p| real_parent(&crate::expand_home(p)).as_ref() == Some(&path))
+            if r.global_paths()
+                .any(|p| real_parent(&p).as_ref() == Some(&path))
             {
                 return Some((r, None));
             }
-            if !r.dirs.iter().any(|d| Some(d.as_str()) == name.as_deref()) {
+            if !meta.is_dir() || !r.dirs.iter().any(|d| Some(d.as_str()) == name.as_deref()) {
                 return None;
             }
             let marker = siblings.iter().find(|s| r.matches_marker(s))?;
@@ -154,11 +155,12 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     Ok(candidate)
 }
 
-/// Checks that `candidate` is still the same real folder that the scan saw.
+/// Checks that `candidate` is still the same real folder or file that the scan saw.
 fn verify(candidate: &Candidate) -> Result<(), Error> {
     let meta =
         std::fs::symlink_metadata(&candidate.path).map_err(|e| Error::io(&candidate.path, e))?;
-    if !meta.is_dir() || meta.dev() != candidate.dev || meta.ino() != candidate.ino {
+    let kind_ok = meta.is_dir() || meta.is_file();
+    if !kind_ok || meta.dev() != candidate.dev || meta.ino() != candidate.ino {
         return Err(Error::Changed(candidate.path.clone()));
     }
     Ok(())
@@ -174,7 +176,7 @@ pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
     trash::delete(path)
 }
 
-/// Removes the candidate folder. Never follows symlinks. Refuses a candidate of a
+/// Removes the candidate folder or file. Never follows symlinks. Refuses a candidate of a
 /// command-only rule.
 pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
     if candidate.command_only {
@@ -187,9 +189,7 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
     verify(candidate)?;
     match method {
         Method::Trash => move_to_trash(&candidate.path).map_err(|e| Error::Other(e.to_string())),
-        Method::Delete => {
-            std::fs::remove_dir_all(&candidate.path).map_err(|e| Error::io(&candidate.path, e))
-        }
+        Method::Delete => crate::trash::remove(&candidate.path),
     }
 }
 
@@ -374,5 +374,39 @@ mod tests {
         }
         assert!(dir.exists(), "the folder stays");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_cache_file_is_a_candidate_but_never_a_symlink_or_a_replaced_file() {
+        let dir = std::env::temp_dir().join(format!("dclean-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("logs.sqlite"), vec![1u8; 8192]).unwrap();
+        fs::write(dir.join("target.log"), vec![1u8; 8192]).unwrap();
+        std::os::unix::fs::symlink(dir.join("target.log"), dir.join("link.log")).unwrap();
+        let mut rule = rule("npm-cache");
+        rule.paths = vec![
+            dir.join("*.sqlite").display().to_string(),
+            dir.join("link.log").display().to_string(),
+        ];
+        let rules = [rule];
+
+        let found = cache_candidates(&rules, &Config::default());
+        let symlink = candidate_at(&dir.join("link.log"), &rules, &Config::default());
+        let at = candidate_at(&dir.join("logs.sqlite"), &rules, &Config::default()).unwrap();
+        fs::remove_file(dir.join("logs.sqlite")).unwrap();
+        fs::write(dir.join("logs.sqlite"), "new").unwrap();
+        let replaced = clean(&at, Method::Delete);
+        let kept = dir.join("logs.sqlite").exists();
+        let fresh = candidate_at(&dir.join("logs.sqlite"), &rules, &Config::default()).unwrap();
+        let deleted = clean(&fresh, Method::Delete);
+        let gone = !dir.join("logs.sqlite").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(found.len(), 1, "only the regular file: {found:?}");
+        assert!(found[0].path.ends_with("logs.sqlite") && found[0].size >= 8192);
+        assert!(symlink.is_err(), "a symlinked file is never a candidate");
+        assert!(matches!(replaced, Err(Error::Changed(_))) && kept);
+        assert!(deleted.is_ok() && gone);
     }
 }

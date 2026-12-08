@@ -14,6 +14,7 @@ export interface Draft {
   restore: string
   min_age_days: number
   min_size: number
+  keep_newest: number
   command_only: boolean
   enabled: boolean
 }
@@ -35,6 +36,7 @@ export function blankDraft(): Draft {
     restore: '',
     min_age_days: 0,
     min_size: 0,
+    keep_newest: 0,
     command_only: false,
     enabled: true,
   }
@@ -55,6 +57,7 @@ export function draftFromRule(rule: RuleView, mode: EditorMode): Draft {
     restore: rule.restore,
     min_age_days: rule.min_age_days,
     min_size: rule.min_size,
+    keep_newest: rule.keep_newest,
     command_only: rule.command_only,
     enabled: mode === 'copy' ? true : rule.enabled,
   }
@@ -85,6 +88,7 @@ export function ruleFromDraft(draft: Draft): Rule {
     enabled: draft.enabled,
     min_age_days: draft.min_age_days,
     min_size: draft.min_size,
+    keep_newest: project ? 0 : draft.keep_newest,
     command_only: draft.command_only,
   }
 }

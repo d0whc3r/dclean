@@ -144,7 +144,7 @@ pub fn empty_trash(dirs: &[TrashDir]) -> Result<u64, Error> {
 }
 
 /// Removes `path` without following a symlink: `remove_dir_all` removes a symlink, not its target.
-fn remove(path: &Path) -> Result<(), Error> {
+pub(crate) fn remove(path: &Path) -> Result<(), Error> {
     let meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
     let result = if meta.is_dir() {
         fs::remove_dir_all(path)

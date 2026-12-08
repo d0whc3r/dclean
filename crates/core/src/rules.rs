@@ -1,6 +1,7 @@
 //! Cleanup rules: which directories are regenerable caches or build artifacts.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +32,8 @@ pub struct Rule {
     /// Project rule: artifact directory names.
     #[serde(default)]
     pub dirs: Vec<String>,
-    /// Global rule: cache locations, "~/" is the home directory.
+    /// Global rule: cache folders or files, "~/" is the home directory. A `*` in a path
+    /// component matches the names of one folder level.
     #[serde(default)]
     pub paths: Vec<String>,
     pub clean_cmd: Option<String>,
@@ -47,6 +49,10 @@ pub struct Rule {
     /// Skips a candidate smaller than this many bytes. 0 keeps every candidate.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub min_size: u64,
+    /// Global rule: for each path, the newest matches by mtime are not candidates, for example
+    /// the installed version of a tool next to its old versions. 0 keeps every match.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub keep_newest: u32,
     /// The rule cleans only with `clean_cmd`. dclean never moves or deletes the folder by path.
     /// Without `clean_cmd`, the rule only reports the folder.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -72,12 +78,23 @@ const MAX_ID_LEN: usize = 64;
 pub const CACHEDIR_TAG_RULE: &str = "cachedir-tag";
 
 impl Rule {
-    /// Existing global cache paths of this rule on this machine.
+    /// Global cache folders and files of this rule on this machine, without symlinks and
+    /// without the `keep_newest` newest matches of each path.
     pub fn global_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
-        self.paths
-            .iter()
-            .map(|p| crate::expand_home(p))
-            .filter(|p| p.exists())
+        self.paths.iter().flat_map(|p| {
+            let mut found: Vec<(Option<SystemTime>, PathBuf)> = expand_glob(&crate::expand_home(p))
+                .into_iter()
+                .filter_map(|path| {
+                    let meta = std::fs::symlink_metadata(&path).ok()?;
+                    (meta.is_dir() || meta.is_file()).then(|| (meta.modified().ok(), path))
+                })
+                .collect();
+            found.sort_by_key(|a| std::cmp::Reverse(a.0));
+            found
+                .into_iter()
+                .skip(self.keep_newest as usize)
+                .map(|(_, path)| path)
+        })
     }
 
     /// True when the rule file enables the rule and `disabled` does not list it.
@@ -127,18 +144,26 @@ impl Rule {
         let home = crate::expand_home("~");
         for path in &self.paths {
             let rooted = path == "~" || path.starts_with('/') || path.starts_with("~/");
-            if !rooted || path.contains('*') {
+            if !rooted || path.contains("**") {
                 return fail(format!("{path:?} is not an absolute path or a path in ~/"));
             }
             let full = crate::expand_home(path);
             let parent_dir = full
                 .components()
                 .any(|c| c == std::path::Component::ParentDir);
+            // A glob matches below its literal part, so that part must pass the same checks.
+            let literal: PathBuf = full
+                .components()
+                .take_while(|c| !c.as_os_str().to_string_lossy().contains('*'))
+                .collect();
             // A top folder such as /home or /opt holds the data of other tools or other people.
-            let top = full.components().count() <= 2;
-            if parent_dir || top || home.starts_with(&full) {
+            let top = literal.components().count() <= 2;
+            // "~/.cache/*" names every entry of a shared folder; only a rule that keeps the
+            // newest matches, such as the versions of one tool, may end with a bare `*`.
+            let bare_star = full.file_name().is_some_and(|n| n == "*") && self.keep_newest == 0;
+            if parent_dir || top || bare_star || home.starts_with(&literal) {
                 return fail(format!(
-                    "{path:?} is a top folder or the home folder, holds it, or uses .."
+                    "{path:?} is a top folder or the home folder, holds it, uses .., or ends in a bare * without keep_newest"
                 ));
             }
         }
@@ -154,6 +179,50 @@ impl Rule {
             None => m == name,
         })
     }
+}
+
+/// The paths that `pattern` names: a `*` in a component matches the names of one folder level.
+/// A glob never descends through a symlink.
+fn expand_glob(pattern: &Path) -> Vec<PathBuf> {
+    let mut found = vec![PathBuf::new()];
+    let last = pattern.components().count().saturating_sub(1);
+    for (i, part) in pattern.components().enumerate() {
+        let part = part.as_os_str().to_string_lossy();
+        if !part.contains('*') {
+            found.iter_mut().for_each(|p| p.push(&*part));
+            continue;
+        }
+        found = found
+            .iter()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|e| wildcard(&part, &e.file_name().to_string_lossy()))
+            // DirEntry::file_type does not follow a symlink.
+            .filter(|e| i == last || e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .collect();
+        found.sort();
+    }
+    found
+}
+
+/// True when `name` matches `pattern`, where `*` matches any run of characters.
+fn wildcard(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = name.strip_prefix(first) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = parts.collect();
+    let last = parts.pop().unwrap_or_default();
+    for part in parts {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -324,6 +393,112 @@ mod tests {
     use super::*;
     use crate::worktree::{ORPHAN_RULE, PRUNABLE_RULE};
     use std::fs;
+
+    fn cache_rule(path: &Path, keep_newest: u32) -> Rule {
+        Rule {
+            paths: vec![format!("{}", path.display())],
+            keep_newest,
+            ..builtin_rules()
+                .into_iter()
+                .find(|r| r.id == "npm-cache")
+                .unwrap()
+        }
+    }
+
+    #[test]
+    fn global_glob_paths_match_one_level_and_skip_symlinks() {
+        let dir = std::env::temp_dir().join(format!("dclean-glob-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for project in ["a", "b", "c"] {
+            fs::create_dir_all(dir.join(format!("tmp/{project}"))).unwrap();
+        }
+        fs::create_dir_all(dir.join("tmp/a/logs")).unwrap();
+        fs::create_dir_all(dir.join("tmp/b/logs")).unwrap();
+        fs::create_dir_all(dir.join("elsewhere/logs")).unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("tmp/link")).unwrap();
+
+        let found: Vec<PathBuf> = cache_rule(&dir.join("tmp/*/logs"), 0)
+            .global_paths()
+            .collect();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let mut found: Vec<String> = found
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().display().to_string())
+            .collect();
+        found.sort();
+        assert_eq!(found, ["tmp/a/logs", "tmp/b/logs"]);
+        assert!(wildcard(".aider.tags.cache.v*", ".aider.tags.cache.v4"));
+        assert!(wildcard("*.log", "a.log") && !wildcard("*.log", "a.log.gz"));
+        assert!(!wildcard("ab*b", "ab"));
+    }
+
+    #[test]
+    fn keep_newest_leaves_the_newest_matches() {
+        let dir = std::env::temp_dir().join(format!("dclean-keep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let now = SystemTime::now();
+        for (name, days_ago) in [("1.0", 30u64), ("1.2", 1), ("1.1", 10)] {
+            let file = fs::File::create(dir.join(name)).unwrap();
+            file.set_modified(now - std::time::Duration::from_secs(days_ago * 86_400))
+                .unwrap();
+        }
+
+        let found: Vec<PathBuf> = cache_rule(&dir.join("*"), 1).global_paths().collect();
+        let all = cache_rule(&dir.join("*"), 0).global_paths().count();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let mut names: Vec<_> = found.iter().map(|p| p.file_name().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["1.0", "1.1"], "the newest version 1.2 stays");
+        assert_eq!(all, 3);
+    }
+
+    #[test]
+    fn builtin_rules_validate_and_ai_rules_skip_user_data() {
+        let rules = builtin_rules();
+        for rule in rules
+            .iter()
+            .filter(|r| !r.dirs.is_empty() || !r.paths.is_empty())
+        {
+            rule.validate().unwrap();
+        }
+        // The folders and files of AI tools that hold sessions, memory, settings, or credentials.
+        let user_data = [
+            "/.claude",
+            "/.claude/projects",
+            "/.claude/jobs",
+            "/.claude/plugins",
+            "/.claude/agent-memory",
+            "/.claude/daemon",
+            "/.claude/file-history",
+            "/.claude.json",
+            "/.codex",
+            "/.codex/sessions",
+            "/.codex/auth.json",
+            "/.codex/config.toml",
+            "/state.vscdb",
+            "/.gemini",
+            "/chats",
+            "/.mcp-auth",
+            "/cascade",
+            "/memories",
+            "/storage",
+            "/tasks",
+            "/session-state",
+            "/Application Support/Claude",
+        ];
+        for rule in rules.iter().filter(|r| r.ecosystem == "ai") {
+            for path in &rule.paths {
+                assert!(
+                    !user_data.iter().any(|d| path.ends_with(d)),
+                    "{} names user data: {path}",
+                    rule.id
+                );
+            }
+        }
+    }
 
     #[test]
     fn builtin_rules_parse() {

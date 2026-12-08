@@ -109,6 +109,7 @@ pub struct RuleView {
     pub enabled: bool,
     pub min_age_days: u32,
     pub min_size: u64,
+    pub keep_newest: u32,
     pub command_only: bool,
     pub origin: RuleOrigin,
     /// The file in `rules.d` that defines the rule; `None` for a built-in rule.

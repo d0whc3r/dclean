@@ -105,8 +105,8 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null }`
 - `PathCrumb { node, name }`
 - `Candidate { path, size, rule_id, rule_name, ecosystem, safety: 'safe' | 'caution' | 'dangerous', marker: string | null, clean_cmd: string | null, restore: string, project: string | null }`
-- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, command_only, origin: 'builtin' | 'override' | 'custom' | 'proposed', file: string | null, found_bytes, found_count }`
-- `Rule { id, name, ecosystem, safety, markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, command_only }`: the fields of a rule in a file in `rules.d`.
+- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, keep_newest, command_only, origin: 'builtin' | 'override' | 'custom' | 'proposed', file: string | null, found_bytes, found_count }`
+- `Rule { id, name, ecosystem, safety, markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, keep_newest, command_only }`: the fields of a rule in a file in `rules.d`.
 - `RuleTest { scanned, count, bytes, paths: { path, bytes }[] }`
 - `CleanResult { path, ok: boolean, freed_bytes, error: string | null }`
 - `CommandOutput { command, status: number | null, stdout, stderr }`

@@ -2,8 +2,13 @@
 #
 # Project rules: a directory named in `dirs` is an artifact when a sibling entry
 # matches one of `markers` (exact name or "*.ext").
-# Global rules: `paths` are cache locations; "~/" is the home directory. Paths
-# that do not exist on this machine are ignored.
+# Global rules: `paths` are cache folders or files; "~/" is the home directory. Paths
+# that do not exist on this machine are ignored, and a symlink is never a candidate.
+# A `*` in a path component matches the names of one folder level, for example
+# "~/.gemini/tmp/*/checkpoints". A path cannot end in a bare `*` unless the rule
+# sets keep_newest.
+# keep_newest: for each path, the N newest matches by mtime are not candidates, for
+# example the installed version of a tool next to its old versions. Default 0.
 #
 # safety: "safe" = regenerated automatically; "caution" = large re-download or
 # loses local state; "dangerous" = can lose data.
@@ -1432,9 +1437,227 @@ id = "continue-index"
 name = "Continue index and logs"
 ecosystem = "ai"
 safety = "safe"
-paths = ["~/.continue/index", "~/.continue/logs"]
+paths = ["~/.continue/index", "~/.continue/logs", "~/.continue/dev_data"]
 enabled = false
 restore = "Continue indexes the code again. Sessions and config stay."
+
+# The AI tool rules below come from the "AI tools" section of
+# docs/research/cleanup-targets.md. They name cache subfolders only. Never add a rule
+# for sessions, transcripts, memory, settings, credentials, or a state database.
+
+# confirmed: https://code.claude.com/docs/en/claude-directory
+[[rule]]
+id = "claude-code-cache"
+name = "Claude Code caches and logs"
+ecosystem = "ai"
+safety = "safe"
+paths = [
+  "~/.claude/debug",
+  "~/.claude/shell-snapshots",
+  "~/.claude/todos",
+  "~/.claude/statsig",
+  "~/.claude/logs",
+  "~/.claude/image-cache",
+  "~/.claude/cache",
+]
+restore = "Claude Code writes these again. Transcripts, memory, plugins, and settings stay."
+
+# unconfirmed: https://code.claude.com/docs/en/troubleshoot-install
+[[rule]]
+id = "claude-code-downloads"
+name = "Claude Code staged downloads"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.cache/claude"]
+enabled = false
+restore = "The next update downloads the new version again."
+
+# unconfirmed: https://github.com/anthropics/claude-code/issues/25753
+[[rule]]
+id = "claude-code-versions"
+name = "Claude Code old versions"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.local/share/claude/versions/*"]
+keep_newest = 1
+enabled = false
+restore = "dclean keeps the newest version. If you pinned an older version, install it again with claude install <version>."
+
+# unconfirmed: https://github.com/anthropics/claude-code/issues/47039
+[[rule]]
+id = "claude-desktop-cache"
+name = "Claude Desktop caches and logs"
+ecosystem = "ai"
+safety = "safe"
+paths = [
+  "~/Library/Application Support/Claude/Cache",
+  "~/Library/Application Support/Claude/Code Cache",
+  "~/Library/Application Support/Claude/GPUCache",
+  "~/Library/Logs/Claude",
+  "~/Library/Caches/com.anthropic.claudefordesktop.ShipIt",
+]
+enabled = false
+restore = "Quit Claude Desktop first. It writes the caches again on the next start."
+
+# unconfirmed: https://github.com/anthropics/claude-code/issues/65577
+[[rule]]
+id = "claude-desktop-vm"
+name = "Claude Desktop agent VM"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/Library/Application Support/Claude/vm_bundles"]
+enabled = false
+restore = "Quit Claude Desktop first. It downloads the VM again (about 10 GB) and loses the local data of Cowork sessions."
+
+# unconfirmed: https://github.com/openai/codex/issues/28224
+[[rule]]
+id = "codex-logs"
+name = "Codex log database"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.codex/logs_*.sqlite*"]
+enabled = false
+restore = "Quit Codex first. Codex creates a new log database. It holds diagnostics, not conversations."
+
+# unconfirmed: https://github.com/openai/codex/issues/34061
+[[rule]]
+id = "codex-temp"
+name = "Codex temporary folders and runtime"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.codex/.tmp/git-*", "~/.cache/codex-primary-runtime"]
+enabled = false
+restore = "Codex creates the temporary folders again and downloads its runtime on the next start."
+
+# unconfirmed: https://forum.cursor.com/t/workaround-for-100-cpu-bug-in-cursor-cli/142971
+[[rule]]
+id = "cursor-agent-versions"
+name = "Cursor CLI old versions"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.local/share/cursor-agent/versions/*"]
+keep_newest = 1
+enabled = false
+restore = "dclean keeps the newest version. The Cursor CLI downloads a version again on update."
+
+# unconfirmed: https://forum.cursor.com/t/cursor-storage-has-grown-to-125gb-on-my-mac-how-can-i-safely-reduce-it-without-losing-history-context/172127
+[[rule]]
+id = "cursor-state-backup"
+name = "Cursor state backup"
+ecosystem = "ai"
+safety = "caution"
+paths = [
+  "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb.backup",
+  "~/.config/Cursor/User/globalStorage/state.vscdb.backup",
+]
+enabled = false
+restore = "Quit Cursor first. Cursor writes a new backup. To shrink the main database, run GC Agent KV Blobs or Delete Old Chats in Cursor."
+
+# unconfirmed: https://docs.windsurf.com/troubleshooting/windsurf-common-issues
+[[rule]]
+id = "codeium-language-servers"
+name = "Windsurf and Codeium old language servers"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.codeium/bin/*"]
+keep_newest = 1
+enabled = false
+restore = "dclean keeps the newest language server. The editor downloads it again when needed."
+
+# confirmed: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference
+[[rule]]
+id = "copilot-cli-logs"
+name = "GitHub Copilot CLI logs"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.copilot/logs", "~/.copilot/plugin-data"]
+restore = "Copilot CLI writes new logs and plugin data. Sessions and config stay."
+
+# confirmed: https://geminicli.com/docs/cli/checkpointing.md
+[[rule]]
+id = "gemini-cli-checkpoints"
+name = "Gemini CLI checkpoints"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.gemini/tmp/*/checkpoints"]
+restore = "Checkpoints do not come back: /restore cannot undo old file changes. Chats stay."
+
+# unconfirmed: https://ampcode.com/docs/cli/settings
+[[rule]]
+id = "amp-cache"
+name = "Amp cache and logs"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.cache/amp"]
+enabled = false
+restore = "Amp writes the cache and the log again. Threads and settings stay."
+
+# unconfirmed: https://docs.opencode.ai/docs/troubleshooting
+[[rule]]
+id = "opencode-cache"
+name = "OpenCode cache and logs"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.cache/opencode", "~/.local/share/opencode/log"]
+enabled = false
+restore = "OpenCode installs its packages again and writes new logs. Sessions stay."
+
+# unconfirmed: https://github.com/anomalyco/opencode/issues/22110
+[[rule]]
+id = "opencode-snapshots"
+name = "OpenCode undo snapshots"
+ecosystem = "ai"
+safety = "caution"
+paths = ["~/.local/share/opencode/snapshot"]
+enabled = false
+restore = "Quit OpenCode first. Undo and revert of old sessions stop working. Sessions stay."
+
+# unconfirmed: https://docs.cline.bot/features/checkpoints
+[[rule]]
+id = "agent-extension-checkpoints"
+name = "Cline, Roo Code, and Kilo Code checkpoints"
+ecosystem = "ai"
+safety = "caution"
+paths = [
+  "~/Library/Application Support/*/User/globalStorage/saoudrizwan.claude-dev/checkpoints",
+  "~/Library/Application Support/*/User/globalStorage/rooveterinaryinc.roo-cline/checkpoints",
+  "~/Library/Application Support/*/User/globalStorage/kilocode.kilo-code/checkpoints",
+  "~/.config/*/User/globalStorage/saoudrizwan.claude-dev/checkpoints",
+  "~/.config/*/User/globalStorage/rooveterinaryinc.roo-cline/checkpoints",
+  "~/.config/*/User/globalStorage/kilocode.kilo-code/checkpoints",
+]
+enabled = false
+restore = "Quit the editor first. Restore of old checkpoints stops working. Task history stays."
+
+# unconfirmed: https://aider.chat/docs/repomap.html
+[[rule]]
+id = "aider-tags-cache"
+name = "Aider repo map cache"
+ecosystem = "ai"
+safety = "safe"
+markers = [".git"]
+dirs = [".aider.tags.cache.v3", ".aider.tags.cache.v4"]
+enabled = false
+restore = "Aider builds the repo map again on the next start. Chat history stays."
+
+# confirmed: https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/troubleshooting-q-logs.html
+[[rule]]
+id = "amazon-q-logs"
+name = "Amazon Q and Kiro CLI logs"
+ecosystem = "ai"
+safety = "safe"
+paths = ["/var/folders/*/*/T/qlog", "/tmp/qlog"]
+restore = "The CLI writes new logs."
+
+# unconfirmed: https://docs.npmjs.com/cli/commands/npx
+[[rule]]
+id = "npx-cache"
+name = "npx packages (MCP servers)"
+ecosystem = "ai"
+safety = "safe"
+paths = ["~/.npm/_npx"]
+enabled = false
+restore = "npx downloads a package again the next time an MCP server or a command starts it."
 
 # unconfirmed: https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs
 [[rule]]

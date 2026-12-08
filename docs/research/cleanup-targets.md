@@ -16,6 +16,7 @@ The research found three rules for every new target:
 - [Containers and VMs](#containers-and-vms)
 - [Toolchains and language caches](#toolchains-and-language-caches)
 - [Editors and apps](#editors-and-apps)
+- [AI tools](#ai-tools)
 - [Worktrees and VCS leftovers](#worktrees-and-vcs-leftovers)
 - [Detection techniques](#detection-techniques)
 - [Open questions](#open-questions)
@@ -155,6 +156,57 @@ The editor and AI tool folders mix caches with user data. A rule for one of them
 | pacman cache | `/var/cache/pacman/pkg` (root) | `paccache -r` (keeps three versions) or `sudo pacman -Sc` | safe | https://wiki.archlinux.org/title/Pacman | unconfirmed |
 | Flatpak runtimes | system and `--user` installations | `flatpak uninstall --unused` | safe | https://docs.flatpak.org/en/latest/flatpak-command-reference.html | unconfirmed |
 | Snap old revisions | `/var/lib/snapd/snaps` (root) | `sudo snap remove <name> --revision=<n>` | safe | https://snapcraft.io/docs | unconfirmed |
+
+## AI tools
+
+AI coding agents, AI desktop apps, and local model runners keep caches, logs, old versions, VM images, and undo snapshots next to sessions, memory, and credentials. Four web research agents collected this section on 2026-12-08, and the sizes come from one developer Mac on the same day. The rules in `rules.toml` name only the cache subfolders of these rows. The rules from `confirmed` rows ship on. The other rules ship with `enabled = false`.
+
+| Tool | Path (macOS / Linux) | Holds | Clean command or retention | Safety | Source | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/{debug,shell-snapshots,todos,statsig,logs,image-cache,cache}` (`CLAUDE_CONFIG_DIR`) | debug logs, shell snapshots, legacy folders, caches | `cleanupPeriodDays` (default 30) sweeps transcripts, `file-history`, `plans`, `paste-cache`, and orphan worktrees; `claude purge <path>` clears one project | safe | https://code.claude.com/docs/en/claude-directory | confirmed |
+| Claude Code | `~/.cache/claude` | staged downloads | none | safe | https://code.claude.com/docs/en/troubleshoot-install | unconfirmed |
+| Claude Code | `~/.local/share/claude/versions/*` | native installer binaries, about 390 MB each, four on the test Mac | none; keep the version that `~/.local/bin/claude` points to | caution | https://github.com/anthropics/claude-code/issues/25753 | unconfirmed |
+| Claude Code | `*.heapsnapshot` from `/heapdump` | the full conversation and credentials | none; the sweep does not touch them | safe to delete | https://code.claude.com/docs/en/claude-directory | confirmed |
+| Claude Desktop | `~/Library/Application Support/Claude/{Cache,Code Cache,GPUCache}`, `~/Library/Logs/Claude`, `~/Library/Caches/com.anthropic.claudefordesktop.ShipIt` | Electron caches, logs, update staging | none; quit the app first | safe | https://github.com/anthropics/claude-code/issues/47039 | unconfirmed |
+| Claude Desktop | `~/Library/Application Support/Claude/vm_bundles` | the agent VM (`rootfs.img`, `sessiondata.img`), 10 to 21 GB, 9.4 GB on the test Mac | none; it grows without a limit and comes back on the next start | caution: about 10 GB download, loses Cowork session data | https://github.com/anthropics/claude-code/issues/65577 | unconfirmed |
+| Codex | `~/.codex/logs_*.sqlite` (`CODEX_HOME`) | diagnostic logs, 3 to 27 GB in reports, no conversations | none; quit Codex first | safe | https://github.com/openai/codex/issues/28224 | unconfirmed |
+| Codex | `~/.codex/.tmp/git-*`, `~/.cache/codex-primary-runtime` | leaked temporary folders, the app runtime (1.7 GB) | none | safe | https://github.com/openai/codex/issues/34061 | unconfirmed |
+| Codex | `~/.codex/sessions` | transcripts, up to 755 GiB in one report | `history.max_bytes` trims `history.jsonl` only | dangerous: user data, report only | https://github.com/openai/codex/issues/34061 | unconfirmed |
+| Cursor | `User/globalStorage/state.vscdb` | chats and agent state, 12 to 231 GB in reports | the Cursor commands GC Agent KV Blobs and Delete Old Chats; deleting the file loses all chats | dangerous | https://forum.cursor.com/t/deleting-global-state-vscdb-causes-infinite-loading-chat-in-projects-history-not-recoverable-without-corrupted-backup/153220 | unconfirmed |
+| Cursor | `User/globalStorage/state.vscdb.backup` | a copy of the state database | none; quit Cursor first | caution | https://forum.cursor.com/t/cursor-storage-has-grown-to-125gb-on-my-mac-how-can-i-safely-reduce-it-without-losing-history-context/172127 | unconfirmed |
+| Cursor CLI | `~/.local/share/cursor-agent/versions/*` | old CLI versions, 3.1 GB for 11 versions in one report | none; keep the newest | caution | https://forum.cursor.com/t/workaround-for-100-cpu-bug-in-cursor-cli/142971 | unconfirmed |
+| Windsurf | `~/.codeium/bin/*` | language server binaries | none; keep the newest | caution | https://docs.windsurf.com/troubleshooting/windsurf-common-issues | unconfirmed |
+| Copilot CLI | `~/.copilot/{logs,plugin-data}` (`COPILOT_HOME`) | logs, plugin data | none | safe | https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference | confirmed |
+| Gemini CLI | `~/.gemini/tmp/<project_hash>/checkpoints` | file snapshots for `/restore` | none; the session cleanup (30 days) does not cover them | caution | https://geminicli.com/docs/cli/checkpointing.md | confirmed |
+| Antigravity | `~/.gemini/antigravity-cli/worktrees` | agent worktrees, 13 GB on the test Mac | none found | caution: may hold uncommitted work | none | unconfirmed |
+| Amp | `~/.cache/amp` | cache and `cli.log` | none | safe | https://ampcode.com/docs/cli/settings | unconfirmed |
+| OpenCode | `~/.cache/opencode`, `~/.local/share/opencode/log` | packages, logs | none | safe | https://docs.opencode.ai/docs/troubleshooting | unconfirmed |
+| OpenCode | `~/.local/share/opencode/snapshot` | undo snapshots (shadow git), 180.9 GB in one report | `"snapshot": false` in the config | caution: loses undo | https://github.com/anomalyco/opencode/issues/22110 | unconfirmed |
+| Cline, Roo Code, Kilo Code | `<editor>/User/globalStorage/<extension>/checkpoints` | checkpoint shadow repositories, 40 GB and more | Kilo has an auto-cleanup setting | caution: loses restore | https://docs.cline.bot/features/checkpoints | unconfirmed |
+| Continue | `~/.continue/{index,logs,dev_data}` | code index, logs, usage data | none | safe | https://docs.continue.dev/customize/development-data | unconfirmed |
+| Aider | `<repo>/.aider.tags.cache.v*` | repo map cache | none | safe | https://aider.chat/docs/repomap.html | unconfirmed |
+| Amazon Q and Kiro CLI | `$TMPDIR/qlog`, `/tmp/qlog` | logs | none | safe | https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/troubleshooting-q-logs.html | confirmed |
+| Ollama | `~/.ollama/models` (`OLLAMA_MODELS`) | models, shared blobs | `ollama rm <model>`; there is no `ollama prune`; the server prunes unused blobs on start unless `OLLAMA_NOPRUNE` is set | caution | https://docs.ollama.com/faq | confirmed |
+| Hugging Face | `~/.cache/huggingface/hub`, `~/.cache/huggingface/xet` (`HF_HOME`, `HF_HUB_CACHE`) | models, datasets, upload cache | `hf cache ls`, `hf cache rm`, `hf cache prune`; the `xet` folder can be deleted | caution | https://huggingface.co/docs/huggingface_hub/guides/manage-cache | confirmed |
+| LM Studio | `~/.lmstudio/models` | models | delete in the app; `lms` has no remove command | caution | https://lmstudio.ai/docs/cli | confirmed |
+| Docker Model Runner | not documented | models | `docker model rm <model>` | caution | https://docs.docker.com/reference/cli/docker/model/rm/ | confirmed |
+| uv (uvx MCP servers) | `~/.cache/uv` (`UV_CACHE_DIR`) | packages, tool environments | `uv cache prune`, `uv cache clean` | safe | https://docs.astral.sh/uv/concepts/cache/ | confirmed |
+| npx (MCP servers) | `~/.npm/_npx` | packages that npx installs | none | safe | https://docs.npmjs.com/cli/commands/npx | unconfirmed |
+
+Never delete these AI tool paths, and never name them in a rule:
+
+- Claude Code: `~/.claude.json`, `~/.claude/settings.json`, `.credentials.json`, `plugins/`, `agent-memory/`, `jobs/`, `daemon/`, `projects/` (transcripts, `cleanupPeriodDays` sweeps them), and `projects/*/memory/`.
+- Codex: `~/.codex/auth.json`, `config.toml`, `sessions/`, `state_*.sqlite`, and `thread_history_*.sqlite`.
+- Cursor and VS Code forks: `state.vscdb`, `workspaceStorage`, `User/settings.json`, `~/.cursor/chats`, and the `.cursor/` folder of a repo.
+- Gemini CLI: `~/.gemini/settings.json`, `oauth_creds.json`, `GEMINI.md`, and `tmp/*/chats`.
+- Windsurf: `~/.codeium/windsurf/cascade`, `memories`, and `mcp_config.json`.
+- Copilot CLI: `session-state/`, `config.json`, `mcp-secrets/`, and the user config folders.
+- Kiro and Amazon Q: `~/.kiro`, `~/.aws/amazonq`, and the `data.sqlite3` of `kiro-cli`.
+- OpenCode: `~/.local/share/opencode/storage` and `auth.json`. Goose: `sessions.db`. Zed: `threads.db` and `conversations/`.
+- MCP: `~/.mcp-auth` holds OAuth tokens.
+- Repo config: `AGENTS.md`, `.github/copilot-instructions.md`, `.windsurfrules`, `.kiro/`, `.roo/`, `.continue/`, `crush.json`, and `.aider.chat.history.md`.
+
+The research found no data for Jan, GPT4All, Msty, AnythingLLM, ComfyUI, Junie, Trae, Factory, Warp, or Plandex. The `~/.codex/codex-router` folder on the test Mac (a 1.7 GB `router.log`) does not come from Codex, and its tool is not known. The worktrees of Antigravity, Cursor, and Codex belong to the worktree feature, not to a cache rule.
 
 ## Worktrees and VCS leftovers
 

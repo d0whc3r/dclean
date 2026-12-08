@@ -166,6 +166,7 @@ mod tests {
             enabled: true,
             min_age_days: 0,
             min_size: 0,
+            keep_newest: 0,
             command_only: false,
         }
     }
@@ -193,11 +194,20 @@ mod tests {
             "/home",
             "~/../x",
             "~/.cache/*",
+            "~/*/cache",
+            "~/.cache/**/logs",
+            "/opt/*/cache",
             "relative",
         ] {
             assert!(cache(bad).validate().is_err(), "{bad} passed");
         }
         assert!(cache("~/.cache/zig").validate().is_ok());
+        assert!(cache("~/.gemini/tmp/*/logs").validate().is_ok());
+        let versions = Rule {
+            keep_newest: 1,
+            ..cache("~/.local/share/tool/versions/*")
+        };
+        assert!(versions.validate().is_ok());
         let mut rule = project("../evil");
         assert!(rule.validate().is_err(), "an id with ../ passed");
         rule.id = "myzig".into();

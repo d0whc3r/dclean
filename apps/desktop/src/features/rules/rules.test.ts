@@ -19,6 +19,7 @@ function view(patch: Partial<RuleView> = {}): RuleView {
     enabled: true,
     min_age_days: 0,
     min_size: 0,
+    keep_newest: 0,
     command_only: false,
     origin: 'builtin',
     file: null,
@@ -45,6 +46,17 @@ describe('rule drafts', () => {
     expect(draftFromRule(view(), 'copy').id).toBe('cargo-copy')
     const rule = ruleFromDraft(draftFromRule(view(), 'edit'))
     expect(rule).toMatchObject({ id: 'cargo', dirs: ['target'], clean_cmd: 'cargo clean' })
+  })
+
+  it('keeps keep_newest of a cache rule', () => {
+    const versions = view({
+      kind: 'cache',
+      markers: [],
+      dirs: [],
+      paths: ['~/.tool/versions/*'],
+      keep_newest: 1,
+    })
+    expect(ruleFromDraft(draftFromRule(versions, 'edit')).keep_newest).toBe(1)
   })
 })
 

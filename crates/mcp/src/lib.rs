@@ -243,6 +243,7 @@ impl Server {
             enabled: false,
             min_age_days: 0,
             min_size: 0,
+            keep_newest: 0,
             command_only: false,
         };
         rule.validate().map_err(|e| e.to_string())?;

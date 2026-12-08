@@ -386,7 +386,10 @@ export type Rule = {
 	markers?: string[],
 	/**  Project rule: artifact directory names. */
 	dirs?: string[],
-	/**  Global rule: cache locations, "~/" is the home directory. */
+	/**
+	 *  Global rule: cache folders or files, "~/" is the home directory. A `*` in a path
+	 *  component matches the names of one folder level.
+	 */
 	paths?: string[],
 	clean_cmd: string | null,
 	/**  How the content comes back after a cleanup, shown to the user. */
@@ -397,6 +400,11 @@ export type Rule = {
 	min_age_days?: number,
 	/**  Skips a candidate smaller than this many bytes. 0 keeps every candidate. */
 	min_size?: number,
+	/**
+	 *  Global rule: for each path, the newest matches by mtime are not candidates, for example
+	 *  the installed version of a tool next to its old versions. 0 keeps every match.
+	 */
+	keep_newest?: number,
 	/**
 	 *  The rule cleans only with `clean_cmd`. dclean never moves or deletes the folder by path.
 	 *  Without `clean_cmd`, the rule only reports the folder.
@@ -455,6 +463,7 @@ export type RuleView = {
 	enabled: boolean,
 	min_age_days: number,
 	min_size: number,
+	keep_newest: number,
 	command_only: boolean,
 	origin: RuleOrigin,
 	/**  The file in `rules.d` that defines the rule; `None` for a built-in rule. */

@@ -1486,6 +1486,7 @@ pub(crate) mod tests {
             enabled,
             min_age_days: 0,
             min_size: 0,
+            keep_newest: 0,
             command_only: false,
             origin: RuleOrigin::Builtin,
             file: None,
