@@ -2,16 +2,17 @@
 //! [`crate::JobAction::Uninstall`] job per selected item of the last plan of its app.
 
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use dclean_apps::{AppSize, InstalledApp, OrphanReport, Plan, find_app};
+use dclean_apps::{AppSize, InstalledApp, OrphanReport, PartialReason, Plan, find_app};
 use dclean_core::Safety;
 
 use crate::jobs::Outcome;
 use crate::{
-    App, AppError, AppsEnded, AppsFound, AppsProgress, Event, HistoryMethod, JobState, State,
-    history,
+    App, AppError, AppsEnded, AppsFound, AppsProgress, AppsUnreadable, Event, HistoryMethod,
+    JobState, State, history,
 };
 
 impl App {
@@ -82,7 +83,12 @@ impl App {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         let total = count(apps.len());
         let done = AtomicU32::new(count(cached.len()));
-        let partial = AtomicU32::new(count(cached.iter().filter(|s| s.partial.is_some()).count()));
+        let partial = Mutex::new(
+            cached
+                .iter()
+                .filter_map(|s| s.partial.clone())
+                .collect::<Vec<_>>(),
+        );
         send(Event::AppsFound(AppsFound {
             apps: apps.clone(),
             sizes: cached,
@@ -93,8 +99,8 @@ impl App {
             if st.apps_generation != generation {
                 return;
             }
-            if size.partial.is_some() {
-                partial.fetch_add(1, Ordering::Relaxed);
+            if let Some(reason) = &size.partial {
+                partial.lock().unwrap().push(reason.clone());
             }
             let current = apps.iter().find(|a| a.path == size.path);
             (self.0.emit)(Event::AppsProgress(AppsProgress {
@@ -106,9 +112,11 @@ impl App {
         };
         let replaced = || self.lock().apps_generation != generation;
         dclean_apps::measure_apps(&missing, &self.0.roots, &report, &replaced);
+        let partial = partial.into_inner().unwrap();
         send(Event::AppsEnded(AppsEnded {
             apps: total,
-            partial: partial.into_inner(),
+            partial: count(partial.len()),
+            unreadable: shared_unreadable(partial),
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         }));
     }
@@ -198,6 +206,24 @@ impl App {
     }
 }
 
+/// The folders in `partial` that make two or more sizes incomplete, the most apps first.
+fn shared_unreadable(partial: Vec<PartialReason>) -> Vec<AppsUnreadable> {
+    let mut groups: Vec<AppsUnreadable> = Vec::new();
+    for p in partial {
+        match groups.iter_mut().find(|g| g.path == p.path) {
+            Some(group) => group.apps += 1,
+            None => groups.push(AppsUnreadable {
+                path: p.path,
+                reason: p.reason,
+                apps: 1,
+            }),
+        }
+    }
+    groups.retain(|g| g.apps > 1);
+    groups.sort_by_key(|g| std::cmp::Reverse(g.apps));
+    groups
+}
+
 /// Keeps a measured size, unless an uninstall changed the kept sizes since `epoch`: the size can
 /// count a leftover that the uninstall moved to the Trash.
 fn keep_size(st: &mut State, size: &AppSize, epoch: u64) {
@@ -215,12 +241,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use dclean_apps::{AppSize, Roots};
-    use dclean_core::Config;
+    use dclean_apps::{AppSize, PartialReason, Roots};
+    use dclean_core::{Config, UnreadableReason};
 
     use crate::{
-        App, AppsEnded, Emit, Event, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest,
-        JobState,
+        App, AppsEnded, AppsUnreadable, Emit, Event, HistoryFilter, HistoryMethod, Job, JobAction,
+        JobRequest, JobState,
     };
 
     fn bundle(dir: &Path, name: &str, id: &str) {
@@ -373,27 +399,33 @@ mod tests {
     }
 
     #[test]
-    fn apps_background_partial_reports_an_unreadable_leftover() {
+    fn app_size_partial_names_the_unreadable_leftover_and_why() {
         let (dir, app, rx) = background_fixture("partial");
         let closed = dir.join("Caches/com.example.fake/Closed");
         fs::create_dir_all(closed.join("inner")).unwrap();
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
 
         let (events, end) = run(&app, &rx);
+        let plan = app.plan_uninstall("com.example.fake").unwrap();
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
+        let leftover = plan.items.iter().find(|i| i.partial.is_some()).unwrap();
+        assert_eq!(leftover.path, dir.join("Caches/com.example.fake"));
         let sizes = measured(&events);
         let fake = sizes.iter().find(|s| s.0 == "Fake").unwrap();
         let reason = fake
             .1
             .partial
-            .as_deref()
+            .as_ref()
             .expect("the size of Fake is partial");
-        let real = closed.display().to_string();
-        assert!(
-            reason.contains(&real) && reason.contains("denied"),
-            "{reason}"
+        assert_eq!(
+            (&reason.path, reason.reason),
+            (&closed, UnreadableReason::Denied)
+        );
+        assert_eq!(
+            reason.to_string(),
+            format!("cannot read {} (permission denied)", closed.display())
         );
         assert!(
             sizes
@@ -401,10 +433,26 @@ mod tests {
                 .any(|s| s.0 == "Other" && s.1.partial.is_none())
         );
         assert_eq!((end.apps, end.partial), (2, 1));
+        assert!(end.unreadable.is_empty(), "one app is not a shared folder");
     }
 
     #[test]
-    fn apps_background_partial_reports_an_unreadable_leftover_folder() {
+    fn app_size_partial_shared_folders_come_most_apps_first_without_single_ones() {
+        let reason = |path: &str| PartialReason {
+            path: path.into(),
+            reason: UnreadableReason::Denied,
+            more: 0,
+        };
+        let partial = ["/two", "/one", "/three", "/two", "/three", "/three"].map(reason);
+
+        let shared = super::shared_unreadable(partial.to_vec());
+
+        let found: Vec<_> = shared.iter().map(|g| (g.path.clone(), g.apps)).collect();
+        assert_eq!(found, [("/three".into(), 3), ("/two".into(), 2)]);
+    }
+
+    #[test]
+    fn app_size_partial_groups_a_leftover_folder_of_many_apps() {
         let (dir, app, rx) = background_fixture("partial-root");
         let caches = dir.join("Caches");
         fs::set_permissions(&caches, fs::Permissions::from_mode(0o000)).unwrap();
@@ -415,12 +463,19 @@ mod tests {
 
         let sizes = measured(&events);
         assert_eq!(sizes.len(), 2, "every app still has a size");
-        let real = caches.display().to_string();
         for (name, size) in &sizes {
-            let reason = size.partial.as_deref().unwrap_or_default();
-            assert!(reason.contains(&real), "{name}: {reason}");
+            let path = size.partial.as_ref().map(|p| &p.path);
+            assert_eq!(path, Some(&caches), "{name}");
         }
         assert_eq!((end.apps, end.partial), (2, 2));
+        assert_eq!(
+            end.unreadable,
+            [AppsUnreadable {
+                path: caches,
+                reason: UnreadableReason::Denied,
+                apps: 2,
+            }]
+        );
     }
 
     fn uninstall(path: &std::path::Path) -> JobRequest {

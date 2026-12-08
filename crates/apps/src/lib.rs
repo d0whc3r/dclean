@@ -9,7 +9,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use dclean_core::{expand_home, scan};
+use dclean_core::{UnreadableReason, expand_home, scan};
 pub use orphans::{OrphanLeftover, OrphanReport, orphan_leftovers};
 pub use packages::PackageDbs;
 use rayon::prelude::*;
@@ -77,9 +77,29 @@ pub struct AppSize {
     pub app_bytes: Option<u64>,
     /// The high and medium confidence leftovers.
     pub leftover_bytes: u64,
-    /// Why the sizes are incomplete: the first folder or entry that cannot be read. `None` when
-    /// every entry was read.
-    pub partial: Option<String>,
+    /// Why the sizes are incomplete: the first folder or entry that cannot be read, a leftover
+    /// folder that cannot be listed first. `None` when every entry was read.
+    pub partial: Option<PartialReason>,
+}
+
+/// A folder or an entry that cannot be read, so a size counts less than the real size.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
+pub struct PartialReason {
+    pub path: PathBuf,
+    pub reason: UnreadableReason,
+    /// The other entries under the same size that cannot be read.
+    pub more: u32,
+}
+
+impl std::fmt::Display for PartialReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = self.reason.text();
+        write!(f, "cannot read {} ({reason})", self.path.display())?;
+        if self.more > 0 {
+            write!(f, " and {} more", self.more)?;
+        }
+        Ok(())
+    }
 }
 
 /// How sure the match of a leftover is.
@@ -105,6 +125,8 @@ pub struct PlanItem {
     pub needs_root: bool,
     pub dev: u64,
     pub ino: u64,
+    /// Why its size is incomplete. `None` when every entry was read.
+    pub partial: Option<PartialReason>,
 }
 
 /// The dry run of an uninstall: what [`uninstall`] can move to the Trash.
@@ -117,6 +139,8 @@ pub struct Plan {
     pub command: Option<String>,
     /// A process of the app runs now.
     pub running: bool,
+    /// The leftover folders that cannot be listed, so the plan can miss leftovers in them.
+    pub unreadable_dirs: Vec<PartialReason>,
 }
 
 /// The result of one selected path of [`uninstall`].
@@ -461,25 +485,28 @@ fn needs_root(path: &Path, meta: &fs::Metadata, uid: u32) -> bool {
 }
 
 /// The size of `path`, and why it is incomplete: the entries that cannot be read.
-fn size_of(path: &Path, meta: &fs::Metadata) -> (u64, Option<String>) {
+fn size_of(path: &Path, meta: &fs::Metadata) -> (u64, Option<PartialReason>) {
     if !meta.is_dir() {
         return (meta.blocks() * 512, None);
     }
     match scan(path) {
         Ok(tree) => {
-            let partial = tree.unreadable.first().map(|u| {
-                let more = tree.errors.saturating_sub(1);
-                let more = if more > 0 {
-                    format!(" and {more} more")
-                } else {
-                    String::new()
-                };
-                let reason = format!("{:?}", u.reason).to_lowercase();
-                format!("cannot read {} ({reason}){more}", u.path)
+            let partial = tree.unreadable.first().map(|u| PartialReason {
+                path: PathBuf::from(&u.path),
+                reason: u.reason,
+                more: u32::try_from(tree.errors.saturating_sub(1)).unwrap_or(u32::MAX),
             });
             (tree.nodes[0].size, partial)
         }
-        Err(e) => (0, Some(format!("cannot read {}: {e}", path.display()))),
+        Err(e) => (0, Some(unread(path, &e))),
+    }
+}
+
+fn unread(path: &Path, error: &std::io::Error) -> PartialReason {
+    PartialReason {
+        path: path.to_path_buf(),
+        reason: UnreadableReason::of(error),
+        more: 0,
     }
 }
 
@@ -488,20 +515,15 @@ fn size_of(path: &Path, meta: &fs::Metadata) -> (u64, Option<String>) {
 pub fn plan_uninstall(app: &InstalledApp, roots: &Roots) -> Plan {
     Plan {
         running: is_running(app, &processes()),
-        ..build_plan(app, roots).0
+        ..build_plan(app, roots)
     }
 }
 
-/// The plan of `app`, and why its sizes are incomplete: the first folder that cannot be read.
-fn build_plan(app: &InstalledApp, roots: &Roots) -> (Plan, Option<String>) {
+/// The plan of `app`, without the check of its processes.
+fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
     let uid = current_uid();
-    let partial = std::cell::RefCell::new(None);
     let item = |path: PathBuf, meta: &fs::Metadata, confidence| {
-        let (size, unread) = size_of(&path, meta);
-        if confidence >= Confidence::Medium {
-            let mut first = partial.borrow_mut();
-            *first = first.take().or(unread);
-        }
+        let (size, partial) = size_of(&path, meta);
         PlanItem {
             size,
             needs_root: needs_root(&path, meta, uid),
@@ -509,8 +531,10 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> (Plan, Option<String>) {
             ino: meta.ino(),
             confidence,
             path,
+            partial,
         }
     };
+    let mut unreadable_dirs = Vec::new();
     let mut items = Vec::new();
     // A packaged app leaves through its package manager, which also removes its files.
     let command = packages::remove_command(app);
@@ -527,10 +551,7 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> (Plan, Option<String>) {
             Ok(entries) => Some(entries),
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
-                    let mut first = partial.borrow_mut();
-                    *first = first
-                        .take()
-                        .or(Some(format!("cannot read {}: {e}", dir.display())));
+                    unreadable_dirs.push(unread(dir, &e));
                 }
                 None
             }
@@ -545,13 +566,13 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> (Plan, Option<String>) {
         .collect();
     leftovers.sort_by_key(|i| (std::cmp::Reverse(i.confidence), std::cmp::Reverse(i.size)));
     items.extend(leftovers);
-    let plan = Plan {
+    Plan {
         app: app.clone(),
         items,
         command,
         running: false,
-    };
-    (plan, partial.into_inner())
+        unreadable_dirs,
+    }
 }
 
 /// The command lines of the processes that run now, or none when `ps` fails.
@@ -627,7 +648,13 @@ fn package_paths(app: &InstalledApp) -> Vec<PathBuf> {
 
 /// The size of `app` and of its high and medium confidence leftovers.
 fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
-    let (plan, mut partial) = build_plan(app, roots);
+    let plan = build_plan(app, roots);
+    let mut partial = plan.unreadable_dirs.first().cloned().or_else(|| {
+        plan.items
+            .iter()
+            .filter(|i| i.confidence >= Confidence::Medium)
+            .find_map(|i| i.partial.clone())
+    });
     let mut sized = |path: &Path, meta: &fs::Metadata| {
         let (size, unread) = size_of(path, meta);
         partial = partial.take().or(unread);
@@ -1136,7 +1163,7 @@ mod tests {
         };
 
         let apps = list_apps(&roots);
-        let plan = build_plan(&apps[1], &roots).0;
+        let plan = build_plan(&apps[1], &roots);
         let size = measure(&apps[1], &roots);
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1171,7 +1198,7 @@ mod tests {
         };
 
         let apps = list_apps(&roots);
-        let plan = build_plan(&apps[0], &roots).0;
+        let plan = build_plan(&apps[0], &roots);
         let size = measure(&apps[0], &roots);
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1212,7 +1239,7 @@ mod tests {
             (Source::Rpm, "firefox"),
         ]
         .into_iter()
-        .map(|(source, package)| build_plan(&app(source, package), &roots).0)
+        .map(|(source, package)| build_plan(&app(source, package), &roots))
         .map(|plan| (plan.command, plan.items.len()))
         .collect();
 

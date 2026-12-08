@@ -1028,12 +1028,7 @@ fn format_unreadable(summary: &dclean_app::ScanSummary) -> String {
         summary.unreadable
     );
     for u in summary.unreadable_paths.iter().take(UNREADABLE_SHOWN) {
-        let what = match u.reason {
-            dclean_core::UnreadableReason::Denied => "permission denied",
-            dclean_core::UnreadableReason::Missing => "gone during the scan",
-            dclean_core::UnreadableReason::Error => "read error",
-        };
-        let _ = writeln!(out, "  {what:<20} {}", u.path);
+        let _ = writeln!(out, "  {:<20} {}", u.reason.text(), u.path);
     }
     let rest = summary.unreadable.saturating_sub(UNREADABLE_SHOWN as u64);
     if rest > 0 {

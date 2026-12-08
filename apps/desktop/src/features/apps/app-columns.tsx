@@ -3,7 +3,7 @@ import { Badge } from '@dclean/ui/components/badge'
 import type { DataColumn } from '@/components/data-table/features'
 import { formatBytes } from '@/lib/format'
 
-import { AppName, AppPath } from './AppCells'
+import { AppName, AppPath, AtLeast } from './AppCells'
 import { SCOPE_LABEL, SOURCE_LABEL, type AppRow } from './filters'
 
 const SCOPE_VARIANT = { user: 'outline', root: 'secondary', system: 'destructive' } as const
@@ -56,6 +56,13 @@ export function appColumns(onOpen: (app: AppRow) => void): DataColumn<AppRow>[] 
     {
       ...sizeColumn('total', 'Total', (row) => row.total),
       meta: { label: 'Total', className: 'flex justify-end measured whitespace-nowrap' },
+      // The sort keeps the measured size; the mark says the real size can be larger.
+      cell: ({ row }) => (
+        <span className="inline-flex items-baseline gap-0.5">
+          {row.original.partial !== null && <AtLeast partial={row.original.partial} />}
+          {bytesText(row.original.total)}
+        </span>
+      ),
     },
     sizeColumn('app_bytes', 'App size', (row) => row.app_bytes),
     sizeColumn('leftover_bytes', 'Leftovers', (row) => row.leftover_bytes),

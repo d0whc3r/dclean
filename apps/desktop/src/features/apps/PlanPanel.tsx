@@ -26,7 +26,13 @@ function PlanBody({ app }: { app: InstalledApp }) {
           <Skeleton className="h-9 w-full" />
         </div>
       ) : (
-        <PlanTable app={app} items={plan.items} command={plan.command} running={plan.running} />
+        <PlanTable
+          app={app}
+          items={plan.items}
+          command={plan.command}
+          running={plan.running}
+          unreadableDirs={plan.unreadable_dirs}
+        />
       )}
     </>
   )

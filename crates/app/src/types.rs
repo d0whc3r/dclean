@@ -651,7 +651,17 @@ pub struct AppsEnded {
     pub apps: u32,
     /// The apps whose size is incomplete: their `partial` says why.
     pub partial: u32,
+    /// The folders that make the size of two or more apps incomplete, the most apps first.
+    pub unreadable: Vec<AppsUnreadable>,
     pub duration_ms: u64,
+}
+
+/// A folder that cannot be read, and the apps whose size it makes incomplete.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppsUnreadable {
+    pub path: std::path::PathBuf,
+    pub reason: dclean_core::UnreadableReason,
+    pub apps: u32,
 }
 
 /// The version of every JSON document of the CLI and the MCP server. docs/api.md has the

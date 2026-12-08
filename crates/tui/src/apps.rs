@@ -7,6 +7,7 @@ use dclean_apps::{AppSize, Confidence, InstalledApp, Scope};
 use dclean_core::format_size;
 
 use crate::model::{Confirm, Effect, Model, Pending};
+use crate::ui::clean;
 
 /// The word of a scope in the TUI.
 pub fn scope_word(scope: Scope) -> &'static str {
@@ -15,6 +16,11 @@ pub fn scope_word(scope: Scope) -> &'static str {
         Scope::Root => "root",
         Scope::System => "system",
     }
+}
+
+/// The mark before a size that counts less than the real size.
+pub fn at_least(ascii: bool) -> &'static str {
+    if ascii { ">=" } else { "\u{2265}" }
 }
 
 /// The text of a size that is not measured yet.
@@ -62,10 +68,20 @@ impl Model {
                 // The rows keep their place while the sizes come, and sort once at the end.
                 self.sort_lists();
                 if end.partial > 0 {
-                    self.message = Some(format!(
-                        "{} of {} apps have an incomplete size: a folder cannot be read",
-                        end.partial, end.apps
-                    ));
+                    let mut text = format!(
+                        "{} of {} app sizes are incomplete ({})",
+                        end.partial,
+                        end.apps,
+                        at_least(self.ascii)
+                    );
+                    for folder in &end.unreadable {
+                        text.push_str(&format!(
+                            "; {} cannot be read for {} apps",
+                            clean(&folder.path.to_string_lossy()),
+                            folder.apps
+                        ));
+                    }
+                    self.message = Some(text);
                 }
             }
             _ => {}

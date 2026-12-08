@@ -75,6 +75,23 @@ export function AppFilters({
         options={SIZES}
         onChange={(minBytes) => onChange({ ...filter, minBytes })}
       />
+      {filter.incomplete && (
+        <FilterItem
+          label="Incomplete size"
+          active
+          onClear={() => onChange({ ...filter, incomplete: false })}
+        >
+          <Toggle
+            variant="outline"
+            size="sm"
+            pressed
+            onPressedChange={() => onChange({ ...filter, incomplete: false })}
+            className="pe-7"
+          >
+            Incomplete size
+          </Toggle>
+        </FilterItem>
+      )}
     </>
   )
 }

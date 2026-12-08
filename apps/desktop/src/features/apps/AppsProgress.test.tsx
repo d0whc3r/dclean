@@ -41,8 +41,8 @@ function app(name: string): InstalledApp {
   }
 }
 
-function size(name: string, partial: string | null = null): AppSize {
-  return { path: `/Applications/${name}.app`, app_bytes: 1024, leftover_bytes: 0, partial }
+function size(name: string): AppSize {
+  return { path: `/Applications/${name}.app`, app_bytes: 1024, leftover_bytes: 0, partial: null }
 }
 
 /** Runs `change`, and waits for the query cache, which notifies on the next task. */
@@ -109,44 +109,12 @@ describe('AppsProgress', () => {
     expect(document.querySelector('progress')?.value).toBe(1)
   })
 
-  it('names the apps whose size is incomplete after the end, and shows the rest', async () => {
-    await render()
-    await send('apps_started', ['/Applications'])
-    await send('apps_found', { apps: [app('Editor'), app('Mail')], sizes: [size('Editor')] })
-    await send('apps_progress', {
-      done: 2,
-      total: 2,
-      current: 'Mail',
-      size: size('Mail', 'cannot read /Library/Mail (denied)'),
-    })
-    await send('apps_ended', { apps: 2, partial: 1, duration_ms: 40 })
-
-    expect(text()).not.toContain('of 2 apps,')
-    expect(text()).toContain('1 of 2 apps have an incomplete size')
-    expect(text()).toContain('Mail: cannot read /Library/Mail (denied)')
-    expect(text()).toMatch(/2 apps, 2\.0 KiB/u)
-  })
-
-  it('lists the first 10 incomplete sizes and counts the rest', async () => {
-    await render()
-    const names = Array.from({ length: 12 }, (_, i) => `App${i}`)
-    await send('apps_started', ['/Applications'])
-    await send('apps_found', {
-      apps: names.map((name) => app(name)),
-      sizes: names.map((name) => size(name, 'cannot read /Caches: denied')),
-    })
-    await send('apps_ended', { apps: 12, partial: 12, duration_ms: 40 })
-
-    expect(document.querySelectorAll('li')).toHaveLength(11)
-    expect(text()).toContain('and 2 more')
-  })
-
   it('keeps an open plan while a new read starts, and starts one read per visit', async () => {
     search = { path: '/Applications/Editor.app' }
     await render()
     await send('apps_started', ['/Applications'])
     await send('apps_found', { apps: [app('Editor')], sizes: [size('Editor')] })
-    await send('apps_ended', { apps: 1, partial: 0, duration_ms: 1 })
+    await send('apps_ended', { apps: 1, partial: 0, unreadable: [], duration_ms: 1 })
     const opened = plan()
     expect(opened).not.toBeNull()
 

@@ -174,10 +174,10 @@ export type AppSize = {
 	/**  The high and medium confidence leftovers. */
 	leftover_bytes: number,
 	/**
-	 *  Why the sizes are incomplete: the first folder or entry that cannot be read. `None` when
-	 *  every entry was read.
+	 *  Why the sizes are incomplete: the first folder or entry that cannot be read, a leftover
+	 *  folder that cannot be listed first. `None` when every entry was read.
 	 */
-	partial: string | null,
+	partial: PartialReason | null,
 };
 
 export type AppState = {
@@ -195,6 +195,8 @@ export type AppsEnded = {
 	apps: number,
 	/**  The apps whose size is incomplete: their `partial` says why. */
 	partial: number,
+	/**  The folders that make the size of two or more apps incomplete, the most apps first. */
+	unreadable: AppsUnreadable[],
 	duration_ms: number,
 };
 
@@ -211,6 +213,13 @@ export type AppsProgress = {
 	/**  The name of the app that was just measured. */
 	current: string,
 	size: AppSize,
+};
+
+/**  A folder that cannot be read, and the apps whose size it makes incomplete. */
+export type AppsUnreadable = {
+	path: string,
+	reason: UnreadableReason,
+	apps: number,
 };
 
 export type Candidate = {
@@ -730,6 +739,14 @@ export type OrphanReport = {
 	incomplete: string[],
 };
 
+/**  A folder or an entry that cannot be read, so a size counts less than the real size. */
+export type PartialReason = {
+	path: string,
+	reason: UnreadableReason,
+	/**  The other entries under the same size that cannot be read. */
+	more: number,
+};
+
 export type PathCrumb = {
 	node: number,
 	name: string,
@@ -744,6 +761,8 @@ export type Plan = {
 	command: string | null,
 	/**  A process of the app runs now. */
 	running: boolean,
+	/**  The leftover folders that cannot be listed, so the plan can miss leftovers in them. */
+	unreadable_dirs: PartialReason[],
 };
 
 /**  One path of a [`Plan`]. `dev` and `ino` identify it at plan time. */
@@ -756,6 +775,8 @@ export type PlanItem = {
 	needs_root: boolean,
 	dev: number,
 	ino: number,
+	/**  Why its size is incomplete. `None` when every entry was read. */
+	partial: PartialReason | null,
 };
 
 /**  What the scan could not do with an entry. */

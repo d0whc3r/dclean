@@ -1,9 +1,9 @@
-import type { ScanSummary, TrashStatus, Unreadable } from '@dclean/api'
+import type { ScanSummary, TrashStatus } from '@dclean/api'
 import { buttonVariants } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
 import { Link } from '@tanstack/react-router'
 
-import { formatBytes, formatCount, sizeParts } from '@/lib/format'
+import { formatBytes, formatCount, sizeParts, UNREADABLE_REASON } from '@/lib/format'
 
 import { EmptyTrash } from './EmptyTrash'
 
@@ -68,12 +68,6 @@ export function Summary({
   )
 }
 
-const REASON: Record<Unreadable['reason'], string> = {
-  denied: 'Permission denied',
-  missing: 'Gone during the scan',
-  error: 'Read error',
-}
-
 /** The note of a scan that could not read every entry: its totals are low. */
 export function IncompleteScan({ summary }: { summary: ScanSummary }) {
   if (summary.unreadable === 0) {
@@ -96,7 +90,7 @@ export function IncompleteScan({ summary }: { summary: ScanSummary }) {
         <ul className="m-0 grid list-none gap-1 p-0 pt-2 text-sm">
           {summary.unreadable_paths.map((u) => (
             <li key={`${u.operation} ${u.path}`}>
-              <span className="text-muted-foreground">{REASON[u.reason]}:</span>{' '}
+              <span className="text-muted-foreground">{UNREADABLE_REASON[u.reason]}:</span>{' '}
               <code>{u.path}</code>
             </li>
           ))}

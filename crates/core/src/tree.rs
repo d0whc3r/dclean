@@ -40,6 +40,25 @@ pub enum UnreadableReason {
     Error,
 }
 
+impl UnreadableReason {
+    pub fn of(error: &std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::PermissionDenied => Self::Denied,
+            std::io::ErrorKind::NotFound => Self::Missing,
+            _ => Self::Error,
+        }
+    }
+
+    /// The reason in words, in lower case.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Denied => "permission denied",
+            Self::Missing => "gone during the scan",
+            Self::Error => "read error",
+        }
+    }
+}
+
 /// An entry that the scan could not read. Its size is not in the totals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Unreadable {
@@ -53,11 +72,7 @@ impl Unreadable {
         Self {
             path: path.display().to_string(),
             operation,
-            reason: match error.kind() {
-                std::io::ErrorKind::PermissionDenied => UnreadableReason::Denied,
-                std::io::ErrorKind::NotFound => UnreadableReason::Missing,
-                _ => UnreadableReason::Error,
-            },
+            reason: UnreadableReason::of(error),
         }
     }
 }

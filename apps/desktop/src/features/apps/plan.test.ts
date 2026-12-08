@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { canSelect, defaultSelection } from './plan'
 
 function item(path: string, confidence: PlanItem['confidence'], needs_root = false): PlanItem {
-  return { path, size: 1, confidence, needs_root, dev: 1, ino: 1 }
+  return { path, size: 1, confidence, needs_root, dev: 1, ino: 1, partial: null }
 }
 
 describe('defaultSelection', () => {

@@ -1,4 +1,4 @@
-import type { InstalledApp, PlanItem } from '@dclean/api'
+import type { InstalledApp, PartialReason, PlanItem } from '@dclean/api'
 import type { RowSelectionState } from '@tanstack/react-table'
 import { useState } from 'react'
 
@@ -6,7 +6,7 @@ import { DataTable } from '@/components/data-table/DataTable'
 import { useDataTable } from '@/components/data-table/useDataTable'
 import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
-import { canSelect, defaultSelection } from './plan'
+import { canSelect, defaultSelection, partialSentence } from './plan'
 import { PLAN_COLUMNS } from './plan-columns'
 import { PlanActions } from './PlanActions'
 
@@ -16,6 +16,7 @@ export function PlanTable({
   items,
   command,
   running,
+  unreadableDirs,
 }: {
   app: InstalledApp
   items: PlanItem[]
@@ -23,6 +24,8 @@ export function PlanTable({
   command: string | null
   /** A process of the app runs now. */
   running: boolean
+  /** The leftover folders that dclean cannot list. */
+  unreadableDirs: PartialReason[]
 }) {
   // The table changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
@@ -73,6 +76,11 @@ export function PlanTable({
           <span className="measured text-foreground">{command}</span> to remove it.
         </p>
       )}
+      {unreadableDirs.map((dir) => (
+        <p key={dir.path} className="text-muted-foreground">
+          The plan can miss leftovers: {partialSentence(dir)}
+        </p>
+      ))}
       <DataTable label={`Uninstall plan of ${app.name}`} model={model} rowHeight={52} />
       <PlanActions app={app} picked={picked} />
     </>

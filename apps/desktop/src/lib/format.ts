@@ -1,3 +1,5 @@
+import type { UnreadableReason } from '@dclean/api'
+
 const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'] as const
 const STEP = 1024
 
@@ -33,4 +35,11 @@ export function splitPath(path: string): { dir: string; name: string } {
 
 export function sumSizes(items: readonly { size: number }[]): number {
   return items.reduce((total, item) => total + item.size, 0)
+}
+
+/** Why an entry cannot be read, as `UnreadableReason::text` says it in Rust. */
+export const UNREADABLE_REASON: Record<UnreadableReason, string> = {
+  denied: 'Permission denied',
+  missing: 'Gone during the scan',
+  error: 'Read error',
 }

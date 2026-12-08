@@ -6,7 +6,7 @@ import type { DataColumn } from '@/components/data-table/features'
 import { RowJobCell } from '@/components/JobStatus'
 import { formatBytes } from '@/lib/format'
 
-import { CONFIDENCE } from './plan'
+import { CONFIDENCE, partialSentence } from './plan'
 
 /** The columns of an uninstall plan. A row that needs root cannot be selected, and says why. */
 export const PLAN_COLUMNS: DataColumn<PlanItem>[] = [
@@ -50,6 +50,11 @@ export const PLAN_COLUMNS: DataColumn<PlanItem>[] = [
         {row.original.needs_root && (
           <span className="block text-xs text-muted-foreground">
             Needs an administrator. dclean does not run root actions yet.
+          </span>
+        )}
+        {row.original.partial !== null && (
+          <span className="block text-xs text-muted-foreground">
+            Size is at least this: {partialSentence(row.original.partial)}
           </span>
         )}
       </>

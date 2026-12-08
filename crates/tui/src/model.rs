@@ -1642,7 +1642,7 @@ pub(crate) mod tests {
         m
     }
 
-    fn installed(id: &str, scope: Scope) -> InstalledApp {
+    pub(crate) fn installed(id: &str, scope: Scope) -> InstalledApp {
         InstalledApp {
             id: id.into(),
             name: id.into(),
@@ -1666,6 +1666,7 @@ pub(crate) mod tests {
             needs_root,
             dev: 1,
             ino: 1,
+            partial: None,
         }
     }
 
@@ -1720,6 +1721,7 @@ pub(crate) mod tests {
         m.update(Action::App(Event::AppsEnded(dclean_app::AppsEnded {
             apps: u32::try_from(apps.len()).unwrap(),
             partial: 0,
+            unreadable: Vec::new(),
             duration_ms: 1,
         })));
     }
@@ -1761,6 +1763,7 @@ pub(crate) mod tests {
             ],
             command: None,
             running: true,
+            unreadable_dirs: Vec::new(),
         })));
         press(&mut m, "u");
         let confirm = m.confirm.clone().expect("a confirmation");

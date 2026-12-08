@@ -1,9 +1,11 @@
-import { TriangleAlert } from 'lucide-react'
+import type { AppsEnded } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
 import { useEffect, useState } from 'react'
 
 import { formatCount } from '@/lib/format'
 
 import type { AppsRun } from './apps-run'
+import { partialNextStep, reasonText } from './plan'
 
 /** The seconds since `since`, again each second. */
 function useSeconds(since: number): number {
@@ -47,38 +49,45 @@ function Running({ run }: { run: AppsRun }) {
   )
 }
 
-const PARTIAL_SHOWN = 10
-
-/** The first apps whose size is incomplete, with the reason. */
-function Partial({ run }: { run: AppsRun }) {
-  const names = new Map(run.apps.map((app) => [app.path, app.name]))
-  const partial = run.sizes.filter((size) => size.partial !== null)
+/**
+ * One quiet line after a read with incomplete sizes, with a filter that shows only those apps, and
+ * one line for each folder that makes several sizes incomplete. An incomplete size is a fact, not
+ * a risk, so the lines use no warning color.
+ */
+function Incomplete({ ended, onShow }: { ended: AppsEnded; onShow: () => void }) {
+  const sizes = ended.partial === 1 ? '1 size is' : `${formatCount(ended.partial)} sizes are`
   return (
-    <div role="status" className="grid gap-1 text-muted-foreground">
-      <p className="flex items-center gap-2">
-        <TriangleAlert aria-hidden="true" className="size-4 text-primary" />
-        {formatCount(partial.length)} of {formatCount(run.apps.length)} apps have an incomplete
-        size: dclean could not read a folder. The other sizes are complete.
+    <div role="status" className="grid gap-0.5 text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-x-2">
+        <span>
+          {sizes} incomplete: dclean could not read a folder, so ≥ marks a size that can be larger.
+        </span>
+        <Button variant="ghost" size="xs" onClick={onShow}>
+          Show only these
+        </Button>
       </p>
-      <ul className="grid gap-0.5 ps-6 text-xs">
-        {partial.slice(0, PARTIAL_SHOWN).map((size) => (
-          <li key={size.path}>
-            <span className="text-foreground">{names.get(size.path) ?? size.path}</span>:{' '}
-            {size.partial}
-          </li>
-        ))}
-        {partial.length > PARTIAL_SHOWN && (
-          <li>and {formatCount(partial.length - PARTIAL_SHOWN)} more</li>
-        )}
-      </ul>
+      {ended.unreadable.map((folder) => (
+        <p key={folder.path} className="text-xs">
+          <span className="font-mono text-foreground/80">{folder.path}</span> cannot be read (
+          {reasonText(folder.reason)}) for {formatCount(folder.apps)} apps.{' '}
+          {partialNextStep(folder.reason)}
+        </p>
+      ))}
     </div>
   )
 }
 
 /** The progress of the read of the apps while it runs, and its incomplete sizes after it ends. */
-export function AppsProgress({ run }: { run: AppsRun }) {
+export function AppsProgress({
+  run,
+  onShowIncomplete,
+}: {
+  run: AppsRun
+  /** Shows only the apps whose size is incomplete. */
+  onShowIncomplete: () => void
+}) {
   if (run.ended === null) {
     return <Running run={run} />
   }
-  return run.ended.partial > 0 ? <Partial run={run} /> : null
+  return run.ended.partial > 0 ? <Incomplete ended={run.ended} onShow={onShowIncomplete} /> : null
 }

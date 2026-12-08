@@ -32,7 +32,7 @@ export function Apps() {
         dclean moves the app and the leftovers you pick to the Trash, and never removes a system
         app.
       </ViewHead>
-      <AppsProgress run={run} />
+      <AppsProgress run={run} onShowIncomplete={() => setFilter({ ...filter, incomplete: true })} />
       {/* The list keeps the width the user drags it to; the plan takes the rest. */}
       <div className="flex items-start gap-4 max-xl:flex-col">
         <div className="w-[55%] max-w-[75%] min-w-80 resize-x overflow-auto max-xl:w-full max-xl:max-w-none max-xl:resize-none">

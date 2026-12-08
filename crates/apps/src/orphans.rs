@@ -154,7 +154,7 @@ pub fn orphan_leftovers(roots: &Roots) -> OrphanReport {
                 && !apps.iter().any(|a| vendor(&a.id) == vendor(id))
                 && !SHARED_SDKS.iter().any(|p| lower.starts_with(p));
             let (size, partial) = size_of(&path, &meta);
-            incomplete.extend(partial);
+            incomplete.extend(partial.map(|p| p.to_string()));
             items.push(OrphanLeftover {
                 path,
                 location: location.clone(),

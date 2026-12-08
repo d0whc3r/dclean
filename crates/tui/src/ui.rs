@@ -4,8 +4,8 @@ use dclean_app::{
     Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind, ScanOutcome,
     ScanPhase,
 };
-use dclean_apps::{Plan, Scope};
-use dclean_core::{AlertScope, Guard, RuleOrigin, Safety, SizeNote, format_size};
+use dclean_apps::{PartialReason, Plan, Scope};
+use dclean_core::{AlertScope, Guard, RuleOrigin, Safety, SizeNote, UnreadableReason, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -13,7 +13,7 @@ use ratatui::symbols::border;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
-use crate::apps::{scope_word, size_text};
+use crate::apps::{at_least, scope_word, size_text};
 use crate::mcp::mcp_text;
 use crate::model::{CleanupRow, Confirm, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
 use crate::overview::{OverviewRow, sparkline};
@@ -1042,8 +1042,10 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
             }
             add("scope", scope_word(a.scope).to_owned());
             add("path", m.path(&a.path.to_string_lossy()));
-            if let Some(why) = m.app_size(a).and_then(|s| s.partial.as_deref()) {
-                lines.push(Line::from(format!("Size incomplete: {}", clean(why))).yellow());
+            if let Some(why) = m.app_size(a).and_then(|s| s.partial.as_ref()) {
+                lines.push(
+                    Line::from(format!("Size is at least this: {}", partial_text(why))).dim(),
+                );
             }
             if a.scope == Scope::System {
                 lines.push(Line::from("Protected: part of the OS, never removed.").red());
@@ -1108,7 +1110,13 @@ fn apps_table<'a>(
                 cells.push(Cell::from(measured(size.and_then(|s| s.app_bytes))));
                 cells.push(Cell::from(measured(size.map(|s| s.leftover_bytes))));
             }
-            cells.push(Cell::from(measured(size.map(|_| m.app_total(a)))));
+            let total = size_text(size.map(|_| m.app_total(a)));
+            cells.push(Cell::from(match size.and_then(|s| s.partial.as_ref()) {
+                // The measured size is a floor: a folder could not be read.
+                Some(_) => Line::from(vec![Span::from(at_least(m.ascii)).dim(), Span::from(total)])
+                    .right_aligned(),
+                None => Line::from(total).right_aligned(),
+            }));
             let scope = Span::from(scope_word(a.scope));
             cells.push(Cell::from(match a.scope {
                 Scope::System => scope.red(),
@@ -1126,7 +1134,7 @@ fn apps_table<'a>(
             vec!["app", "total", "scope"],
             vec![
                 Constraint::Fill(1),
-                Constraint::Length(10),
+                Constraint::Length(12),
                 Constraint::Length(6),
             ],
         )
@@ -1137,7 +1145,7 @@ fn apps_table<'a>(
                 Constraint::Fill(1),
                 Constraint::Length(10),
                 Constraint::Length(10),
-                Constraint::Length(10),
+                Constraint::Length(12),
                 Constraint::Length(6),
                 Constraint::Length(7),
             ],
@@ -1152,6 +1160,16 @@ fn apps_table<'a>(
         format_size(total)
     );
     (title, header, widths, rows)
+}
+
+/// Why a size is incomplete, with the next step on macOS when the cause is a permission.
+fn partial_text(why: &PartialReason) -> String {
+    let next = if cfg!(target_os = "macos") && why.reason == UnreadableReason::Denied {
+        "; give the terminal Full Disk Access to count it"
+    } else {
+        ""
+    };
+    format!("{}{next}", clean(&why.to_string()))
 }
 
 /// The uninstall plan in the details pane: the warning, the items, and the key.
@@ -1175,6 +1193,12 @@ fn plan_lines(m: &Model, plan: &Plan, lines: &mut Vec<Line<'static>>) {
             format!("{:?}", i.confidence).to_lowercase(),
             m.path(&i.path.to_string_lossy())
         )));
+        if let Some(why) = &i.partial {
+            lines.push(Line::from(format!("          at least: {}", partial_text(why))).dim());
+        }
+    }
+    for why in &plan.unreadable_dirs {
+        lines.push(Line::from(format!("Leftovers can be missing: {}", partial_text(why))).dim());
     }
     if let Some(cmd) = &plan.command {
         lines.push(Line::from(format!("Remove with: {}", clean(cmd))).dim());
@@ -1813,6 +1837,7 @@ mod tests {
             needs_root: false,
             dev: 1,
             ino: 1,
+            partial: None,
         };
         m.update(Action::Loaded(Loaded::Plan(dclean_apps::Plan {
             app: m.current_app().cloned().expect("the Editor app"),
@@ -1822,6 +1847,7 @@ mod tests {
             ],
             command: None,
             running: true,
+            unreadable_dirs: Vec::new(),
         })));
         let text = draw(&mut m, 110, 24);
         for want in [
@@ -1906,24 +1932,89 @@ mod tests {
     }
 
     #[test]
-    fn apps_progress_reports_partial_sizes_at_the_end() {
+    fn tui_app_partial_end_counts_the_sizes_and_names_a_shared_folder_once() {
         let mut m = Model::new("/home/u".into(), true, false);
         m.update(Action::Tab(Tab::Apps));
         m.update(Action::App(dclean_app::Event::AppsStarted(Vec::new())));
         m.update(Action::App(dclean_app::Event::AppsEnded(
             dclean_app::AppsEnded {
                 apps: 3,
-                partial: 1,
+                partial: 2,
+                unreadable: vec![dclean_app::AppsUnreadable {
+                    path: "/c".into(),
+                    reason: UnreadableReason::Denied,
+                    apps: 2,
+                }],
                 duration_ms: 5,
             },
         )));
-        let screen = draw(&mut m, 100, 20);
+        let screen = draw(&mut m, 120, 20);
 
         assert!(!screen.contains("measuring"), "{screen}");
         assert!(
-            screen.contains("1 of 3 apps have an incomplete size"),
+            screen.contains("2 of 3 app sizes are incomplete (>=); /c cannot be read for 2 apps"),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn tui_app_partial_marks_the_size_and_shows_the_reason_in_the_details() {
+        let reason = PartialReason {
+            path: "/home/u/Library/Caches/com.example.big".into(),
+            reason: UnreadableReason::Denied,
+            more: 0,
+        };
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Tab(Tab::Apps));
+        let mut size = crate::model::tests::app_size("/Applications/Big.app", Some(1 << 20), 0);
+        size.partial = Some(reason.clone());
+        let complete = crate::model::tests::app_size("/Applications/Small.app", Some(10 << 10), 0);
+        crate::model::tests::read_apps(
+            &mut m,
+            &[
+                crate::model::tests::installed("Big", Scope::User),
+                crate::model::tests::installed("Small", Scope::User),
+            ],
+            &[size, complete],
+        );
+        m.update(Action::Enter);
+        let item = |path: &str| dclean_apps::PlanItem {
+            path: path.into(),
+            size: 1 << 20,
+            confidence: dclean_apps::Confidence::High,
+            needs_root: false,
+            dev: 1,
+            ino: 1,
+            partial: None,
+        };
+        let mut leftover = item("/home/u/Library/Caches/com.example.big");
+        leftover.partial = Some(reason);
+        m.update(Action::Loaded(Loaded::Plan(dclean_apps::Plan {
+            app: m.current_app().cloned().expect("the Big app"),
+            items: vec![item("/Applications/Big.app"), leftover],
+            command: None,
+            running: false,
+            unreadable_dirs: Vec::new(),
+        })));
+        let screen = draw(&mut m, 160, 24);
+
+        assert!(screen.contains(">=1.0 MiB user"), "{screen}");
+        let end = |text: &str| {
+            let line = screen.lines().find(|l| l.contains(text)).expect(text);
+            line.rfind(text).unwrap() + text.len()
+        };
+        assert_eq!(
+            end(">=1.0 MiB"),
+            end("10.0 KiB"),
+            "the totals end at the same column: {screen}"
+        );
+        for want in [
+            "Size is at least this: cannot",
+            "(permission denied)",
+            "at least: cannot read",
+        ] {
+            assert!(screen.contains(want), "{want}: {screen}");
+        }
     }
 
     #[test]

@@ -1,4 +1,8 @@
+import type { PartialReason } from '@dclean/api'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@dclean/ui/components/tooltip'
+
 import { SOURCE_LABEL, type AppRow } from './filters'
+import { partialSentence } from './plan'
 
 /** The name of an app over its version (or its id) and its kind, as a button that opens the plan. */
 export function AppName({ app, onOpen }: { app: AppRow; onOpen: (app: AppRow) => void }) {
@@ -28,5 +32,24 @@ export function AppPath({ path }: { path: string }) {
     >
       <bdi>{path}</bdi>
     </span>
+  )
+}
+
+/**
+ * The muted "at least" mark before an incomplete size. Hover and keyboard focus open the reason,
+ * which is also its accessible name.
+ */
+export function AtLeast({ partial }: { partial: PartialReason }) {
+  const reason = `At least this size: the real size can be larger. ${partialSentence(partial)}`
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<button type="button" aria-label={reason} />}
+        className="relative z-10 cursor-help rounded-sm px-0.5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        ≥
+      </TooltipTrigger>
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
   )
 }
