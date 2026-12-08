@@ -1,4 +1,5 @@
 import type { RuleView } from '@dclean/api'
+import { Checkbox } from '@dclean/ui/components/checkbox'
 import { Switch } from '@dclean/ui/components/switch'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
@@ -20,6 +21,32 @@ const ORIGIN_COLUMN: DataColumn<RuleView> = {
   cell: ({ row }) => <OriginBadge rule={row.original} />,
 }
 
+const SELECT_COLUMN: DataColumn<RuleView> = {
+  id: 'select',
+  meta: { label: 'Select' },
+  size: 40,
+  enableResizing: false,
+  enableHiding: false,
+  enableSorting: false,
+  header: ({ table }) => (
+    <Checkbox
+      aria-label="Select all shown rules"
+      // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
+      checked={table.getIsAllPageRowsSelected()}
+      indeterminate={table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()}
+      onCheckedChange={(on) => table.toggleAllPageRowsSelected(on)}
+    />
+  ),
+  cell: ({ row }) => (
+    <Checkbox
+      aria-label={`Select the rule ${row.original.name}`}
+      // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
+      checked={row.getIsSelected()}
+      onCheckedChange={(checked) => row.toggleSelected(checked)}
+    />
+  ),
+}
+
 function actionsColumn(onEdit: OnEdit): DataColumn<RuleView> {
   return {
     id: 'actions',
@@ -38,6 +65,7 @@ export function ruleColumns(
   onEdit: OnEdit,
 ): DataColumn<RuleView>[] {
   return [
+    SELECT_COLUMN,
     {
       id: 'enabled',
       header: () => <span className="sr-only">Enabled</span>,

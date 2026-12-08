@@ -133,6 +133,16 @@ pub struct RuleTest {
     pub bytes: u64,
     /// The largest matches, at most 100.
     pub paths: Vec<RuleMatch>,
+    /// Why the rule finds nothing, only when `count` is 0.
+    pub notes: Vec<String>,
+    /// Each absolute path of the rule below the home folder, with its `~/` form.
+    pub home_paths: Vec<HomePath>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct HomePath {
+    pub path: String,
+    pub portable: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

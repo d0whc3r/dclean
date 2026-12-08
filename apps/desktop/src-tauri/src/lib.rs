@@ -211,8 +211,18 @@ async fn test_rule(app: State<'_, App>, rule: Rule) -> Result<RuleTest, AppError
 
 #[tauri::command]
 #[specta::specta]
-async fn export_rule(app: State<'_, App>, id: String) -> Result<String, AppError> {
-    blocking(&app, move |a| a.export_rule(&id)).await
+async fn export_rules(
+    app: State<'_, App>,
+    ids: Vec<String>,
+    path: Option<String>,
+) -> Result<String, AppError> {
+    blocking(&app, move |a| a.export_rules(&ids, path.as_deref())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn rule_draft_from(app: State<'_, App>, path: String) -> Result<Rule, AppError> {
+    blocking(&app, move |a| a.rule_draft_from(&path)).await
 }
 
 #[tauri::command]
@@ -306,7 +316,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             delete_rule,
             approve_rule,
             test_rule,
-            export_rule,
+            export_rules,
+            rule_draft_from,
             import_rules,
             get_config,
             disk_usage,

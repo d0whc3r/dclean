@@ -212,6 +212,11 @@ struct RuleIdArgs {
 }
 
 #[derive(Deserialize)]
+struct ExportArgs {
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
 struct TextArgs {
     text: String,
 }
@@ -357,7 +362,9 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "open_rule_docs" => reply(app.open_rule_docs(&args::<RuleIdArgs>(value)?.id)?),
         "approve_rule" => reply(app.approve_rule(&args::<RuleIdArgs>(value)?.id)?),
         "test_rule" => reply(app.test_rule(&args::<RuleArgs>(value)?.rule)?),
-        "export_rule" => reply(app.export_rule(&args::<RuleIdArgs>(value)?.id)?),
+        // The browser downloads the text: the HTTP route never writes a file.
+        "export_rules" => reply(app.export_rules(&args::<ExportArgs>(value)?.ids, None)?),
+        "rule_draft_from" => reply(app.rule_draft_from(&args::<PathArgs>(value)?.path)?),
         "import_rules" => reply(app.import_rules(&args::<TextArgs>(value)?.text)?),
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage(args::<DiskArgs>(value)?.path.as_deref())?),

@@ -230,16 +230,23 @@ fn event_loop(
         };
         if let Some(action) = action {
             for effect in model.update(action) {
-                match effect {
-                    Effect::EditRule { id, clone } => {
-                        let loaded = edit_rule(terminal, input, app, &id, clone)?;
-                        let saved = matches!(loaded, Loaded::Info(_));
-                        let _ = tx.send(Msg::Loaded(loaded));
-                        if saved {
-                            perform(Effect::Load(Load::Rules), app, tx);
-                        }
+                let draft = match effect {
+                    Effect::NewRule(path) => app.rule_draft_from(&path),
+                    Effect::EditRule { id, clone: true } => app.rule(&id).map(|rule| Rule {
+                        id: format!("{id}-copy"),
+                        ..rule
+                    }),
+                    Effect::EditRule { id, .. } => app.rule(&id),
+                    effect => {
+                        perform(effect, app, tx);
+                        continue;
                     }
-                    effect => perform(effect, app, tx),
+                };
+                let loaded = edit_rule(terminal, input, app, draft)?;
+                let saved = matches!(loaded, Loaded::Info(_));
+                let _ = tx.send(Msg::Loaded(loaded));
+                if saved {
+                    perform(Effect::Load(Load::Rules), app, tx);
                 }
             }
             dirty = true;
@@ -280,8 +287,8 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(test) => send(Loaded::RuleTest(id, test)),
                     Err(e) => error(e),
                 },
-                // The event loop runs it: the editor needs the terminal.
-                Effect::EditRule { .. } => {}
+                // The event loop runs them: the editor needs the terminal.
+                Effect::EditRule { .. } | Effect::NewRule(_) => {}
                 Effect::Exclude(items) => {
                     for (path, kind) in items {
                         if let Err(e) = app.exclude_path(&path, kind) {
@@ -321,27 +328,15 @@ struct Input {
     paused: Arc<AtomicBool>,
 }
 
-/// Opens the rule `id` as TOML in the editor of the user and saves the result. A clone starts
-/// with the id `<id>-copy`. An unchanged text saves nothing.
+/// Opens `draft` as TOML in the editor of the user and saves the result: an existing rule, its
+/// clone, or a new rule from a folder. An unchanged or empty text saves nothing.
 fn edit_rule(
     terminal: &mut DefaultTerminal,
     input: &Input,
     app: &App,
-    id: &str,
-    clone: bool,
+    draft: Result<Rule, AppError>,
 ) -> Result<Loaded> {
-    let before = app.rule(id).and_then(|rule| {
-        let rule = if clone {
-            Rule {
-                id: format!("{id}-copy"),
-                ..rule
-            }
-        } else {
-            rule
-        };
-        Ok(rule_toml(&rule)?)
-    });
-    let before = match before {
+    let (before, id) = match draft.and_then(|rule| Ok((rule_toml(&rule)?, rule.id))) {
         Ok(text) => text,
         Err(e) => return Ok(Loaded::Error(e.message)),
     };
@@ -352,7 +347,7 @@ fn edit_rule(
         execute!(stdout(), DisableMouseCapture)?;
     }
     ratatui::restore();
-    let edited = edit_in_editor(&before, id);
+    let edited = edit_in_editor(&before, &id);
     *terminal = ratatui::init();
     if input.mouse {
         execute!(stdout(), EnableMouseCapture)?;
@@ -360,7 +355,7 @@ fn edit_rule(
     input.paused.store(false, Ordering::Relaxed);
     terminal.clear()?;
     let saved = edited.and_then(|after| {
-        if after == before {
+        if after == before || after.trim().is_empty() {
             return Ok(Loaded::Error("no change, nothing saved".into()));
         }
         let mut rules = parse_rules(&after)?;

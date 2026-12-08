@@ -237,7 +237,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
                 "j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit"
             }
             Tab::Explorer => {
-                "1-7 tab  j/k move  Enter open  h back  s sort  / filter  ? help  q quit"
+                "1-7 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
             }
             Tab::Cleanup | Tab::Caches => {
                 "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
@@ -1245,7 +1245,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
     );
 }
 
-const HELP: [(&str, &str); 21] = [
+const HELP: [(&str, &str); 22] = [
     ("1-7, Tab", "switch tab"),
     ("j/k, arrows", "move"),
     ("Enter, l", "open folder, details, plan, or an Overview row"),
@@ -1263,6 +1263,7 @@ const HELP: [(&str, &str); 21] = [
     ("S, u", "apps: system apps, uninstall"),
     ("o, t", "rules: origin filter, test"),
     ("A, e, C", "rules: approve, edit, clone"),
+    ("n", "explorer: rule from folder"),
     ("Esc", "close, or stop the scan"),
     ("?", "this help"),
     ("q, Ctrl+C", "quit"),

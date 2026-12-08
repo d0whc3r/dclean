@@ -14,11 +14,14 @@ const api = vi.hoisted(() => ({
   saveRule: vi.fn(() => Promise.resolve(null)),
   deleteRule: vi.fn(() => Promise.resolve(null)),
   approveRule: vi.fn(() => Promise.resolve(null)),
-  exportRule: vi.fn(() => Promise.resolve('')),
+  exportRules: vi.fn(() => Promise.resolve('')),
+  saveRules: vi.fn(() => Promise.resolve(true)),
   importRules: vi.fn(() => Promise.resolve([])),
   setRuleEnabled: vi.fn(() => Promise.resolve(null)),
 }))
 vi.mock('@dclean/api', () => ({ api }))
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { warning: vi.fn() }))
+vi.mock('sonner', () => ({ toast }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -104,6 +107,29 @@ describe('RuleWorkspace', () => {
       expect(document.body.textContent).toContain('is the home folder')
     })
     expect(api.saveRule).not.toHaveBeenCalled()
+  })
+
+  it('exports the selected rules and warns about a rule with a clean command', async () => {
+    const rules = [view('cargo', { clean_cmd: 'cargo clean' }), view('myzig', { origin: 'custom' })]
+    render(<RuleWorkspace rules={rules} />)
+    const exportButton = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Export selected',
+    )
+    expect(exportButton?.disabled).toBe(true)
+    const all = document.querySelector<HTMLElement>('[aria-label="Select all shown rules"]')
+    act(() => {
+      all?.click()
+    })
+    click('Export selected')
+    await vi.waitFor(() => {
+      expect(api.saveRules).toHaveBeenCalledWith(['cargo', 'myzig'])
+    })
+    await vi.waitFor(() => {
+      expect(toast.warning).toHaveBeenCalledWith(
+        expect.stringContaining('cargo has a clean command'),
+      )
+    })
+    expect(toast.warning.mock.calls[0]?.[0]).toContain('loads only from rules.d')
   })
 
   it('asks before it deletes a custom rule, and names the rule', async () => {

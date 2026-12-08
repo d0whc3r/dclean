@@ -63,6 +63,22 @@ export function draftFromRule(rule: RuleView, mode: EditorMode): Draft {
   }
 }
 
+/** The draft of a new cache rule from `rule_draft_from`. */
+export function draftFromCacheRule(rule: Rule): Draft {
+  return {
+    ...blankDraft(),
+    kind: 'cache',
+    id: rule.id,
+    name: rule.name,
+    ecosystem: rule.ecosystem ?? '',
+    safety: rule.safety,
+    paths: (rule.paths ?? []).join('\n'),
+    clean_cmd: rule.clean_cmd ?? '',
+    restore: rule.restore ?? '',
+    enabled: rule.enabled ?? true,
+  }
+}
+
 /** The entries of a list field, one per line or comma, without blanks. */
 export function splitList(text: string): string[] {
   return text

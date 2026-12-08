@@ -182,12 +182,13 @@ Commands:
   enable   Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`
   disable  Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`
   add      Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml
+  new      Draft a cache rule for a folder, edit it in $VISUAL or $EDITOR, and save it when it is valid
   clone    Copy a rule under a new id. The same id makes an override of a built-in rule
   edit     Edit a rule as TOML in $VISUAL or $EDITOR, and save it when it is valid
   test     Show what a draft rule from a TOML file (or stdin) finds now, and write nothing
   remove   Remove a custom or proposed rule, or reset an override to the built-in rule
   approve  Switch on a rule that the MCP server proposed, and move it to rules.d/<id>.toml
-  export   Print a rule as the TOML of a file in rules.d
+  export   Print rules as the TOML of one rule file, or write it to a file
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -237,6 +238,19 @@ Arguments:
 Options:
       --json
   -h, --help  Print help
+```
+
+#### `dclean rules new`
+
+```text
+Draft a cache rule for a folder, edit it in $VISUAL or $EDITOR, and save it when it is valid
+
+Usage: dclean rules new [OPTIONS] --from <FROM>
+
+Options:
+      --from <FROM>  The folder that the rule cleans
+      --print        Print the draft as TOML and write nothing, as in `dclean rules new --from ~/.cache/tool --print`
+  -h, --help         Print help
 ```
 
 #### `dclean rules clone`
@@ -315,16 +329,17 @@ Options:
 #### `dclean rules export`
 
 ```text
-Print a rule as the TOML of a file in rules.d
+Print rules as the TOML of one rule file, or write it to a file
 
-Usage: dclean rules export [OPTIONS] <ID>
+Usage: dclean rules export [OPTIONS] <IDS>...
 
 Arguments:
-  <ID>
+  <IDS>...
 
 Options:
+      --output <OUTPUT>  Write the TOML to this file
       --json
-  -h, --help  Print help
+  -h, --help             Print help
 ```
 
 ### `dclean history`

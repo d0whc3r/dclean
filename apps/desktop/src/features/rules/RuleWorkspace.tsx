@@ -1,17 +1,23 @@
 import type { RuleView } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
+import type { RowSelectionState } from '@tanstack/react-table'
 import { useCallback, useState } from 'react'
 
 import { blankDraft, draftFromRule, type EditorMode } from './draft'
+import { ExportRules } from './ExportRules'
 import { NO_FILTER, type RuleFilter } from './filters'
 import { ImportRules } from './ImportRules'
 import { RuleEditor, type Editing } from './RuleEditor'
 import { RuleTabs } from './RuleTabs'
 
-/** The rules table with its filters, New rule, Import TOML, the proposals banner, and the editor. */
+/**
+ * The rules table with its filters and selection, New rule, Import TOML, Export selected, the
+ * proposals banner, and the editor.
+ */
 export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
   const [filter, setFilter] = useState<RuleFilter>(NO_FILTER)
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [selection, setSelection] = useState<RowSelectionState>({})
   const onEdit = useCallback(
     (rule: RuleView, mode: EditorMode) => setEditing({ draft: draftFromRule(rule, mode), mode }),
     [],
@@ -22,6 +28,7 @@ export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => setEditing({ draft: blankDraft(), mode: 'new' })}>New rule</Button>
         <ImportRules />
+        <ExportRules rules={rules.filter((rule) => selection[rule.id])} />
       </div>
       {proposed > 0 && (
         <div
@@ -38,7 +45,14 @@ export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
           </Button>
         </div>
       )}
-      <RuleTabs rules={rules} filter={filter} onFilter={setFilter} onEdit={onEdit} />
+      <RuleTabs
+        rules={rules}
+        filter={filter}
+        onFilter={setFilter}
+        onEdit={onEdit}
+        selection={selection}
+        onSelection={setSelection}
+      />
       <RuleEditor editing={editing} onClose={() => setEditing(null)} />
     </>
   )

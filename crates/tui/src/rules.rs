@@ -1,4 +1,7 @@
-//! The actions of the Rules tab: the origin filter, approve, test, edit, clone, and delete.
+//! The actions of the Rules tab: the origin filter, approve, test, edit, clone, and delete, and a
+//! new rule from a folder of the Explorer.
+
+use std::path::PathBuf;
 
 use dclean_app::{RuleTest, RuleView};
 use dclean_core::{RuleOrigin, format_size};
@@ -32,11 +35,16 @@ pub fn describe_test(id: &str, test: &RuleTest) -> String {
     if !test.scanned {
         return format!("{id}: scan first, a project rule matches the scanned tree");
     }
-    format!(
+    let mut line = format!(
         "{id} finds {} folders, {}",
         test.count,
         format_size(test.bytes)
-    )
+    );
+    for note in &test.notes {
+        line.push_str("; ");
+        line.push_str(note);
+    }
+    line
 }
 
 impl Model {
@@ -87,6 +95,20 @@ impl Model {
             }],
             None => Vec::new(),
         }
+    }
+
+    /// Drafts a new rule for the selected folder of the Explorer, in the editor of the user.
+    pub(crate) fn new_rule(&mut self) -> Vec<Effect> {
+        let Some(entry) = self.current().map(|i| &self.entries[i]) else {
+            return Vec::new();
+        };
+        if !entry.is_dir {
+            self.message = Some("a rule starts from a folder".into());
+            return Vec::new();
+        }
+        let mut path: PathBuf = self.crumbs.iter().map(|c| c.name.as_str()).collect();
+        path.push(&entry.name);
+        vec![Effect::NewRule(path.display().to_string())]
     }
 
     /// Asks before the file of the selected user rule goes, or says why it cannot.

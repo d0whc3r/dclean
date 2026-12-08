@@ -131,6 +131,8 @@ pub enum Effect {
         id: String,
         clone: bool,
     },
+    /// Opens a draft cache rule for the folder at this path in the editor of the user.
+    NewRule(String),
     /// The uninstall plan of the app with this id.
     PlanApp(String),
 }
@@ -240,6 +242,7 @@ pub enum Action {
     EditRule,
     CloneRule,
     DeleteRule,
+    NewRule,
     ToggleSystem,
     Uninstall,
     /// A character typed into the filter or a confirmation.
@@ -681,6 +684,7 @@ impl Model {
         }
         let rules = self.tab == Tab::Rules && !self.jobs_focus;
         let apps = self.tab == Tab::Apps && !self.jobs_focus;
+        let explorer = self.tab == Tab::Explorer && !self.jobs_focus;
         Some(match key.code {
             KeyCode::Char('S') if apps => Action::ToggleSystem,
             KeyCode::Char('u') if apps => Action::Uninstall,
@@ -690,6 +694,7 @@ impl Model {
             KeyCode::Char('e') if rules => Action::EditRule,
             KeyCode::Char('C') if rules => Action::CloneRule,
             KeyCode::Char('D') if rules => Action::DeleteRule,
+            KeyCode::Char('n') if explorer => Action::NewRule,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Char(c @ '1'..='7') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
             KeyCode::Tab => Action::NextTab,
@@ -887,6 +892,7 @@ impl Model {
             Action::EditRule => return self.edit_rule(false),
             Action::CloneRule => return self.edit_rule(true),
             Action::DeleteRule => self.ask_delete_rule(),
+            Action::NewRule => return self.new_rule(),
             Action::ToggleSystem => self.toggle_system(),
             Action::Uninstall => self.ask_uninstall(),
             Action::Command => self.ask(JobAction::Command),
@@ -1693,6 +1699,8 @@ pub(crate) mod tests {
                 count: 2,
                 bytes: 2048,
                 paths: Vec::new(),
+                notes: Vec::new(),
+                home_paths: Vec::new(),
             },
         )));
         assert_eq!(m.message.as_deref(), Some("node finds 2 folders, 2.0 KiB"));
@@ -1786,6 +1794,19 @@ pub(crate) mod tests {
             vec![Effect::Load(Load::Children(0))]
         );
         assert_eq!(m.crumbs.len(), 1);
+    }
+
+    #[test]
+    fn explorer_new_rule_key_drafts_a_rule_for_the_selected_folder() {
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Explorer));
+        assert_eq!(
+            press(&mut m, "n"),
+            vec![Effect::NewRule("/home/u/code".into())]
+        );
+        m.update(Action::Down);
+        assert!(press(&mut m, "n").is_empty(), "a file is not a folder");
+        assert!(m.message.as_deref().unwrap().contains("folder"));
     }
 
     #[test]

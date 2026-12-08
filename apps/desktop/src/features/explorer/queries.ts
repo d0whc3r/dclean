@@ -16,7 +16,10 @@ function pathQuery(node: number) {
   return queryOptions({ queryKey: ['path', node], queryFn: () => api.nodePath(node) })
 }
 
-/** The summary of the last scan, and the children and the path of a folder of that scan. */
+/**
+ * The summary of the last scan, and the children, the crumbs, and the absolute path of a folder of
+ * that scan.
+ */
 export function useFolder(node: number) {
   const summary = useQuery(stateQuery).data?.summary
   const children = useQuery({
@@ -27,7 +30,9 @@ export function useFolder(node: number) {
       throwWhenEmpty(error, query) && !(error instanceof ApiError && error.kind === 'server'),
   })
   const crumbs = useQuery({ ...pathQuery(node), enabled: summary != null }).data ?? []
-  return { summary, children, crumbs }
+  const here = crumbs.at(-1)
+  const path = here === undefined ? null : childPath(crumbs.slice(0, -1), here.name)
+  return { summary, children, crumbs, path }
 }
 
 /** The section that cleans each entry of the folder of `crumbs`, for the row actions. */

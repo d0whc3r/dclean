@@ -9,7 +9,7 @@ import { formatCount } from '@/lib/format'
 import { filterRules, type RuleFilter } from './filters'
 import type { OnEdit } from './RuleActions'
 import { RuleFilters } from './RuleFilters'
-import { RuleTable } from './RuleTable'
+import { RuleTable, type Selection } from './RuleTable'
 
 type Group = 'found' | 'other'
 
@@ -33,7 +33,9 @@ export function RuleTabs({
   filter,
   onFilter,
   onEdit,
-}: {
+  selection,
+  onSelection,
+}: Selection & {
   rules: RuleView[]
   filter: RuleFilter
   onFilter: (filter: RuleFilter) => void
@@ -64,7 +66,7 @@ export function RuleTabs({
         </div>
         <TabsContent value="found" className="p-4">
           {found.length > 0 ? (
-            <RuleTable rules={found} onEdit={onEdit} />
+            <RuleTable rules={found} {...{ onEdit, selection, onSelection }} />
           ) : (
             <p className="m-0 text-muted-foreground">
               No rule found anything yet. Scan a folder, or open Tool caches to measure the caches.
@@ -72,7 +74,7 @@ export function RuleTabs({
           )}
         </TabsContent>
         <TabsContent value="other" className="p-4">
-          <RuleTable rules={other} onEdit={onEdit} />
+          <RuleTable rules={other} {...{ onEdit, selection, onSelection }} />
         </TabsContent>
       </Tabs>
     </Card>

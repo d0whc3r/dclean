@@ -7,7 +7,14 @@ import { useEffect, useState } from 'react'
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 
 import { ExplorerList } from './ExplorerList'
-import { Crumbs, ExplorerOptions, Kbd, MissingFolder, TreemapKey } from './ExplorerParts'
+import {
+  Crumbs,
+  ExplorerOptions,
+  FolderRule,
+  Kbd,
+  MissingFolder,
+  TreemapKey,
+} from './ExplorerParts'
 import { useEntryLinks, useFolder } from './queries'
 import { Treemap, type ColorBy } from './Treemap'
 
@@ -28,7 +35,7 @@ export function Explorer() {
       void navigate({ search: { node: target }, replace: true })
     }
   }, [target, navigate])
-  const { summary, children, crumbs } = useFolder(node)
+  const { summary, children, crumbs, path: folder } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
   const [active, setActive] = useState(0)
@@ -61,6 +68,7 @@ export function Explorer() {
         <h1 className="sr-only">Explorer</h1>
         <Crumbs crumbs={crumbs} />
         <div className="flex-1" />
+        <FolderRule path={folder} />
         <ExplorerOptions
           artifactsOnly={artifactsOnly}
           onArtifactsOnly={setArtifactsOnly}

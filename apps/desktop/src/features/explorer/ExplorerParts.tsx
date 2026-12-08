@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react'
 import { Fragment } from 'react'
 
 import { RuleCell, StateBlock } from '@/components/data'
+import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 
 import type { ColorBy } from './Treemap'
 
@@ -35,6 +36,11 @@ export function Crumbs({ crumbs }: { crumbs: PathCrumb[] }) {
       ))}
     </nav>
   )
+}
+
+/** "New rule from this folder" for the folder at `path`, once its path is known. */
+export function FolderRule({ path }: { path: string | null }) {
+  return path === null ? null : <NewRuleFromFolder path={path} />
 }
 
 export function TreemapKey({ colorBy, entries }: { colorBy: ColorBy; entries: TreeEntry[] }) {

@@ -1,4 +1,5 @@
 import { api, type Rule } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -19,9 +20,16 @@ function useDebounced<T>(value: T, ms: number): T {
 
 /**
  * What the draft rule finds now, from `test_rule`: a project rule in the last scan, a cache rule
- * on disk. The app checks the rule first, so an invalid draft shows the reason here.
+ * on disk. The app checks the rule first, so an invalid draft shows the reason here. It explains a
+ * zero match, and offers the `~/` form of each path below the home folder.
  */
-export function RulePreview({ rule }: { rule: Rule }) {
+export function RulePreview({
+  rule,
+  onUsePortable,
+}: {
+  rule: Rule
+  onUsePortable: (path: string, portable: string) => void
+}) {
   const draft = useDebounced(rule, PREVIEW_DELAY_MS)
   const test = useQuery({
     queryKey: ['rule-test', draft],
@@ -56,8 +64,33 @@ export function RulePreview({ rule }: { rule: Rule }) {
               </li>
             ))}
           </ul>
+          {test.data.count === 0 && (
+            <ul className="m-0 grid gap-0.5 p-0 text-muted-foreground">
+              {test.data.notes.map((note) => (
+                <li key={note} className="list-none">
+                  {note}
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       )}
+      {test.data?.home_paths.map(({ path, portable }) => (
+        <span key={path} className="flex flex-wrap items-center gap-2 text-primary">
+          <span className="min-w-0 break-all">
+            <span className="measured">{path}</span> works only for this user. Write it as{' '}
+            <span className="measured">{portable}</span> to share the rule.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onUsePortable(path, portable)}
+          >
+            Use ~/
+          </Button>
+        </span>
+      ))}
     </div>
   )
 }

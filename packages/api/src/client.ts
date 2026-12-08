@@ -2,7 +2,7 @@
 // desktop app, HTTP and Server-Sent Events when `dclean web` serves the UI (docs/api.md).
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { check } from '@tauri-apps/plugin-updater'
 
@@ -258,6 +258,27 @@ function subscribe<K extends EventType>(
   return () => source.removeEventListener('message', handler)
 }
 
+async function saveRules(ids: string[]): Promise<boolean> {
+  if (isTauri()) {
+    const path = await save({
+      defaultPath: 'dclean-rules.toml',
+      filters: [{ name: 'TOML', extensions: ['toml'] }],
+    })
+    if (path === null) {
+      return false
+    }
+    await call<string>('export_rules', { ids, path })
+    return true
+  }
+  const text = await call<string>('export_rules', { ids })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/toml' }))
+  link.download = 'dclean-rules.toml'
+  link.click()
+  URL.revokeObjectURL(link.href)
+  return true
+}
+
 /** One async method per operation of docs/api.md, and its events. */
 export const api = {
   getState: () => call<AppState>('get_state'),
@@ -289,7 +310,17 @@ export const api = {
   openRuleDocs: (id: string) => call<null>('open_rule_docs', { id }),
   approveRule: (id: string) => call<null>('approve_rule', { id }),
   testRule: (rule: Rule) => call<RuleTest>('test_rule', { rule }),
-  exportRule: (id: string) => call<string>('export_rule', { id }),
+  /** The TOML of the rules `ids`. */
+  exportRules: (ids: string[]) =>
+    call<string>('export_rules', isTauri() ? { ids, path: null } : { ids }),
+  /**
+   * Saves the TOML of the rules `ids`: the native save dialog and a write by the app in the
+   * desktop app, a download of `dclean-rules.toml` in the browser. False when the dialog is
+   * cancelled.
+   */
+  saveRules: (ids: string[]) => saveRules(ids),
+  /** A draft cache rule for the folder at `path`, for the rule editor. */
+  ruleDraftFrom: (path: string) => call<Rule>('rule_draft_from', { path }),
   importRules: (text: string) => call<string[]>('import_rules', { text }),
   getConfig: () => call<ConfigView>('get_config'),
   diskUsage: (path: string | null = null) => call<DiskUsage>('disk_usage', { path }),

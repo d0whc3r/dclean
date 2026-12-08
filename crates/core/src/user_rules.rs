@@ -15,8 +15,13 @@ use crate::rules::{
 
 /// The TOML text of `rule`, in the form of a file in `rules.d`.
 pub fn rule_toml(rule: &Rule) -> Result<String, Error> {
+    rules_toml(std::slice::from_ref(rule))
+}
+
+/// The TOML text of `rules`, one `[[rule]]` table each.
+pub fn rules_toml(rules: &[Rule]) -> Result<String, Error> {
     let file = RuleFile {
-        rule: vec![rule.clone()],
+        rule: rules.to_vec(),
     };
     toml::to_string_pretty(&file).map_err(|e| Error::Other(e.to_string()))
 }

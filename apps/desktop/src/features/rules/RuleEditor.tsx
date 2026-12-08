@@ -10,7 +10,7 @@ import {
 } from '@dclean/ui/components/dialog'
 import { useState } from 'react'
 
-import { ruleFromDraft, type Draft, type EditorMode } from './draft'
+import { ruleFromDraft, splitList, type Draft, type EditorMode } from './draft'
 import { useRuleChange } from './rule-actions'
 import { RuleFields } from './RuleFields'
 import { RulePreview } from './RulePreview'
@@ -71,7 +71,17 @@ function EditorBody({ editing, onClose }: { editing: Editing; onClose: () => voi
         set={(patch) => setDraft((current) => ({ ...current, ...patch }))}
         idLocked={editing.mode === 'edit'}
       />
-      <RulePreview rule={rule} />
+      <RulePreview
+        rule={rule}
+        onUsePortable={(path, portable) =>
+          setDraft((current) => ({
+            ...current,
+            paths: splitList(current.paths)
+              .map((entry) => (entry === path ? portable : entry))
+              .join('\n'),
+          }))
+        }
+      />
       {save.isError && (
         <p role="alert" className="m-0 text-sm text-destructive">
           The rule was not saved: {save.error.message}

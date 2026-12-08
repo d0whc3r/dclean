@@ -30,7 +30,8 @@ export const commands = {
 	deleteRule: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("delete_rule", { id }, options)),
 	approveRule: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("approve_rule", { id }, options)),
 	testRule: (rule: Rule, options?: InvokeOptions) => typedError<RuleTest, AppError>(__TAURI_INVOKE("test_rule", { rule }, options)),
-	exportRule: (id: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("export_rule", { id }, options)),
+	exportRules: (ids: string[], path: string | null, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("export_rules", { ids, path }, options)),
+	ruleDraftFrom: (path: string, options?: InvokeOptions) => typedError<Rule, AppError>(__TAURI_INVOKE("rule_draft_from", { path }, options)),
 	importRules: (text: string, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("import_rules", { text }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (path: string | null, options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", { path }, options)),
@@ -338,6 +339,11 @@ export type HistoryFilter = {
 
 export type HistoryMethod = "trash" | "delete" | "command";
 
+export type HomePath = {
+	path: string,
+	portable: string,
+};
+
 export type InstalledApp = {
 	/**  The bundle id on macOS, the name of the desktop file without `.desktop` on Linux. */
 	id: string,
@@ -533,6 +539,10 @@ export type RuleTest = {
 	bytes: number,
 	/**  The largest matches, at most 100. */
 	paths: RuleMatch[],
+	/**  Why the rule finds nothing, only when `count` is 0. */
+	notes: string[],
+	/**  Each absolute path of the rule below the home folder, with its `~/` form. */
+	home_paths: HomePath[],
 };
 
 export type RuleView = {

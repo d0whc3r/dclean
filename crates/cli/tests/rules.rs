@@ -166,3 +166,83 @@ fn an_error_in_a_package_fails_the_rule_load_and_names_the_package() {
     assert!(stderr.contains(&pkg.display().to_string()), "{stderr}");
     assert!(stderr.contains("schema 2 is not supported"), "{stderr}");
 }
+
+#[test]
+fn new_from_print_writes_nothing_and_an_unchanged_or_empty_draft_saves_nothing() {
+    let dir = temp("new-from");
+    let folder = dir.join("projects/web/zig-out").display().to_string();
+
+    let print = rules(&dir, &["new", "--from", &folder, "--print"], "", &[]);
+    assert!(print.status.success(), "{print:?}");
+    let draft = String::from_utf8_lossy(&print.stdout);
+    assert!(draft.contains("id = \"zig-out\""), "{draft}");
+    assert!(draft.contains("safety = \"caution\""), "{draft}");
+
+    for editor in ["true", "cp /dev/null"] {
+        let new = rules(&dir, &["new", "--from", &folder], "", &[("VISUAL", editor)]);
+        assert!(new.status.success(), "{new:?}");
+        assert!(
+            String::from_utf8_lossy(&new.stdout).contains("nothing saved"),
+            "{new:?}"
+        );
+    }
+    assert!(!rules_d(&dir).exists(), "a draft was saved");
+
+    let new = rules(
+        &dir,
+        &["new", "--from", &folder],
+        "",
+        &[("VISUAL", "sed -i.bak s/TODO.*\\\"/zig\\ build\\\"/")],
+    );
+    assert!(new.status.success(), "{new:?}");
+    assert!(rules_d(&dir).join("zig-out.toml").is_file());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn new_from_a_missing_path_fails_with_the_path() {
+    let dir = temp("new-from-missing");
+    let gone = dir.join("gone").display().to_string();
+    let new = rules(&dir, &["new", "--from", &gone, "--print"], "", &[]);
+    assert_eq!(new.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&new.stderr).contains(&gone),
+        "{new:?}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn export_several_rules_to_a_file_and_warn_about_a_clean_cmd() {
+    let dir = temp("export");
+    assert!(rules(&dir, &["add"], ZIG, &[]).status.success());
+    let file = dir.join("exported.toml");
+    let out = rules(
+        &dir,
+        &[
+            "export",
+            "myzig",
+            "cargo",
+            "--output",
+            &file.display().to_string(),
+        ],
+        "",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("id = \"myzig\"") && text.contains("id = \"cargo\""),
+        "{text}"
+    );
+    assert_eq!(text.matches("[[rule]]").count(), 2, "{text}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("cargo has a clean_cmd") && !stderr.contains("myzig"),
+        "{stderr}"
+    );
+
+    let unknown = rules(&dir, &["export", "myzig", "nope", "--json"], "", &[]);
+    assert_eq!(unknown.status.code(), Some(1));
+    fs::remove_dir_all(dir).unwrap();
+}

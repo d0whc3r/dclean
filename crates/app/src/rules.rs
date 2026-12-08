@@ -1,11 +1,13 @@
 //! The rules: their list with origin, and the changes of the rule files in `rules.d`.
 
+use std::path::{Path, PathBuf};
+
 use dclean_core::{
-    Rule, all_rules, approve_rule, cache_candidates, delete_rule, parse_rules, project_candidates,
-    rule_toml, save_rule, sourced_rules,
+    Config, Rule, Safety, all_rules, approve_rule, cache_candidates, delete_rule, expand_home,
+    parse_rules, portable_home, project_candidates, rules_toml, save_rule, sourced_rules,
 };
 
-use crate::{App, AppError, RuleKind, RuleMatch, RuleTest, RuleView};
+use crate::{App, AppError, HomePath, RuleKind, RuleMatch, RuleTest, RuleView};
 
 /// The most matching paths that a [`RuleTest`] lists; the count and the bytes cover all of them.
 const TEST_PATHS_SHOWN: usize = 100;
@@ -91,9 +93,80 @@ impl App {
         self.rules_changed(&[id])
     }
 
-    /// The TOML text of a rule, in the form of a file in `rules.d`.
-    pub fn export_rule(&self, id: &str) -> Result<String, AppError> {
-        Ok(rule_toml(&self.rule(id)?)?)
+    /// The TOML text of the rules `ids`, one `[[rule]]` table each. With `path`, it also writes
+    /// the text to that file. An unknown id fails before the write.
+    pub fn export_rules(&self, ids: &[String], path: Option<&str>) -> Result<String, AppError> {
+        if ids.is_empty() {
+            return Err(AppError::new("give at least one rule id"));
+        }
+        let config = self.lock().config.rules.clone();
+        let all = all_rules(&self.rules_dir(), &config)?;
+        let rules = ids
+            .iter()
+            .map(|id| {
+                all.iter()
+                    .find(|r| &r.id == id)
+                    .cloned()
+                    .ok_or_else(|| AppError::new(format!("no rule with the id {id}")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let text = rules_toml(&rules)?;
+        if let Some(path) = path {
+            let file = expand_home(path);
+            std::fs::write(&file, &text)
+                .map_err(|e| AppError::new(format!("{}: {e}", file.display())))?;
+        }
+        Ok(text)
+    }
+
+    /// A draft cache rule for the folder at `path`, for the author to complete. Refuses a path that
+    /// is not absolute, does not exist, or is a symlink.
+    pub fn rule_draft_from(&self, path: &str) -> Result<Rule, AppError> {
+        let fail = |why: &str| Err(AppError::new(format!("{path}: {why}")));
+        let folder: PathBuf = Path::new(path).components().collect();
+        if !folder.is_absolute() {
+            return fail("not an absolute path");
+        }
+        match std::fs::symlink_metadata(&folder) {
+            Err(_) => return fail("does not exist"),
+            Ok(meta) if meta.is_symlink() => return fail("is a symlink"),
+            Ok(_) => {}
+        }
+        let name = folder
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let id: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .take(64)
+            .collect();
+        let rule = Rule {
+            id,
+            name,
+            ecosystem: String::new(),
+            safety: Safety::Caution,
+            markers: Vec::new(),
+            dirs: Vec::new(),
+            paths: vec![portable_home(&folder).unwrap_or_else(|| folder.display().to_string())],
+            clean_cmd: None,
+            docs_url: None,
+            restore: "TODO: say how this folder comes back after a cleanup.".into(),
+            enabled: true,
+            min_age_days: 0,
+            min_size: 0,
+            keep_newest: 0,
+            command_only: false,
+        };
+        rule.validate()?;
+        Ok(rule)
     }
 
     /// Saves each rule of a TOML text. Checks every rule before it writes the first one.
@@ -114,6 +187,7 @@ impl App {
     pub fn test_rule(&self, rule: &Rule) -> Result<RuleTest, AppError> {
         rule.validate()?;
         let draft = std::slice::from_ref(rule);
+        let config = self.lock().config.clone();
         let (found, scanned) = if rule.is_project_rule() {
             let st = self.lock();
             match &st.tree {
@@ -123,9 +197,30 @@ impl App {
                 None => (Vec::new(), false),
             }
         } else {
-            let config = self.lock().config.clone();
             (cache_candidates(draft, &config), true)
         };
+        let notes = if !found.is_empty() || !scanned {
+            Vec::new()
+        } else if rule.is_project_rule() {
+            vec![format!(
+                "the last scan has no folder named {} next to {}",
+                rule.dirs.join(" or "),
+                rule.markers.join(" or ")
+            )]
+        } else {
+            cache_notes(rule, &config)
+        };
+        let home_paths = rule
+            .paths
+            .iter()
+            .filter_map(|p| {
+                let portable = portable_home(Path::new(p)).filter(|_| p.starts_with('/'))?;
+                Some(HomePath {
+                    path: p.clone(),
+                    portable,
+                })
+            })
+            .collect();
         Ok(RuleTest {
             scanned,
             count: found.len() as u64,
@@ -138,6 +233,8 @@ impl App {
                     bytes: c.size,
                 })
                 .collect(),
+            notes,
+            home_paths,
         })
     }
 
@@ -158,6 +255,52 @@ impl App {
         (self.0.emit)(crate::Event::StateUpdated(state));
         Ok(())
     }
+}
+
+/// Why the cache rule `rule` finds nothing: each path that is missing, is a symlink, is a glob
+/// without a match, or is excluded by the config, and the matches that the size or age skip.
+fn cache_notes(rule: &Rule, config: &Config) -> Vec<String> {
+    let mut notes = Vec::new();
+    for path in &rule.paths {
+        let Some((pattern, found)) = rule.expand_path(path) else {
+            continue;
+        };
+        let real: Vec<PathBuf> = found
+            .into_iter()
+            .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() || m.is_file()))
+            .collect();
+        if pattern.to_string_lossy().contains('*') {
+            if real.is_empty() {
+                notes.push(format!("{path}: the glob matches no folder or file"));
+            }
+        } else {
+            match std::fs::symlink_metadata(&pattern) {
+                Err(_) => notes.push(format!("{path}: does not exist")),
+                Ok(meta) if meta.is_symlink() => {
+                    notes.push(format!("{path}: is a symlink, which a rule never follows"));
+                }
+                Ok(_) if real.is_empty() => {
+                    notes.push(format!("{path}: a folder on its way is a symlink"));
+                }
+                Ok(_) => {}
+            }
+        }
+        if !real.is_empty() && real.iter().all(|p| config.is_excluded(p)) {
+            notes.push(format!(
+                "{path}: is under [protected] or ignored in the config"
+            ));
+        }
+    }
+    let kept = rule
+        .global_paths()
+        .filter(|p| !config.is_excluded(p))
+        .count();
+    if kept > 0 {
+        notes.push(format!(
+            "{kept} matches exist, but min_age_days or min_size skip all of them"
+        ));
+    }
+    notes
 }
 
 #[cfg(test)]
@@ -234,7 +377,11 @@ mod tests {
         let saved = view(&app, "myzig").unwrap();
         assert_eq!(saved.origin, RuleOrigin::Custom);
         assert_eq!(saved.file.as_deref(), Some("myzig.toml"));
-        assert!(app.export_rule("myzig").unwrap().contains("id = \"myzig\""));
+        assert!(
+            app.export_rules(&["myzig".into()], None)
+                .unwrap()
+                .contains("id = \"myzig\"")
+        );
 
         let cargo = Rule {
             safety: Safety::Dangerous,
@@ -361,6 +508,176 @@ mod tests {
         assert_eq!(app.import_rules(&text).unwrap(), vec!["myodin".to_string()]);
         assert!(view(&app, "myodin").is_some());
         assert!(app.import_rules("[[rule]]\nid = \"x\"").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_draft_from_a_home_folder_is_a_cache_rule_with_a_tilde_path() {
+        let (dir, app) = fixture("draft");
+        let base = expand_home("~/.cache").join(format!("dclean-draft-{}", std::process::id()));
+        let folder = base.join("My Cache_1");
+        fs::create_dir_all(&folder).unwrap();
+        let draft = app.rule_draft_from(&folder.display().to_string());
+        fs::remove_dir_all(&base).unwrap();
+        let draft = draft.unwrap();
+        assert_eq!(draft.id, "my-cache-1");
+        assert_eq!(draft.name, "My Cache_1");
+        assert_eq!(draft.safety, Safety::Caution);
+        assert!(draft.enabled && !draft.restore.is_empty() && draft.markers.is_empty());
+        assert_eq!(
+            draft.paths,
+            vec![format!(
+                "~/.cache/dclean-draft-{}/My Cache_1",
+                std::process::id()
+            )]
+        );
+        draft.validate().unwrap();
+
+        let outside = dir.canonicalize().unwrap().join("projects/web/zig-out");
+        let draft = app.rule_draft_from(&outside.display().to_string()).unwrap();
+        assert_eq!(draft.paths, vec![outside.display().to_string()]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_draft_refuses_a_missing_relative_or_symlink_path() {
+        let (dir, app) = fixture("draft-refused");
+        let dir = dir.canonicalize().unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(dir.join("projects"), &link).unwrap();
+        for (path, why) in [
+            (dir.join("gone").display().to_string(), "does not exist"),
+            ("projects/web".to_string(), "not an absolute path"),
+            (link.display().to_string(), "is a symlink"),
+        ] {
+            let error = app.rule_draft_from(&path).unwrap_err().message;
+            assert!(error.contains(&path) && error.contains(why), "{error}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A cache rule of `paths`.
+    fn cache(paths: Vec<String>) -> Rule {
+        Rule {
+            id: "mycache".into(),
+            markers: vec![],
+            dirs: vec![],
+            paths,
+            ..zig()
+        }
+    }
+
+    #[test]
+    fn test_rule_notes_a_missing_path_a_glob_without_match_and_the_skipped_matches() {
+        let (dir, app) = fixture("notes");
+        let dir = dir.canonicalize().unwrap();
+        let missing = dir.join("gone/cache").display().to_string();
+        let glob = dir.join("projects/web/*.nothing").display().to_string();
+        let test = app
+            .test_rule(&cache(vec![missing.clone(), glob.clone()]))
+            .unwrap();
+        assert_eq!(test.count, 0);
+        assert_eq!(
+            test.notes,
+            vec![
+                format!("{missing}: does not exist"),
+                format!("{glob}: the glob matches no folder or file"),
+            ]
+        );
+
+        let big = Rule {
+            min_size: 1 << 40,
+            ..cache(vec![dir.join("projects/web/zig-out").display().to_string()])
+        };
+        let test = app.test_rule(&big).unwrap();
+        assert_eq!(test.count, 0);
+        assert!(test.notes[0].contains("min_size skip"), "{:?}", test.notes);
+
+        let found = app
+            .test_rule(&cache(vec![
+                dir.join("projects/web/zig-out").display().to_string(),
+            ]))
+            .unwrap();
+        assert_eq!((found.count, found.notes.len()), (1, 0));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn test_rule_notes_a_project_rule_without_a_match_in_the_last_scan() {
+        let (dir, app) = fixture("notes-project");
+        app.scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        let none = Rule {
+            dirs: vec!["out".into()],
+            ..zig()
+        };
+        let test = app.test_rule(&none).unwrap();
+        assert_eq!(test.count, 0);
+        assert_eq!(
+            test.notes,
+            vec!["the last scan has no folder named out next to build.zig".to_string()]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn test_rule_lists_a_home_path_with_its_portable_form() {
+        let (dir, app) = fixture("home-paths");
+        let home = expand_home("~").join("dclean-no-such-folder/cache");
+        let other = dir.canonicalize().unwrap().join("projects/web/zig-out");
+        let paths = vec![home.display().to_string(), other.display().to_string()];
+        let test = app.test_rule(&cache(paths)).unwrap();
+        assert_eq!(
+            test.home_paths,
+            vec![HomePath {
+                path: home.display().to_string(),
+                portable: "~/dclean-no-such-folder/cache".into(),
+            }]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn export_rules_round_trip_through_rules_files() {
+        let (dir, app) = fixture("export");
+        let web = dir.canonicalize().unwrap().join("projects/web");
+        let logs = Rule {
+            ecosystem: "web".into(),
+            safety: Safety::Caution,
+            docs_url: Some("https://example.com/logs".into()),
+            min_age_days: 7,
+            min_size: 1024,
+            keep_newest: 1,
+            ..cache(vec![web.join("*").display().to_string()])
+        };
+        app.save_rule(&zig()).unwrap();
+        app.save_rule(&logs).unwrap();
+        let file = dir.join("exported.toml");
+        let ids = vec!["myzig".to_string(), "mycache".to_string()];
+        let text = app
+            .export_rules(&ids, Some(&file.display().to_string()))
+            .unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+
+        let mut config = Config::default();
+        config.rules.files = vec![file.display().to_string()];
+        config.rules.approved = ids;
+        let loaded = App::new(config, dir.join("fresh"), Arc::new(|_| {}));
+        assert_eq!(loaded.rule("myzig").unwrap(), zig());
+        assert_eq!(loaded.rule("mycache").unwrap(), logs);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn export_rules_fails_on_an_unknown_id_and_writes_no_file() {
+        let (dir, app) = fixture("export-unknown");
+        let file = dir.join("exported.toml");
+        let ids = vec!["cargo".to_string(), "no-such-rule".to_string()];
+        let error = app
+            .export_rules(&ids, Some(&file.display().to_string()))
+            .unwrap_err();
+        assert!(error.message.contains("no-such-rule"), "{}", error.message);
+        assert!(!file.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }

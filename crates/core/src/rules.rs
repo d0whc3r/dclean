@@ -110,6 +110,17 @@ impl Rule {
         })
     }
 
+    /// The absolute pattern of `path`, a path of this rule, and the entries that it names now,
+    /// before the symlink and `keep_newest` filters of [`Rule::global_paths`]. `None` for a path
+    /// that [`Rule::validate`] refuses.
+    pub fn expand_path(&self, path: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
+        let home = crate::expand_home("~");
+        let pattern =
+            global_rule_path(path, self.keep_newest, &home, |name| std::env::var_os(name)).ok()?;
+        let found = expand_glob(&pattern);
+        Some((pattern, found))
+    }
+
     /// True when the rule file enables the rule and `disabled` does not list it.
     pub fn is_on(&self, disabled: &[String]) -> bool {
         self.enabled && !disabled.contains(&self.id)

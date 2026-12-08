@@ -23,7 +23,9 @@ use rules::load_rules;
 pub use rules::{Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules};
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{ReadOp, Tree, Unreadable, UnreadableReason, scan, scan_with};
-pub use user_rules::{approve_rule, delete_rule, parse_rules, proposed_file, rule_toml, save_rule};
+pub use user_rules::{
+    approve_rule, delete_rule, parse_rules, proposed_file, rule_toml, rules_toml, save_rule,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -68,6 +70,13 @@ pub fn expand_home(path: &str) -> PathBuf {
         None if path == "~" => home(),
         None => PathBuf::from(path),
     }
+}
+
+/// The `~/` form of an absolute `path` below the home directory, the inverse of [`expand_home`].
+pub fn portable_home(path: &Path) -> Option<String> {
+    let home = expand_home("~");
+    let rest = path.strip_prefix(&home).ok()?;
+    (home.is_absolute() && !rest.as_os_str().is_empty()).then(|| format!("~/{}", rest.display()))
 }
 
 /// Formats a byte count with binary units, for example "1.5 GiB".

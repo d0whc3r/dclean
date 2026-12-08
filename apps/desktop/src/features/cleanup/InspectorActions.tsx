@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query'
 import { EyeOff, FolderOpen, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
 import { JobDetails } from '@/components/JobStatus'
+import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 import { splitPath } from '@/lib/format'
 import { usePathJob } from '@/lib/job-queries'
 
@@ -60,6 +61,7 @@ export function InspectorActions(props: InspectorActionsProps) {
           <EyeOff aria-hidden="true" />
           Ignore this folder
         </Button>
+        <NewRuleFromFolder path={candidate.path} variant="ghost" className="w-full justify-start" />
         {candidate.project !== null && (
           <Button
             variant="ghost"

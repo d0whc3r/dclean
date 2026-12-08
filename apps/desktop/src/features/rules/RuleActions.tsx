@@ -29,7 +29,7 @@ const REMOVAL = {
 
 async function copyToml(id: string) {
   try {
-    await navigator.clipboard.writeText(await api.exportRule(id))
+    await navigator.clipboard.writeText(await api.exportRules([id]))
     toast(`Copied the TOML of the rule ${id}.`)
   } catch (error) {
     toast(`The TOML was not copied: ${error instanceof Error ? error.message : String(error)}`)
