@@ -29,6 +29,7 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     docs_url: null,
     restore: 'npm install',
     project: path.replace(/\/[^/]+$/u, ''),
+    guard: null,
     ...extra,
   }
 }

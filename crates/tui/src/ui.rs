@@ -5,7 +5,7 @@ use dclean_app::{
     ScanPhase,
 };
 use dclean_apps::{Plan, Scope};
-use dclean_core::{AlertScope, RuleOrigin, Safety, SizeNote, format_size};
+use dclean_core::{AlertScope, Guard, RuleOrigin, Safety, SizeNote, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -722,7 +722,11 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                     cells.push(Cell::from(Span::from(word).fg(color)));
                                     cells.push(Cell::from(clean(&c.rule_name)));
                                 }
-                                cells.push(Cell::from(format!("  {}", m.path(&c.path))));
+                                cells.push(Cell::from(format!(
+                                    "  {}{}",
+                                    m.path(&c.path),
+                                    guard_tag(c)
+                                )));
                                 cells
                             }
                         })
@@ -747,7 +751,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                 cells.push(Cell::from(Span::from(word).fg(color)));
                                 cells.push(Cell::from(clean(&c.rule_name)));
                             }
-                            cells.push(Cell::from(m.path(&c.path)));
+                            cells.push(Cell::from(format!("{}{}", m.path(&c.path), guard_tag(c))));
                             cells
                         })
                         .collect()
@@ -994,6 +998,9 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
                 add("command", clean(cmd));
             }
             add("restore", clean(&c.restore));
+            if let Some(why) = c.guard.as_ref().and_then(Guard::describe) {
+                add("guard", clean(&why));
+            }
             add("path", m.path(&c.path));
         }
         (Tab::Rules, Some(i)) => {
@@ -1354,6 +1361,16 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
             .block(block),
         rect,
     );
+}
+
+/// The mark of a candidate that a bulk selection skips, empty when it has none.
+fn guard_tag(c: &Candidate) -> &'static str {
+    match c.guard {
+        Some(Guard::Tracked { .. }) => " [tracked]",
+        Some(Guard::Busy { .. }) => " [busy]",
+        Some(Guard::Unknown { .. }) => " [unknown]",
+        Some(Guard::Clear) | None => "",
+    }
 }
 
 /// The reclaimable bytes of `c`, with `~` when they are an estimate.
@@ -2014,5 +2031,80 @@ mod tests {
         );
         assert!(!cancelled.contains("node_modules"));
         assert!(failed.contains("Scan failed: /home/u: gone"), "{failed}");
+    }
+
+    #[test]
+    fn artifact_guard_tui_marks_explains_and_bulk_skips() {
+        let mut m = scanned();
+        let mut tracked = candidate("/home/u/code/web/node_modules", "Node.js", 4 << 30, None);
+        tracked.guard = Some(Guard::Tracked {
+            count: 2,
+            examples: vec![
+                "web/node_modules/a.js".into(),
+                "web/node_modules/b.js".into(),
+            ],
+        });
+        let mut busy = candidate("/home/u/code/dclean/target", "Cargo", 3 << 30, None);
+        busy.guard = Some(Guard::Busy {
+            tool: "cargo".into(),
+            scope: "/home/u/code/dclean/target/debug/.cargo-lock".into(),
+        });
+        let mut unknown = candidate("/home/u/tmp/app/node_modules", "Node.js", 2 << 30, None);
+        unknown.guard = Some(Guard::Unknown {
+            reason: "not in a Git repository".into(),
+        });
+        let mut clear = candidate("/home/u/code/api/node_modules", "Node.js", 1 << 30, None);
+        clear.guard = Some(Guard::Clear);
+        let mut candidates = vec![tracked, busy, unknown, clear];
+        for c in &mut candidates {
+            c.project = std::path::Path::new(&c.path)
+                .parent()
+                .map(|p| p.display().to_string());
+        }
+        let stale = candidates
+            .iter()
+            .map(|c| dclean_app::StaleProject {
+                project: c.project.clone().unwrap_or_default(),
+                cleanable_bytes: c.size,
+                days_unchanged: 90,
+            })
+            .collect();
+        m.update(Action::Loaded(Loaded::Candidates(candidates)));
+        m.update(Action::Loaded(Loaded::Analysis(Box::new(
+            dclean_app::Analysis {
+                stale,
+                ..dclean_app::Analysis::default()
+            },
+        ))));
+        m.update(Action::Tab(Tab::Cleanup));
+
+        let text = draw(&mut m, 160, 30);
+        press(&mut m, "a");
+        let all = m.marked.clone();
+        press(&mut m, "a");
+        press(&mut m, "S");
+        let safe = m.marked.clone();
+        press(&mut m, "S");
+        press(&mut m, "T");
+        let stale = m.marked.clone();
+        press(&mut m, "T");
+        // Group by rule: the Node.js group holds the tracked, unknown, and clear candidates.
+        press(&mut m, "ggg");
+        let group_targets: Vec<String> = m.targets().iter().map(|c| c.path.clone()).collect();
+        press(&mut m, " ");
+        let group_mark = m.marked.clone();
+
+        for mark in ["[tracked]", "[busy]", "[unknown]"] {
+            assert!(text.contains(mark), "{mark}: {text}");
+        }
+        // The details pane wraps the evidence.
+        assert!(text.contains("guard: Git tracks 2 file(s) in"), "{text}");
+        let only_clear =
+            std::collections::BTreeSet::from(["/home/u/code/api/node_modules".to_owned()]);
+        assert_eq!(all, only_clear);
+        assert_eq!(safe, only_clear);
+        assert_eq!(stale, only_clear);
+        assert_eq!(group_targets, ["/home/u/code/api/node_modules"]);
+        assert_eq!(group_mark, only_clear);
     }
 }

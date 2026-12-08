@@ -1,6 +1,6 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::{AlertScope, Config, McpConfig, RuleOrigin, Safety, SizeNote};
+use dclean_core::{AlertScope, Config, Guard, McpConfig, RuleOrigin, Safety, SizeNote};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -137,6 +137,17 @@ pub struct Candidate {
     pub restore: String,
     /// The project folder of a project candidate; null for a global cache.
     pub project: Option<String>,
+    /// Project artifact: Git-tracked files in it, a build or install that uses it, or why the
+    /// check could not run. Null for a global cache and a worktree entry.
+    pub guard: Option<Guard>,
+}
+
+impl Candidate {
+    /// False when Git tracks files in it, a tool uses it, or the check could not run: a bulk
+    /// selection skips it.
+    pub fn bulk_selectable(&self) -> bool {
+        self.guard.as_ref().is_none_or(|g| *g == Guard::Clear)
+    }
 }
 
 /// The sizes of a selection of candidates, measured together: a repeated or nested path counts

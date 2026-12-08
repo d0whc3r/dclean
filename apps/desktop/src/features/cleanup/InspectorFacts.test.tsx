@@ -25,6 +25,7 @@ const CARGO: Candidate = {
   docs_url: 'https://doc.rust-lang.org/cargo/commands/cargo-clean.html',
   restore: 'cargo build',
   project: '/p/app',
+  guard: null,
 }
 
 afterEach(() => vi.unstubAllGlobals())

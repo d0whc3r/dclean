@@ -1,6 +1,7 @@
 mod clean;
 mod config;
 mod duplicates;
+mod guard;
 mod measure;
 mod rules;
 mod trash;
@@ -22,6 +23,7 @@ pub use duplicates::{
     DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,
     DuplicatesReport, HardLinkSet, find_duplicates, verify_duplicate,
 };
+pub use guard::{Guard, artifact_guard, set_guards};
 pub use measure::{
     Measure, RunError, SizeNote, local_snapshots, measure, measure_paths, mount_point,
     run_with_timeout,
@@ -66,6 +68,22 @@ impl Error {
             message: err.to_string(),
         }
     }
+}
+
+/// `base`, the `git` program, made safe for a scanned repository: the Git variables of the
+/// environment cannot point it to another repository, and `core.fsmonitor` of the repository
+/// config cannot run a program.
+pub(crate) fn git_command(mut base: std::process::Command) -> std::process::Command {
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        base.env_remove(var);
+    }
+    base.args(["-c", "core.fsmonitor=false"]);
+    base
 }
 
 /// Replaces a leading "~/" (or a lone "~") with the home directory.

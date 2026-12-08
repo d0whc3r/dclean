@@ -5,6 +5,7 @@ import { Boundary } from '@/components/Failure'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, splitPath } from '@/lib/format'
 
+import { ArtifactGuard } from './ArtifactGuard'
 import { InspectorActions, type InspectorActionsProps } from './InspectorActions'
 import { InspectorFacts } from './InspectorFacts'
 
@@ -34,6 +35,7 @@ function InspectorBody(props: InspectorProps) {
           </>
         )}
       </div>
+      <ArtifactGuard guard={candidate.guard} />
       <InspectorFacts candidate={candidate} />
       <hr className="m-0 border-0 border-t" />
       <InspectorActions {...props} />

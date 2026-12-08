@@ -56,6 +56,7 @@ const CACHE: Candidate = {
   docs_url: null,
   restore: 'cargo fetch',
   project: null,
+  guard: null,
 }
 
 const api = vi.hoisted(() => ({

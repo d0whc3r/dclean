@@ -593,7 +593,8 @@ impl Model {
         self.selected[self.tab.index()] = sel.min(n.saturating_sub(1));
     }
 
-    /// The marked candidates of the current tab, or the selected one (or group) when none is marked.
+    /// The marked candidates of the current tab, or the selected one when none is marked. For a
+    /// group, the items that a bulk selection takes.
     pub fn targets(&self) -> Vec<&Candidate> {
         let list = self.list();
         let marked: Vec<&Candidate> = list
@@ -605,9 +606,11 @@ impl Model {
         }
         if self.is_grouped_cleanup() {
             return match self.current_cleanup_row() {
-                Some(CleanupRow::Group { indices, .. }) => {
-                    indices.into_iter().map(|i| &list[i]).collect()
-                }
+                Some(CleanupRow::Group { indices, .. }) => indices
+                    .into_iter()
+                    .map(|i| &list[i])
+                    .filter(|c| c.bulk_selectable())
+                    .collect(),
                 Some(CleanupRow::Item(i)) => vec![&list[i]],
                 None => Vec::new(),
             };
@@ -878,7 +881,9 @@ impl Model {
                     let paths: Vec<String> = self
                         .visible()
                         .iter()
-                        .map(|&i| self.list()[i].path.clone())
+                        .map(|&i| &self.list()[i])
+                        .filter(|c| c.bulk_selectable())
+                        .map(|c| c.path.clone())
                         .collect();
                     self.toggle_mark_paths(&paths);
                 }
@@ -889,7 +894,7 @@ impl Model {
                         .visible()
                         .iter()
                         .map(|&i| &self.list()[i])
-                        .filter(|c| c.safety == Safety::Safe)
+                        .filter(|c| c.safety == Safety::Safe && c.bulk_selectable())
                         .map(|c| c.path.clone())
                         .collect();
                     self.toggle_mark_paths(&paths);
@@ -901,7 +906,7 @@ impl Model {
                         .visible()
                         .iter()
                         .map(|&i| &self.list()[i])
-                        .filter(|c| self.is_stale(c))
+                        .filter(|c| c.bulk_selectable() && self.is_stale(c))
                         .map(|c| c.path.clone())
                         .collect();
                     if paths.is_empty() {
@@ -1085,7 +1090,9 @@ impl Model {
                 Some(CleanupRow::Group { indices, .. }) => {
                     let paths: Vec<String> = indices
                         .into_iter()
-                        .map(|i| self.candidates[i].path.clone())
+                        .map(|i| &self.candidates[i])
+                        .filter(|c| c.bulk_selectable())
+                        .map(|c| c.path.clone())
                         .collect();
                     self.toggle_mark_paths(&paths);
                 }
@@ -1562,6 +1569,7 @@ pub(crate) mod tests {
             docs_url: None,
             restore: "npm install".into(),
             project: None,
+            guard: None,
         }
     }
 
@@ -2279,6 +2287,7 @@ pub(crate) mod tests {
             docs_url: None,
             restore: "next build".into(),
             project: Some("/home/u/code/dclean".into()),
+            guard: None,
         });
         m.update(Action::Loaded(Loaded::Candidates(candidates)));
         m.update(Action::Tab(Tab::Cleanup));

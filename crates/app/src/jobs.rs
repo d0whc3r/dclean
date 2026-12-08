@@ -673,4 +673,118 @@ mod tests {
         assert!(unknown.unwrap_err().message.contains("no job 999"));
         assert!(ended.unwrap_err().message.contains("already ended"));
     }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    /// The error of each job of `items`, after it ends.
+    fn refusals(app: &App, items: Vec<JobRequest>) -> Vec<Option<String>> {
+        let ids: Vec<u32> = app.start_jobs(items).iter().map(|j| j.id).collect();
+        let ended = app.wait_jobs(&ids, |_| {});
+        ids.iter()
+            .map(|id| ended.iter().find(|j| j.id == *id).unwrap().error.clone())
+            .collect()
+    }
+
+    #[test]
+    fn artifact_guard_job_refuses_tracked_files_and_a_build_that_started_after_the_review() {
+        let s = setup("guard", 1, "true");
+        let repo = s.dir.canonicalize().unwrap().join("repo");
+        fs::create_dir_all(repo.join("web/node_modules")).unwrap();
+        fs::write(repo.join("web/package.json"), "{}").unwrap();
+        fs::write(repo.join("web/node_modules/fixture.js"), vec![1u8; 8192]).unwrap();
+        fs::create_dir_all(repo.join("crate/target/debug")).unwrap();
+        fs::write(repo.join("crate/Cargo.toml"), "").unwrap();
+        fs::write(repo.join("crate/target/debug/.cargo-lock"), "").unwrap();
+        fs::write(repo.join("crate/target/debug/out"), vec![1u8; 8192]).unwrap();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["add", "web"]);
+        git(&repo, &["commit", "-qm", "init"]);
+        let modules = s
+            .app
+            .add_candidate(&repo.join("web/node_modules").display().to_string());
+        let target = s
+            .app
+            .add_candidate(&repo.join("crate/target").display().to_string());
+        let (modules, target) = (modules.unwrap(), target.unwrap());
+
+        // The review saw an idle target; a build takes the lock before the cleanup starts.
+        let build = fs::File::open(repo.join("crate/target/debug/.cargo-lock")).unwrap();
+        build.lock_shared().unwrap();
+        let refused: Vec<Option<String>> = [
+            item(&modules.path, JobAction::Trash),
+            item(&modules.path, JobAction::Delete),
+            item(&target.path, JobAction::Delete),
+            item(&target.path, JobAction::Command),
+        ]
+        .into_iter()
+        .flat_map(|one| refusals(&s.app, vec![one]))
+        .collect();
+        let direct = s
+            .app
+            .clean(std::slice::from_ref(&target.path), Method::Delete);
+        drop(build);
+        // A process that another test forks holds a copy of the lock until its exec.
+        let lock = repo.join("crate/target/debug/.cargo-lock");
+        wait_until("the build lock is free", || {
+            fs::File::open(&lock).unwrap().try_lock().is_ok()
+        });
+        let kept = Path::new(&modules.path).exists() && Path::new(&target.path).exists();
+        // Outside Git the guard is unknown: a direct cleanup still runs.
+        let unknown = refusals(&s.app, vec![item(&s.paths[0], JobAction::Delete)]);
+        let idle = refusals(&s.app, vec![item(&target.path, JobAction::Delete)]);
+        let target_gone = !Path::new(&target.path).exists();
+        stop_all(&s);
+
+        assert!(
+            matches!(
+                modules.guard,
+                Some(dclean_core::Guard::Tracked { count: 1, .. })
+            ),
+            "{:?}",
+            modules.guard
+        );
+        assert_eq!(target.guard, Some(dclean_core::Guard::Clear));
+        for error in &refused[..2] {
+            let error = error.as_deref().unwrap();
+            assert!(
+                error.contains(
+                    "Git tracks 1 file(s) in it, for example web/node_modules/fixture.js"
+                ),
+                "{error}"
+            );
+        }
+        for error in &refused[2..] {
+            let error = error.as_deref().unwrap();
+            assert!(error.contains("cargo is using it now"), "{error}");
+        }
+        assert!(
+            direct[0]
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("cargo is using it now")
+        );
+        assert!(kept, "nothing was removed");
+        assert_eq!(unknown, [None]);
+        assert_eq!(idle, [None]);
+        assert!(target_gone, "the released target is cleaned");
+    }
 }

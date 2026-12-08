@@ -20,6 +20,7 @@ function candidate(path: string): Candidate {
     docs_url: null,
     restore: 'npm install',
     project: null,
+    guard: null,
   }
 }
 

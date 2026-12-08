@@ -326,9 +326,22 @@ fn open_browser(url: &str) {
     }
 }
 
-/// Resolves explicit artifact paths or workspace directories into deduplicated candidates.
-fn collect_clean_candidates(app: &App, paths: &[PathBuf]) -> Result<Vec<dclean_app::Candidate>> {
+/// A candidate of a scanned folder that `dclean clean` leaves out, and why.
+#[derive(serde::Serialize)]
+struct Skipped {
+    path: String,
+    reason: String,
+}
+
+/// Resolves explicit artifact paths or workspace directories into deduplicated candidates. A
+/// candidate of a scanned folder that is not bulk-selectable goes into the skipped list instead;
+/// an explicit artifact path is a direct cleanup and stays.
+fn collect_clean_candidates(
+    app: &App,
+    paths: &[PathBuf],
+) -> Result<(Vec<dclean_app::Candidate>, Vec<Skipped>)> {
     let mut candidates = Vec::new();
+    let mut skipped = Vec::new();
     let mut seen = BTreeSet::new();
     for p in paths {
         let abs = absolute(p)?;
@@ -345,15 +358,24 @@ fn collect_clean_candidates(app: &App, paths: &[PathBuf]) -> Result<Vec<dclean_a
                     return Err(err(add_err));
                 }
                 for c in scanned {
-                    if seen.insert(c.path.clone()) {
+                    if !seen.insert(c.path.clone()) {
+                        continue;
+                    }
+                    if c.bulk_selectable() {
                         candidates.push(c);
+                    } else {
+                        let reason = c.guard.as_ref().and_then(|g| g.describe());
+                        skipped.push(Skipped {
+                            path: c.path,
+                            reason: reason.unwrap_or_default(),
+                        });
                     }
                 }
             }
             Err(add_err) => return Err(err(add_err)),
         }
     }
-    Ok(candidates)
+    Ok((candidates, skipped))
 }
 
 /// Cleans `paths` synchronously with `method`, prints each result unless `json`, and reports them.
@@ -577,7 +599,13 @@ fn run(cli: Cli) -> Result<()> {
             yes,
             jobs,
         } => {
-            let candidates = apply_filters(collect_clean_candidates(&app, &paths)?, &filters);
+            let (candidates, skipped) = collect_clean_candidates(&app, &paths)?;
+            let candidates = apply_filters(candidates, &filters);
+            if !json {
+                for s in &skipped {
+                    println!("skipped  {}: {}", s.path, s.reason);
+                }
+            }
             let groups = group_by.map(|mode| group_candidates(&candidates, mode));
             let resolved_method = if delete {
                 Method::Delete
@@ -628,6 +656,7 @@ fn run(cli: Cli) -> Result<()> {
                         selection,
                     );
                     let mut body = serde_json::to_value(plan)?;
+                    body["skipped"] = serde_json::to_value(&skipped)?;
                     if let Some(groups) = groups {
                         body["groups"] = serde_json::to_value(groups)?;
                     }
@@ -697,7 +726,7 @@ fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 if json {
-                    let mut body = serde_json::json!({ "ignored": ignored });
+                    let mut body = serde_json::json!({ "ignored": ignored, "skipped": skipped });
                     if let Some(groups) = groups {
                         body["groups"] = serde_json::to_value(groups)?;
                     }
@@ -778,6 +807,7 @@ fn run(cli: Cli) -> Result<()> {
                     remaining_reclaimable_bytes,
                     failed,
                 })?;
+                body["skipped"] = serde_json::to_value(&skipped)?;
                 if let Some(groups) = groups {
                     body["groups"] = serde_json::to_value(groups)?;
                 }

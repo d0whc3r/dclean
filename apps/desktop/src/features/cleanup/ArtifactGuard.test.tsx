@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+import type { Candidate, Guard } from '@dclean/api'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { DataTableModel } from '@/components/data-table/useDataTable'
+
+import { ArtifactGuard } from './ArtifactGuard'
+import {
+  applySelectionPreset,
+  buildGroups,
+  groupCheckState,
+  toggleGroupSelection,
+} from './grouping'
+import { useCandidateTable } from './use-candidate-table'
+import { getRowSelection, setRowSelection } from './view'
+
+vi.mock('@dclean/api', () => ({ api: {} }))
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+function candidate(path: string, guard: Guard | null): Candidate {
+  return {
+    path,
+    size: 100,
+    logical_bytes: 100,
+    reclaimable_bytes: 100,
+    estimated: false,
+    size_notes: [],
+    rule_id: 'node',
+    rule_name: 'Node.js',
+    ecosystem: 'js',
+    safety: 'safe',
+    marker: 'package.json',
+    clean_cmd: null,
+    docs_url: null,
+    restore: 'npm install',
+    project: path.replace(/\/[^/]+$/u, ''),
+    guard,
+  }
+}
+
+const TRACKED: Guard = {
+  kind: 'tracked',
+  count: 12,
+  examples: ['web/node_modules/a.js', 'web/node_modules/b.js'],
+}
+const BUSY: Guard = { kind: 'busy', tool: 'cargo', scope: '/p/crate/target/debug/.cargo-lock' }
+const UNKNOWN: Guard = { kind: 'unknown', reason: 'not in a Git repository' }
+
+const ITEMS = [
+  candidate('/p/web/node_modules', TRACKED),
+  candidate('/p/crate/target', BUSY),
+  candidate('/p/tmp/node_modules', UNKNOWN),
+  candidate('/p/api/node_modules', { kind: 'clear' }),
+  candidate('/p/cache', null),
+]
+const SELECTABLE = { '/p/api/node_modules': true, '/p/cache': true }
+
+function mount(node: React.ReactNode) {
+  const host = document.createElement('div')
+  document.body.append(host)
+  act(() => {
+    createRoot(host).render(node)
+  })
+  return host
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  setRowSelection({})
+})
+
+describe('ArtifactGuard', () => {
+  it('shows the tracked count with examples, the busy tool, and the unknown reason', () => {
+    const tracked = mount(<ArtifactGuard guard={TRACKED} />).textContent
+    const busy = mount(<ArtifactGuard guard={BUSY} />).textContent
+    const unknown = mount(<ArtifactGuard guard={UNKNOWN} />).textContent
+    const clear = mount(<ArtifactGuard guard={{ kind: 'clear' }} />).textContent
+
+    expect(tracked).toContain('Git tracks 12 files in this folder')
+    expect(tracked).toContain('web/node_modules/a.js')
+    expect(tracked).toContain('web/node_modules/b.js')
+    expect(busy).toContain('cargo is using this folder now')
+    expect(busy).toContain('/p/crate/target/debug/.cargo-lock')
+    expect(unknown).toContain('dclean could not check this folder: not in a Git repository')
+    expect(clear).toBe('')
+  })
+
+  it('keeps tracked, busy, and unknown candidates out of every bulk selection', () => {
+    const stale = new Map(ITEMS.map((item) => [item.project ?? '', 90]))
+    for (const preset of ['visible', 'safe', 'stale', 'invert'] as const) {
+      expect(applySelectionPreset(preset, ITEMS, {}, stale)).toEqual(SELECTABLE)
+    }
+
+    const [group] = buildGroups(ITEMS, 'ecosystem')
+    const once = toggleGroupSelection(group, {})
+    expect(once).toEqual(SELECTABLE)
+    expect(groupCheckState(group, once)).toBe('checked')
+    expect(toggleGroupSelection(group, once)).toEqual({})
+  })
+
+  it('keeps them out of "Select all shown" in the table', () => {
+    let model: DataTableModel<Candidate> | undefined
+    function Table() {
+      model = useCandidateTable(ITEMS, () => {}, '', new Map())
+      return null
+    }
+    mount(<Table />)
+    act(() => model?.table.toggleAllPageRowsSelected(true))
+
+    expect(getRowSelection()).toEqual(SELECTABLE)
+  })
+})

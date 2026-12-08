@@ -43,6 +43,13 @@ restore = "npm run build"
     fs::write(app.join("plain.mark"), "").unwrap();
     fs::write(app.join("plain_out/bundle.js"), vec![2u8; 4096]).unwrap();
 
+    // In a Git repository that tracks nothing, the artifacts are clear for a bulk cleanup.
+    let init = Command::new("git")
+        .arg("-C")
+        .arg(&ws)
+        .args(["init", "-q"])
+        .status();
+    assert!(init.unwrap().success());
     ws
 }
 

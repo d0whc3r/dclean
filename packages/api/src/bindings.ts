@@ -226,6 +226,11 @@ export type Candidate = {
 	restore: string,
 	/**  The project folder of a project candidate; null for a global cache. */
 	project: string | null,
+	/**
+	 *  Project artifact: Git-tracked files in it, a build or install that uses it, or why the
+	 *  check could not run. Null for a global cache and a worktree entry.
+	 */
+	guard: Guard | null,
 };
 
 export type CleanResult = {
@@ -474,6 +479,17 @@ export type GroupTotal = {
 	cleanups: number,
 	failures: number,
 };
+
+/**  What the guard of a project artifact found. */
+export type Guard = 
+/**  Git tracks no file in it, and no supported tool uses it. */
+{ kind: "clear" } | 
+/**  Git tracks `count` files in it; `examples` holds the first few, relative to the repository. */
+{ kind: "tracked"; count: number; examples: string[] } | 
+/**  `tool` holds the lock file `scope`: a build or an install runs in the artifact now. */
+{ kind: "busy"; tool: string; scope: string } | 
+/**  A check could not run. */
+{ kind: "unknown"; reason: string };
 
 export type GuiRequest = { cmd: "state" } | 
 /**  `section` is the id of a section of the UI, one of [`GuiState::sections`]. */

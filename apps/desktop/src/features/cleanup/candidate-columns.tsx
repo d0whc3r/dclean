@@ -9,7 +9,7 @@ import { sortBySafety } from '@/lib/safety'
 
 import { AgeBadge, CandidateSize, DimmedPath, Proof } from './CandidateCells'
 import { columnFilter } from './filters'
-import { staleDaysFor } from './grouping'
+import { GUARDED_TITLE, staleDaysFor } from './grouping'
 
 /** The state of the newest job of the row, with Cancel. */
 const jobColumn: DataColumn<Candidate> = {
@@ -87,6 +87,8 @@ export function candidateColumns(
           aria-label={`Select ${row.original.path}`}
           // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
           checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          title={row.getCanSelect() ? undefined : GUARDED_TITLE}
           onCheckedChange={(checked, details) =>
             row.getToggleSelectedHandler()({ target: { checked }, nativeEvent: details.event })
           }

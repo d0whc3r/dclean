@@ -307,6 +307,7 @@ mod tests {
                 .parent()
                 .and_then(|p| p.to_str())
                 .map(ToOwned::to_owned),
+            guard: None,
         }
     }
 

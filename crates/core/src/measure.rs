@@ -380,6 +380,13 @@ pub fn run_with_timeout(mut cmd: Command, limit: Duration) -> Result<String, Run
         .stderr(Stdio::null())
         .spawn()
         .map_err(failed)?;
+    // A thread reads stdout while the command runs, so a full pipe never blocks the command.
+    let mut stdout = child.stdout.take().ok_or(RunError::Failed)?;
+    let (send, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = send.send(stdout.read_to_string(&mut out).map(|_| out));
+    });
     let start = Instant::now();
     loop {
         match child.try_wait().map_err(failed)? {
@@ -393,13 +400,11 @@ pub fn run_with_timeout(mut cmd: Command, limit: Duration) -> Result<String, Run
             None => std::thread::sleep(Duration::from_millis(20)),
         }
     }
-    // ponytail: stdout is read only after the exit, so more output than the pipe buffer (about
-    // 64 KiB, some 1,000 snapshots) blocks the child until the timeout; read it on a thread if that
-    // happens.
-    let mut out = String::new();
-    let mut stdout = child.stdout.take().ok_or(RunError::Failed)?;
-    stdout.read_to_string(&mut out).map_err(failed)?;
-    Ok(out)
+    // A process that the command started can keep stdout open after the exit: wait for the end
+    // of the output only until the limit.
+    read.recv_timeout(limit.saturating_sub(start.elapsed()))
+        .map_err(|_| RunError::Timeout)?
+        .map_err(failed)
 }
 
 #[cfg(test)]
@@ -616,6 +621,30 @@ mod tests {
         assert_eq!(
             run_with_timeout(Command::new("false"), Duration::from_secs(2)),
             Err(RunError::Failed)
+        );
+    }
+
+    #[test]
+    fn run_with_timeout_reads_more_than_a_pipe_and_stops_at_the_limit() {
+        let sh = |script: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]);
+            cmd
+        };
+        let big = run_with_timeout(
+            sh(r#"head -c 200000 /dev/zero | tr "\0" a"#),
+            Duration::from_secs(2),
+        );
+        assert_eq!(big.map(|out| out.len()), Ok(200_000));
+
+        // A process that the command started keeps stdout open after the exit.
+        let start = Instant::now();
+        let kept = run_with_timeout(sh("sleep 5 & echo ok"), Duration::from_millis(300));
+        assert_eq!(kept, Err(RunError::Timeout));
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
         );
     }
 

@@ -25,14 +25,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, Method, Rule, RuleOrigin, SourcedRule, Tree, cache_candidates,
-    candidate_at, clean, config_dir, expand_home, match_candidates, measure, measure_candidates,
-    measure_paths, run_clean_cmd, scan_with, sourced_rules,
+    Candidate as Found, Config, Method, Rule, RuleOrigin, SourcedRule, Tree, artifact_guard,
+    cache_candidates, candidate_at, clean, config_dir, expand_home, match_candidates, measure,
+    measure_candidates, measure_paths, run_clean_cmd, scan_with, sourced_rules,
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
 pub use dclean_core::{
-    DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress, HardLinkSet,
+    DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress, Guard,
+    HardLinkSet,
 };
 pub use docker::{DockerCategory, DockerKind, DockerState, DockerStorage, docker_storage};
 pub use editor::edit_in_editor;
@@ -811,9 +812,21 @@ impl App {
         paths.iter().map(|p| self.clean_one(p, method)).collect()
     }
 
+    /// The candidate at `path` that a cleanup may act on now: [`State::cleanable`], and the guard
+    /// of a project artifact read again, which refuses Git-tracked files and a running build.
+    fn guarded(&self, path: &Path) -> Result<Found, AppError> {
+        let candidate = self.lock().cleanable(path)?;
+        if candidate.guard.is_some()
+            && let Some(why) = artifact_guard(&candidate).refusal()
+        {
+            return Err(AppError::new(format!("{}: {why}", path.display())));
+        }
+        Ok(candidate)
+    }
+
     fn clean_one(&self, path: &str, method: Method) -> CleanResult {
         let path_buf = expand_home(path);
-        let candidate = match self.lock().cleanable(&path_buf) {
+        let candidate = match self.guarded(&path_buf) {
             Ok(candidate) => candidate,
             Err(e) => {
                 return CleanResult {
@@ -876,7 +889,7 @@ impl App {
 
     /// The candidate at `path` and its rule, for a clean command.
     fn command_target(&self, path: &Path) -> Result<(Found, Rule), AppError> {
-        let candidate = self.lock().cleanable(path)?;
+        let candidate = self.guarded(path)?;
         let rule = self
             .rule_book()?
             .into_iter()
@@ -1225,6 +1238,7 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
             .as_ref()
             .and(c.path.parent())
             .map(|p| p.display().to_string()),
+        guard: c.guard.clone(),
     }
 }
 

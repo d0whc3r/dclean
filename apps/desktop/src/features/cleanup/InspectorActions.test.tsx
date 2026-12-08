@@ -25,6 +25,7 @@ const CANDIDATE: Candidate = {
   docs_url: null,
   restore: 'npm install',
   project: '/p/web',
+  guard: null,
 }
 
 afterEach(() => vi.unstubAllGlobals())

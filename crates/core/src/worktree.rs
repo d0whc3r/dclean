@@ -233,7 +233,7 @@ fn blocked(git_dir: &Path, admin: &Path, entry: &Entry) -> bool {
 
 /// The output of `git <flag> <dir> <args>`, or `None` when git fails.
 fn git(flag: &str, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("git")
+    let out = crate::git_command(Command::new("git"))
         .arg(flag)
         .arg(dir)
         .args(args.iter().map(OsStr::new))

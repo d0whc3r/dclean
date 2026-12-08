@@ -255,3 +255,104 @@ fn json_contract_partial_clean_prints_only_the_report() {
     assert_eq!(report["failed"], 1, "{report}");
     assert!(report.get("error").is_none(), "{report}");
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+}
+
+#[test]
+fn artifact_guard_job_cli_skips_guarded_candidates_of_a_scanned_folder() {
+    let dir = temp("guard");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("config/dclean")).unwrap();
+    let home = dir.join("home");
+    let repo = home.join("repo");
+    for project in ["web", "api"] {
+        fs::create_dir_all(repo.join(project).join("node_modules")).unwrap();
+        fs::write(repo.join(project).join("package.json"), "{}").unwrap();
+        fs::write(
+            repo.join(project).join("node_modules/f.js"),
+            vec![1u8; 8192],
+        )
+        .unwrap();
+    }
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "web"]);
+    git(&repo, &["commit", "-qm", "init"]);
+    fs::create_dir_all(home.join("loose/node_modules")).unwrap();
+    fs::write(home.join("loose/package.json"), "{}").unwrap();
+    fs::write(home.join("loose/node_modules/f.js"), vec![1u8; 8192]).unwrap();
+    let home = home.canonicalize().unwrap();
+    let path = |p: &str| home.join(p).display().to_string();
+    let root = home.display().to_string();
+
+    let plan = dclean(&dir, &["clean", &root, "--dry-run", "--json"]);
+    let plan: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    let planned: Vec<&str> = plan["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["path"].as_str().unwrap())
+        .collect();
+    let dry_text = text(&dclean(&dir, &["clean", &root, "--dry-run"]).stdout);
+    let run = dclean(&dir, &["clean", &root, "--delete", "--yes", "--json"]);
+    let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+    let after_bulk = [
+        Path::new(&path("repo/web/node_modules")).exists(),
+        Path::new(&path("repo/api/node_modules")).exists(),
+        Path::new(&path("loose/node_modules")).exists(),
+    ];
+    // A single artifact path is a direct cleanup: an unknown guard does not stop it.
+    let direct = dclean(
+        &dir,
+        &["clean", "--delete", "--yes", &path("loose/node_modules")],
+    );
+    let loose_gone = !Path::new(&path("loose/node_modules")).exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(planned, [path("repo/api/node_modules")], "{plan}");
+    let skipped = plan["skipped"].as_array().unwrap();
+    let reason_of = |p: String| {
+        skipped
+            .iter()
+            .find(|s| s["path"] == p.as_str())
+            .map(|s| s["reason"].as_str().unwrap().to_owned())
+            .unwrap_or_default()
+    };
+    assert!(
+        reason_of(path("repo/web/node_modules")).contains("Git tracks 1 file(s)"),
+        "{plan}"
+    );
+    assert!(
+        reason_of(path("loose/node_modules")).contains("not in a Git repository"),
+        "{plan}"
+    );
+    assert!(
+        dry_text.contains(&format!(
+            "skipped  {}: Git tracks",
+            path("repo/web/node_modules")
+        )),
+        "{dry_text}"
+    );
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 2, "{report}");
+    assert_eq!(after_bulk, [true, false, true], "{report}");
+    assert!(
+        direct.status.success() && loose_gone,
+        "{}",
+        text(&direct.stderr)
+    );
+}

@@ -9,7 +9,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::rules::find_artifacts;
-use crate::{Config, Error, Measure, Method, Rule, Safety, SizeNote, Tree, measure};
+use crate::{
+    Config, Error, Guard, Measure, Method, Rule, Safety, SizeNote, Tree, measure, set_guards,
+};
 
 /// A folder or file that a rule says can be cleaned. `dev` and `ino` identify it
 /// at scan time, so an action never removes a folder that was replaced since.
@@ -36,6 +38,9 @@ pub struct Candidate {
     /// The rule cleans only with its command: [`clean`] refuses this candidate.
     #[serde(default)]
     pub command_only: bool,
+    /// Project artifact: Git-tracked files in it, or a build or install that uses it.
+    #[serde(default)]
+    pub guard: Option<Guard>,
 }
 
 impl Candidate {
@@ -71,6 +76,7 @@ impl Candidate {
             marker: None,
             node: None,
             command_only: rule.command_only,
+            guard: None,
         })
     }
 
@@ -104,6 +110,7 @@ pub fn match_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Can
             Some(c)
         })
         .collect();
+    set_guards(&mut found);
     found.extend(crate::worktree::worktree_candidates(tree, rules, config));
     found
 }
@@ -181,6 +188,9 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
         .ok_or_else(|| refuse("gone, or below the min_size or min_age_days of the rule"))?;
     candidate.set_measure(m);
     candidate.marker = marker;
+    if candidate.marker.is_some() {
+        set_guards(std::slice::from_mut(&mut candidate));
+    }
     Ok(candidate)
 }
 

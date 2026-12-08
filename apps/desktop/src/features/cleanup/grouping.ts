@@ -18,6 +18,14 @@ export const STALE_DAYS_THRESHOLD = 30
 
 export type SelectionPreset = 'safe' | 'stale' | 'visible' | 'invert' | 'clear'
 
+/** Why the checkbox of a guarded candidate is off; the inspector shows the evidence. */
+export const GUARDED_TITLE = 'dclean does not select it: open the details to see why'
+
+/** False when Git tracks files in the candidate, a tool uses it, or its check could not run. */
+export function bulkSelectable(candidate: Candidate): boolean {
+  return candidate.guard === null || candidate.guard.kind === 'clear'
+}
+
 export interface CandidateGroup {
   key: string
   label: string
@@ -114,31 +122,27 @@ export function flattenGroups(
   return rows
 }
 
-/** Returns whether all, some, or none of `group.items` are selected in `selection`. */
+/** Returns whether all, some, or none of the bulk-selectable items of `group` are selected. */
 export function groupCheckState(
   group: CandidateGroup,
   selection: Readonly<RowSelectionState>,
 ): GroupCheckState {
-  let selected = 0
-  for (const item of group.items) {
-    if (Object.hasOwn(selection, item.path)) {
-      selected += 1
-    }
-  }
+  const items = group.items.filter((item) => bulkSelectable(item))
+  const selected = items.filter((item) => Object.hasOwn(selection, item.path)).length
   if (selected === 0) {
     return 'unchecked'
   }
-  return selected === group.items.length ? 'checked' : 'indeterminate'
+  return selected === items.length ? 'checked' : 'indeterminate'
 }
 
-/** Toggles selection for every candidate in `group`: deselects all if all are checked, else selects all. */
+/** Toggles the bulk-selectable candidates of `group`: deselects them if all are checked, else selects them. */
 export function toggleGroupSelection(
   group: CandidateGroup,
   selection: Readonly<RowSelectionState>,
 ): RowSelectionState {
   const next: RowSelectionState = { ...selection }
   const deselectAll = groupCheckState(group, selection) === 'checked'
-  for (const item of group.items) {
+  for (const item of group.items.filter((candidate) => bulkSelectable(candidate))) {
     if (deselectAll) {
       delete next[item.path]
     } else {
@@ -173,25 +177,28 @@ export function commonPathPrefix(paths: readonly string[]): string {
   return `${shared.join('/')}/`
 }
 
-/** Computes the next row selection for a quick selection preset over `visible` candidates. */
+/** Computes the next row selection for a quick selection preset over the bulk-selectable `visible` candidates. */
 export function applySelectionPreset(
   preset: SelectionPreset,
   visible: readonly Candidate[],
   current: Readonly<RowSelectionState>,
   staleProjects: ReadonlyMap<string, number>,
 ): RowSelectionState {
+  const selectable = visible.filter((item) => bulkSelectable(item))
   switch (preset) {
     case 'clear':
       return {}
     case 'visible':
-      return Object.fromEntries(visible.map((item) => [item.path, true as const]))
+      return Object.fromEntries(selectable.map((item) => [item.path, true as const]))
     case 'safe':
       return Object.fromEntries(
-        visible.filter((item) => item.safety === 'safe').map((item) => [item.path, true as const]),
+        selectable
+          .filter((item) => item.safety === 'safe')
+          .map((item) => [item.path, true as const]),
       )
     case 'stale':
       return Object.fromEntries(
-        visible
+        selectable
           .filter(
             (item) =>
               item.project !== null &&
@@ -201,7 +208,7 @@ export function applySelectionPreset(
       )
     case 'invert': {
       const next: RowSelectionState = {}
-      for (const item of visible) {
+      for (const item of selectable) {
         if (!Object.hasOwn(current, item.path)) {
           next[item.path] = true
         }

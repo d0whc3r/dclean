@@ -9,7 +9,12 @@ import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, formatCount } from '@/lib/format'
 
 import { AgeBadge, CandidateSize, DimmedPath, Proof, SafetySummary } from './CandidateCells'
-import type { CandidateGroup, GroupCheckState } from './grouping'
+import {
+  bulkSelectable,
+  GUARDED_TITLE,
+  type CandidateGroup,
+  type GroupCheckState,
+} from './grouping'
 
 const GROUP_ROW =
   'absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-muted/40 px-4 py-2 hover:bg-muted/70'
@@ -146,6 +151,8 @@ export function GroupedCandidateRow({
           aria-label={`Select ${candidate.path}`}
           // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
           checked={selected}
+          disabled={!bulkSelectable(candidate)}
+          title={bulkSelectable(candidate) ? undefined : GUARDED_TITLE}
           onCheckedChange={onToggleSelect}
         />
       </span>
