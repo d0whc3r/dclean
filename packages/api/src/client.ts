@@ -338,7 +338,10 @@ export const api = {
   reportUiState: (state: GuiState) => call<null>('report_ui_state', { state }),
   onScanProgress: (callback: (progress: ScanProgress) => void) =>
     subscribe('scan_progress', callback),
-  onScanFinished: (callback: (state: AppState) => void) => subscribe('scan_finished', callback),
+  /** A candidate preview of the running scan, read-only until the scan ends. */
+  onScanFound: (callback: (candidate: Candidate) => void) => subscribe('scan_found', callback),
+  /** The end of a scan: `outcome` says whether it finished, was cancelled, or failed. */
+  onScanEnded: (callback: (state: AppState) => void) => subscribe('scan_ended', callback),
   onStateUpdated: (callback: (state: AppState) => void) => subscribe('state_updated', callback),
   onGuiCommand: (callback: (request: GuiRequest) => void) => subscribe('gui_command', callback),
   onJobUpdated: (callback: (job: Job) => void) => subscribe('job_updated', callback),

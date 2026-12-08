@@ -11,6 +11,8 @@ use std::time::Instant;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::rules::{CACHEDIR_TAG_RULE, Rule};
+
 pub const NO_PARENT: u32 = u32::MAX;
 
 /// The most unreadable entries that a scan keeps by path; `Tree::errors` counts all of them.
@@ -133,12 +135,31 @@ impl Tree {
     }
 }
 
-/// Receives `(entries, bytes, current folder)` during a scan, at most every `REPORT_EVERY_MS`.
-pub type Progress<'a> = &'a (dyn Fn(u64, u64, &Path) + Sync);
+/// Receives `(entries, bytes, unreadable, current folder)` during a scan, at most every
+/// `REPORT_EVERY_MS`, and once more with the totals when the walk ends.
+pub type Progress<'a> = &'a (dyn Fn(u64, u64, u64, &Path) + Sync);
+
+/// Receives `(path, disk size, rule, marker name)` of each project artifact as soon as its
+/// folder is scanned. It finds what `find_artifacts` finds in the tree.
+pub type FoundHook<'a> = &'a (dyn Fn(&Path, u64, &Rule, &str) + Sync);
 
 pub const REPORT_EVERY_MS: u64 = 100;
 
+/// Where a folder sits relative to the project artifacts of a scan.
+enum Place<'r> {
+    Root,
+    /// Not an artifact by name; a valid `CACHEDIR.TAG` can still make it one.
+    Plain,
+    /// An artifact by name: its rule and the sibling that matched a marker.
+    Named(&'r Rule, Box<str>),
+    /// Below an artifact, where nothing more is detected.
+    Inside,
+}
+
 struct Ctx<'a> {
+    rules: &'a [Rule],
+    tag_rule: Option<&'a Rule>,
+    found: FoundHook<'a>,
     dev: u64,
     seen_hardlinks: Mutex<HashSet<(u64, u64)>>,
     errors: AtomicU64,
@@ -152,7 +173,7 @@ struct Ctx<'a> {
     next_report: AtomicU64,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
     fn unreadable(&self, path: &Path, operation: ReadOp, error: &std::io::Error) {
         self.errors.fetch_add(1, Ordering::Relaxed);
         let mut sample = self.unreadable.lock().unwrap();
@@ -179,26 +200,65 @@ impl Ctx<'_> {
             (self.progress)(
                 self.entries.load(Ordering::Relaxed),
                 self.bytes.load(Ordering::Relaxed),
+                self.errors.load(Ordering::Relaxed),
                 current,
             );
         }
+    }
+
+    /// The rule and marker of a folder at `place` when it is an artifact. A tag is only a hint,
+    /// so a named rule wins over it, as in `find_artifacts`.
+    fn artifact<'p>(&self, place: &'p Place<'a>, cache_tag: bool) -> Option<(&'a Rule, &'p str)> {
+        match place {
+            Place::Named(rule, marker) => Some((rule, marker)),
+            Place::Plain if cache_tag => self.tag_rule.map(|r| (r, "CACHEDIR.TAG")),
+            _ => None,
+        }
+    }
+
+    /// The place of a subfolder `name` of a folder whose entries are `siblings`.
+    fn place_of(&self, name: &str, siblings: &[&str], parent_is_artifact: bool) -> Place<'a> {
+        if parent_is_artifact {
+            return Place::Inside;
+        }
+        self.rules
+            .iter()
+            .find_map(|r| {
+                if !r.dirs.iter().any(|d| d == name) {
+                    return None;
+                }
+                let marker = siblings.iter().find(|s| r.matches_marker(s))?;
+                Some(Place::Named(r, (*marker).into()))
+            })
+            .unwrap_or(Place::Plain)
     }
 }
 
 /// Scans `root` in parallel. Does not follow symlinks and does not cross mount points.
 pub fn scan(root: &Path) -> std::io::Result<Tree> {
-    scan_with(root, &AtomicBool::new(false), &|_, _, _| {})
+    scan_with(
+        root,
+        &AtomicBool::new(false),
+        &|_, _, _, _| {},
+        &[],
+        &|_, _, _, _| {},
+    )
 }
 
-/// Like [`scan`], and reports progress through `progress`. Setting `cancel` stops the scan
-/// soon after, with an `Interrupted` error.
+/// Like [`scan`], and reports progress through `progress` and each project artifact of `rules`
+/// through `found`. Setting `cancel` stops the scan soon after, with an `Interrupted` error.
 pub fn scan_with(
     root: &Path,
     cancel: &AtomicBool,
     progress: Progress<'_>,
+    rules: &[Rule],
+    found: FoundHook<'_>,
 ) -> std::io::Result<Tree> {
     let meta = fs::symlink_metadata(root)?;
     let ctx = Ctx {
+        rules,
+        tag_rule: rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE),
+        found,
         dev: meta.dev(),
         seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
@@ -210,13 +270,26 @@ pub fn scan_with(
         bytes: AtomicU64::new(0),
         next_report: AtomicU64::new(0),
     };
-    let nodes = scan_dir(root, root.display().to_string().into(), &meta, &ctx);
+    let nodes = scan_dir(
+        root,
+        root.display().to_string().into(),
+        &meta,
+        &ctx,
+        &Place::Root,
+    );
     if cancel.load(Ordering::Relaxed) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::Interrupted,
             "scan cancelled",
         ));
     }
+    // The last report holds the totals of the whole walk.
+    progress(
+        ctx.entries.load(Ordering::Relaxed),
+        ctx.bytes.load(Ordering::Relaxed),
+        ctx.errors.load(Ordering::Relaxed),
+        root,
+    );
     Ok(Tree {
         root: root.to_path_buf(),
         nodes,
@@ -242,7 +315,13 @@ fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {
 /// Returns the pre-order subtree of one directory. Parent indices are local to it.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
 // ponytail: std::fs stats each entry; use getattrlistbulk (macOS) / statx on a dir fd if the scan is IO-call bound.
-fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> Vec<Node> {
+fn scan_dir<'a>(
+    path: &Path,
+    name: Box<str>,
+    meta: &fs::Metadata,
+    ctx: &Ctx<'a>,
+    place: &Place<'a>,
+) -> Vec<Node> {
     let mut nodes = vec![Node {
         name,
         size: disk_size(meta, ctx),
@@ -307,9 +386,32 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> 
         .fetch_add(nodes.iter().map(|n| n.size).sum(), Ordering::Relaxed);
     ctx.report(path);
 
+    // Decided before the recursion, so an artifact is reported as soon as its folder ends.
+    let is_artifact =
+        matches!(place, Place::Inside) || ctx.artifact(place, nodes[0].cache_tag).is_some();
+    let places: Vec<Place<'a>> = {
+        let siblings: Vec<&str> = nodes[1..]
+            .iter()
+            .map(|n| &*n.name)
+            .chain(subdirs.iter().map(|(_, n, _)| &**n))
+            .collect();
+        subdirs
+            .iter()
+            .map(|(_, n, _)| ctx.place_of(n, &siblings, is_artifact))
+            .collect()
+    };
     let subtrees: Vec<Vec<Node>> = subdirs
         .into_par_iter()
-        .map(|(p, n, m)| scan_dir(&p, n, &m, ctx))
+        .zip(places)
+        .map(|((p, n, m), place)| {
+            let subtree = scan_dir(&p, n, &m, ctx, &place);
+            if let Some((rule, marker)) = ctx.artifact(&place, subtree[0].cache_tag)
+                && !ctx.cancel.load(Ordering::Relaxed)
+            {
+                (ctx.found)(&p, subtree[0].size, rule, marker);
+            }
+            subtree
+        })
         .collect();
     for subtree in subtrees {
         let offset = nodes.len() as u32;
@@ -409,11 +511,23 @@ mod tests {
         fs::write(dir.join("a/f"), b"x").unwrap();
 
         let reports = Mutex::new(Vec::new());
-        let tree = scan_with(&dir, &AtomicBool::new(false), &|entries, bytes, _| {
-            reports.lock().unwrap().push((entries, bytes));
-        })
+        let tree = scan_with(
+            &dir,
+            &AtomicBool::new(false),
+            &|entries, bytes, _, _| {
+                reports.lock().unwrap().push((entries, bytes));
+            },
+            &[],
+            &|_, _, _, _| {},
+        )
         .unwrap();
-        let cancelled = scan_with(&dir, &AtomicBool::new(true), &|_, _, _| {});
+        let cancelled = scan_with(
+            &dir,
+            &AtomicBool::new(true),
+            &|_, _, _, _| {},
+            &[],
+            &|_, _, _, _| {},
+        );
         fs::remove_dir_all(&dir).unwrap();
 
         // The first folder reports at once; later ones wait for the throttle.
@@ -473,5 +587,133 @@ mod tests {
             ]
         );
         assert_eq!(tree.errors, 2);
+    }
+
+    /// A temp folder with two projects, a nested artifact, and a tagged cache.
+    fn stream_fixture(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dclean-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut tag = CACHEDIR_SIGNATURE.to_vec();
+        tag.push(b'\n');
+        fs::create_dir_all(dir.join("web/node_modules/dep/node_modules/x")).unwrap();
+        fs::write(dir.join("web/package.json"), "{}").unwrap();
+        fs::write(dir.join("web/node_modules/dep/package.json"), "{}").unwrap();
+        fs::write(
+            dir.join("web/node_modules/dep/node_modules/x/a.js"),
+            vec![1u8; 8192],
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("crate/target/debug")).unwrap();
+        fs::write(dir.join("crate/Cargo.toml"), "").unwrap();
+        fs::write(dir.join("crate/target/CACHEDIR.TAG"), &tag).unwrap();
+        fs::create_dir_all(dir.join("tool/cache/inner")).unwrap();
+        fs::write(dir.join("tool/cache/CACHEDIR.TAG"), &tag).unwrap();
+        fs::write(dir.join("tool/cache/inner/CACHEDIR.TAG"), &tag).unwrap();
+        dir
+    }
+
+    type Hit = (PathBuf, u64, String, String);
+
+    #[test]
+    fn scan_stream_matches_find_artifacts_without_nested_artifacts() {
+        let dir = stream_fixture("stream-match");
+        let rules = crate::rules::builtin_rules();
+        let hits: Mutex<Vec<Hit>> = Mutex::default();
+        let tree = scan_with(
+            &dir,
+            &AtomicBool::new(false),
+            &|_, _, _, _| {},
+            &rules,
+            &|path, size, rule, marker| {
+                hits.lock().unwrap().push((
+                    path.to_path_buf(),
+                    size,
+                    rule.id.clone(),
+                    marker.into(),
+                ));
+            },
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let mut hits = hits.into_inner().unwrap();
+        hits.sort();
+        let mut expected: Vec<Hit> = crate::rules::find_artifacts(&tree, &rules)
+            .iter()
+            .map(|m| {
+                (
+                    tree.path(m.node),
+                    tree.nodes[m.node as usize].size,
+                    m.rule.id.clone(),
+                    tree.nodes[m.marker as usize].name.to_string(),
+                )
+            })
+            .collect();
+        expected.sort();
+        assert_eq!(hits, expected);
+        let ends: Vec<_> = hits
+            .iter()
+            .map(|h| h.0.strip_prefix(&dir).unwrap())
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                Path::new("crate/target"),
+                Path::new("tool/cache"),
+                Path::new("web/node_modules")
+            ]
+        );
+    }
+
+    #[test]
+    fn scan_stream_reports_a_candidate_before_a_slow_folder_ends() {
+        let dir = stream_fixture("stream-early");
+        let rules = crate::rules::builtin_rules();
+        let (hit_tx, hit_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let (hit_tx, go_rx) = (Mutex::new(hit_tx), Mutex::new(go_rx));
+        let scan_dir = dir.clone();
+        let scan = std::thread::spawn(move || {
+            scan_with(
+                &scan_dir,
+                &AtomicBool::new(false),
+                &|_, _, _, _| {},
+                &rules,
+                &|path, _, _, _| {
+                    hit_tx.lock().unwrap().send(path.to_path_buf()).unwrap();
+                    // The hook blocks the scan until the test has seen the hit.
+                    go_rx.lock().unwrap().recv().unwrap();
+                },
+            )
+        });
+        let first = hit_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        let running = !scan.is_finished();
+        for _ in 0..3 {
+            let _ = go_tx.send(());
+        }
+        let tree = scan.join().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(running, "the candidate came after the scan ended");
+        assert!(first.starts_with(&dir));
+        assert!(tree.is_ok());
+    }
+
+    #[test]
+    fn scan_stream_cancel_after_first_found_is_interrupted() {
+        let dir = stream_fixture("stream-cancel");
+        let rules = crate::rules::builtin_rules();
+        let cancel = AtomicBool::new(false);
+        let hits = AtomicU64::new(0);
+        let result = scan_with(&dir, &cancel, &|_, _, _, _| {}, &rules, &|_, _, _, _| {
+            hits.fetch_add(1, Ordering::Relaxed);
+            cancel.store(true, Ordering::Relaxed);
+        });
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(hits.load(Ordering::Relaxed) >= 1);
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
     }
 }

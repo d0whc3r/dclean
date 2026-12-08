@@ -11,7 +11,10 @@ import { candidatesQuery } from './queries'
 import { setFilters } from './view'
 import { Workspace } from './Workspace'
 
-/** The cleanup section: the filters over the list of candidates of the last scan. */
+/**
+ * The cleanup section: the filters over the list of candidates of the last scan, or the read-only
+ * previews while a scan runs.
+ */
 export function Cleanup() {
   const search = useSearch({ from: '/cleanup' })
   const linked = search.path
@@ -20,7 +23,7 @@ export function Cleanup() {
   const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
 
   if (state?.summary == null) {
-    return <NoScan />
+    return <NoScan candidates={candidates} />
   }
   if (candidates === undefined) {
     return <SectionPending label="Reading the build artifacts of the last scan" />

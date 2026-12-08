@@ -7,6 +7,7 @@ mod jobs;
 mod report;
 mod rules;
 mod schedule;
+mod stream;
 mod trash;
 mod update;
 
@@ -59,6 +60,10 @@ enum Command {
         /// Print JSON: the state, the entries, and the candidates (plus groups when `--group-by` is set).
         #[arg(long)]
         json: bool,
+        /// Print the scan events as they happen, one JSON object per line: `scan_progress`,
+        /// `scan_found` (a candidate preview), and a last `scan_ended`. Ctrl-C cancels the scan.
+        #[arg(long, conflicts_with = "json")]
+        stream: bool,
     },
     /// Clean artifact folders, workspace roots, or global caches. The Trash is the default.
     Clean {
@@ -440,6 +445,12 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<()> {
     let dir = config_dir();
     let config = Config::load_from(&dir)?;
+    if let Command::Scan {
+        stream: true, path, ..
+    } = cli.command
+    {
+        return stream::scan(config, dir, path.map(|p| p.display().to_string()));
+    }
     let app = App::new(config.clone(), dir.clone(), Arc::new(|_| {}));
     match cli.command {
         Command::Scan {
@@ -449,6 +460,7 @@ fn run(cli: Cli) -> Result<()> {
             group_by,
             filters,
             json,
+            stream: _,
         } => {
             let state = app
                 .scan(path.map(|p| p.display().to_string()))

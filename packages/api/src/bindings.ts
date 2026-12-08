@@ -164,6 +164,8 @@ export type AppState = {
 	scanning: boolean,
 	summary: ScanSummary | null,
 	error: string | null,
+	/**  How the last scan ended; null before the first scan and while a scan runs. */
+	outcome: ScanOutcome | null,
 };
 
 export type Candidate = {
@@ -300,7 +302,17 @@ export type Duplicates = {
  *  A push from the app to the UI. Both transports send its JSON as is:
  *  `{ "type": "scan_progress", "data": { ... } }`.
  */
-export type Event = { type: "scan_progress"; data: ScanProgress } | { type: "scan_finished"; data: AppState } | 
+export type Event = { type: "scan_progress"; data: ScanProgress } | 
+/**
+ *  A preview of a project candidate while the scan runs: its sizes are the tree size, not
+ *  measured, and it cannot be cleaned until the scan ends.
+ */
+{ type: "scan_found"; data: Candidate } | 
+/**
+ *  The scan ended: `outcome` says how. It comes once per scan, and never for a scan that a
+ *  newer scan replaced.
+ */
+{ type: "scan_ended"; data: AppState } | 
 /**  The scan summary or in-memory tree changed after a cleanup, rule toggle, or exclusion. */
 { type: "state_updated"; data: AppState } | 
 /**  A request of the MCP `gui_*` tools for the UI to apply. */
@@ -674,10 +686,25 @@ export type ScanDiff = {
 	by_project: GroupDelta[],
 };
 
+/**  How a scan ended. */
+export type ScanOutcome = 
+/**  `summary` is set and `list_candidates` returns the measured candidates. */
+"finished" | 
+/**  The scan was cancelled: no summary, no error, and no candidates. */
+"cancelled" | 
+/**  The scan could not run: `error` says why. */
+"failed";
+
 export type ScanProgress = {
 	entries: number,
 	bytes: number,
 	current: string,
+	/**  Entries that the scan could not read so far. */
+	unreadable: number,
+	/**  The previews found so far. */
+	candidates: number,
+	/**  The tree size of the previews found so far. */
+	cleanable_bytes: number,
 };
 
 export type ScanSummary = {

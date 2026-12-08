@@ -48,6 +48,29 @@ fn print(job: &Job) {
 /// On Ctrl-C, cancels the queued jobs; from the second Ctrl-C on, also the running clean
 /// commands. A running trash or delete ends by itself. The handler is in place on return.
 fn cancel_on_ctrl_c(app: App) -> std::io::Result<()> {
+    let mut first = true;
+    on_ctrl_c(move || {
+        for job in app.list_jobs() {
+            let stop = job.state == JobState::Queued
+                || (!first && job.state == JobState::Running && job.action == JobAction::Command);
+            if stop {
+                let _ = app.cancel_job(job.id);
+            }
+        }
+        eprintln!(
+            "{}",
+            if first {
+                "cancelled the queued jobs; the running jobs end by themselves. Press Ctrl-C again to stop the running clean commands."
+            } else {
+                "stopping the running clean commands"
+            }
+        );
+        first = false;
+    })
+}
+
+/// Calls `each` on a thread at each Ctrl-C. The handler is in place on return.
+pub fn on_ctrl_c(mut each: impl FnMut() + Send + 'static) -> std::io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -58,26 +81,8 @@ fn cancel_on_ctrl_c(app: App) -> std::io::Result<()> {
     thread::Builder::new()
         .name("dclean-ctrl-c".into())
         .spawn(move || {
-            let mut first = true;
             while runtime.block_on(interrupts.recv()).is_some() {
-                for job in app.list_jobs() {
-                    let stop = job.state == JobState::Queued
-                        || (!first
-                            && job.state == JobState::Running
-                            && job.action == JobAction::Command);
-                    if stop {
-                        let _ = app.cancel_job(job.id);
-                    }
-                }
-                eprintln!(
-                    "{}",
-                    if first {
-                        "cancelled the queued jobs; the running jobs end by themselves. Press Ctrl-C again to stop the running clean commands."
-                    } else {
-                        "stopping the running clean commands"
-                    }
-                );
-                first = false;
+                each();
             }
         })?;
     Ok(())

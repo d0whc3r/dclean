@@ -16,7 +16,7 @@ export function Overview() {
   const { state, candidates, caches, disk, trash, session, alerts } = useOverview()
 
   if (state?.summary == null) {
-    return <NoScan />
+    return <NoScan candidates={candidates} />
   }
   if (candidates === undefined || caches === undefined) {
     return <SectionPending label="Measuring the results of the last scan" />

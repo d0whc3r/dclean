@@ -85,6 +85,7 @@ function sampleState(): AppState {
       duration_ms: 500,
     },
     error: null,
+    outcome: 'finished',
   }
 }
 

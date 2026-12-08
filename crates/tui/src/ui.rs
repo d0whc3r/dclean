@@ -1,6 +1,8 @@
 //! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
 
-use dclean_app::{Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind};
+use dclean_app::{
+    Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind, ScanOutcome,
+};
 use dclean_apps::{Plan, Scope};
 use dclean_core::{AlertScope, RuleOrigin, Safety, SizeNote, format_size};
 use ratatui::Frame;
@@ -418,7 +420,27 @@ fn overview(m: &Model) -> Text<'static> {
         if let Some(p) = p {
             lines.push(Line::from(format!("             {}", m.path(&p.current))).dim());
         }
+        lines.push(Line::from(format!(
+            "Found:       {} so far, {} (partial), {} unreadable",
+            plural(m.previews.len(), "candidate"),
+            format_size(m.previews.iter().map(|c| c.size).sum()),
+            p.map_or(0, |p| p.unreadable)
+        )));
+        let mut largest: Vec<&Candidate> = m.previews.iter().collect();
+        largest.sort_by_key(|c| std::cmp::Reverse(c.size));
+        for c in largest.into_iter().take(5) {
+            lines.push(
+                Line::from(format!(
+                    "             {:>10}  {}",
+                    format_size(c.size),
+                    m.path(&c.path)
+                ))
+                .dim(),
+            );
+        }
         lines.push(Line::from("             Esc cancels the scan.").dim());
+    } else if m.outcome == Some(ScanOutcome::Cancelled) {
+        lines.push(Line::from("Scan cancelled. Press r to scan again.").yellow());
     } else if let Some(e) = &m.scan_error {
         lines.push(
             Line::from(format!(
@@ -1387,7 +1409,7 @@ fn render_help(frame: &mut Frame, m: &Model, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::tests::{job, press, rule, scanned};
+    use crate::model::tests::{candidate, job, press, rule, scanned};
     use crate::model::{Action, Loaded};
     use dclean_app::{DiskUsage, HistoryEntry, HistoryMethod, JobState};
     use ratatui::Terminal;
@@ -1784,5 +1806,82 @@ mod tests {
         assert_eq!(disk_color(94), Some(Color::Yellow));
         assert_eq!(disk_color(95), Some(Color::Red));
         assert_eq!(disk_color(100), Some(Color::Red));
+    }
+
+    #[test]
+    fn scan_stream_overview_shows_partial_previews() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Rescan);
+        m.update(Action::App(dclean_app::Event::ScanProgress(
+            dclean_app::ScanProgress {
+                entries: 10,
+                bytes: 100,
+                current: "/home/u/code".into(),
+                unreadable: 2,
+                candidates: 6,
+                cleanable_bytes: 21 << 20,
+            },
+        )));
+        for i in 1..=6u64 {
+            let path = format!("/home/u/p{i}/node_modules");
+            m.update(Action::App(dclean_app::Event::ScanFound(candidate(
+                &path,
+                "Node.js",
+                i << 20,
+                None,
+            ))));
+        }
+        let screen = draw(&mut m, 80, 24);
+
+        assert!(
+            screen.contains("6 candidates so far, 21.0 MiB (partial), 2 unreadable"),
+            "{screen}"
+        );
+        assert!(screen.contains("/home/u/p6/node_modules"), "{screen}");
+        assert!(screen.contains("/home/u/p2/node_modules"), "{screen}");
+        assert!(
+            !screen.contains("/home/u/p1/node_modules"),
+            "only the 5 largest"
+        );
+    }
+
+    #[test]
+    fn scan_stream_ended_cancelled_shows_cancelled() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Rescan);
+        m.update(Action::App(dclean_app::Event::ScanFound(candidate(
+            "/home/u/p/node_modules",
+            "Node.js",
+            1 << 20,
+            None,
+        ))));
+        m.update(Action::App(dclean_app::Event::ScanEnded(
+            dclean_app::AppState {
+                root: "/home/u".into(),
+                scanning: false,
+                summary: None,
+                error: None,
+                outcome: Some(ScanOutcome::Cancelled),
+            },
+        )));
+        let cancelled = draw(&mut m, 80, 24);
+        m.update(Action::App(dclean_app::Event::ScanEnded(
+            dclean_app::AppState {
+                root: "/home/u".into(),
+                scanning: false,
+                summary: None,
+                error: Some("/home/u: gone".into()),
+                outcome: Some(ScanOutcome::Failed),
+            },
+        )));
+        let failed = draw(&mut m, 80, 24);
+
+        assert!(m.previews.is_empty());
+        assert!(
+            cancelled.contains("Scan cancelled. Press r to scan again."),
+            "{cancelled}"
+        );
+        assert!(!cancelled.contains("node_modules"));
+        assert!(failed.contains("Scan failed: /home/u: gone"), "{failed}");
     }
 }

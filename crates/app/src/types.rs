@@ -35,6 +35,20 @@ pub struct AppState {
     pub scanning: bool,
     pub summary: Option<ScanSummary>,
     pub error: Option<String>,
+    /// How the last scan ended; null before the first scan and while a scan runs.
+    pub outcome: Option<ScanOutcome>,
+}
+
+/// How a scan ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanOutcome {
+    /// `summary` is set and `list_candidates` returns the measured candidates.
+    Finished,
+    /// The scan was cancelled: no summary, no error, and no candidates.
+    Cancelled,
+    /// The scan could not run: `error` says why.
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -55,6 +69,12 @@ pub struct ScanProgress {
     pub entries: u64,
     pub bytes: u64,
     pub current: String,
+    /// Entries that the scan could not read so far.
+    pub unreadable: u64,
+    /// The previews found so far.
+    pub candidates: u64,
+    /// The tree size of the previews found so far.
+    pub cleanable_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -512,7 +532,12 @@ pub struct Filter {
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Event {
     ScanProgress(ScanProgress),
-    ScanFinished(AppState),
+    /// A preview of a project candidate while the scan runs: its sizes are the tree size, not
+    /// measured, and it cannot be cleaned until the scan ends.
+    ScanFound(Candidate),
+    /// The scan ended: `outcome` says how. It comes once per scan, and never for a scan that a
+    /// newer scan replaced.
+    ScanEnded(AppState),
     /// The scan summary or in-memory tree changed after a cleanup, rule toggle, or exclusion.
     StateUpdated(AppState),
     /// A request of the MCP `gui_*` tools for the UI to apply.

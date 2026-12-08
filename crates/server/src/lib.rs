@@ -153,9 +153,9 @@ async fn stream_events(
 ) -> Sse<impl Stream<Item = Result<sse::Event, Infallible>>> {
     // Subscribe before the first snapshot, so no event falls between the two. A (re)connected
     // client gets the current state first, and a lagging client gets it again in place of the
-    // events it missed, so it never misses the end of a scan.
+    // events it missed as a `state_updated`, so it never misses the end of a scan.
     // ponytail: `get_state` takes the app's std mutex on the async thread; the lock is brief.
-    let snapshot = move |app: &App| Event::ScanFinished(app.get_state());
+    let snapshot = move |app: &App| Event::StateUpdated(app.get_state());
     let live = BroadcastStream::new(s.events.subscribe());
     let first = tokio_stream::once(snapshot(&s.app));
     let stream = first
@@ -621,6 +621,9 @@ mod tests {
                 entries,
                 bytes: 0,
                 current: String::new(),
+                unreadable: 0,
+                candidates: 0,
+                cleanable_bytes: 0,
             };
             events.send(Event::ScanProgress(progress)).unwrap();
         }
@@ -632,8 +635,8 @@ mod tests {
             serde_json::from_str::<Event>(&json).unwrap()
         };
         // The snapshot on connect, then the snapshot for the lag, then the events still buffered.
-        assert!(matches!(next().await, Event::ScanFinished(s) if !s.scanning));
-        assert!(matches!(next().await, Event::ScanFinished(s) if !s.scanning));
+        assert!(matches!(next().await, Event::StateUpdated(s) if !s.scanning));
+        assert!(matches!(next().await, Event::StateUpdated(s) if !s.scanning));
         assert!(matches!(next().await, Event::ScanProgress(p) if p.entries == 6));
     }
 

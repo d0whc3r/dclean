@@ -172,3 +172,114 @@ fn json_contract_usage_error_exits_2() {
     );
     assert!(!out.stderr.is_empty());
 }
+
+/// The JSON lines of `out`, each checked for `schema_version`, `type`, and `data`.
+fn lines(stdout: &[u8]) -> Vec<serde_json::Value> {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .map(|l| {
+            let line: serde_json::Value = serde_json::from_str(l).unwrap();
+            assert_eq!(line["schema_version"], 1, "{line}");
+            assert!(
+                line["type"].is_string() && line.get("data").is_some(),
+                "{line}"
+            );
+            line
+        })
+        .collect()
+}
+
+#[test]
+fn scan_stream_prints_found_before_scan_ended() {
+    let dir = temp("stream");
+    let w = setup(&dir);
+    let out = dclean(&dir, &["scan", &w.display().to_string(), "--stream"]);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines = lines(&out.stdout);
+    let (last, before) = lines.split_last().unwrap();
+    assert_eq!(last["type"], "scan_ended", "{last}");
+    assert_eq!(last["data"]["outcome"], "finished", "{last}");
+    let found: Vec<_> = before
+        .iter()
+        .filter(|l| l["type"] == "scan_found")
+        .collect();
+    assert_eq!(found.len(), 2, "{lines:?}");
+    assert!(
+        before
+            .iter()
+            .all(|l| l["type"] == "scan_found" || l["type"] == "scan_progress")
+    );
+}
+
+#[test]
+fn scan_stream_missing_folder_ends_with_failed() {
+    let dir = temp("stream-missing");
+    let missing = dir.join("no-such-folder").display().to_string();
+    let out = dclean(&dir, &["scan", &missing, "--stream"]);
+    let _ = fs::remove_dir_all(&dir);
+
+    assert_eq!(out.status.code(), Some(1));
+    let lines = lines(&out.stdout);
+    let last = lines.last().unwrap();
+    assert_eq!(last["type"], "scan_ended", "{last}");
+    assert_eq!(last["data"]["outcome"], "failed", "{last}");
+    assert!(
+        last["data"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("no-such-folder")
+    );
+}
+
+#[test]
+fn scan_stream_ctrl_c_ends_with_cancelled() {
+    use std::io::{BufRead, BufReader};
+    let dir = temp("stream-ctrl-c");
+    let root = dir.join("home/big");
+    // Enough folders that the scan still runs when Ctrl-C arrives.
+    for i in 0..4000 {
+        fs::create_dir_all(root.join(format!("d{i}/e"))).unwrap();
+    }
+    // ponytail: a fast disk can end the scan before the signal; a few tries make a miss unlikely.
+    for _ in 0..5 {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dclean"))
+            .env("HOME", dir.join("home"))
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .args(["scan", &root.display().to_string(), "--stream"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        // The first progress line comes after the Ctrl-C handler is in place.
+        let mut first = String::new();
+        stdout.read_line(&mut first).unwrap();
+        Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        let mut rest = Vec::new();
+        std::io::Read::read_to_end(&mut stdout, &mut rest).unwrap();
+        let status = child.wait().unwrap();
+        let mut all = first.into_bytes();
+        all.extend(rest);
+        let lines = lines(&all);
+        let last = lines.last().unwrap();
+        assert_eq!(last["type"], "scan_ended", "{last}");
+        if last["data"]["outcome"] == "cancelled" {
+            fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(status.code(), Some(1));
+            assert!(last["data"]["error"].is_null() && last["data"]["summary"].is_null());
+            return;
+        }
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    panic!("Ctrl-C never cancelled the scan");
+}

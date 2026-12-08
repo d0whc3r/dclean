@@ -43,12 +43,7 @@ impl Candidate {
     /// newer than `min_age_days` of the rule. The age counts from the newest mtime of the
     /// folder and of `marker`.
     // ponytail: the age reads two mtimes, not the newest file of the project as kondo does; walk the project if this proposes active projects.
-    pub(crate) fn new(
-        path: PathBuf,
-        size: u64,
-        rule: &Rule,
-        marker: Option<&Path>,
-    ) -> Option<Self> {
+    pub fn new(path: PathBuf, size: u64, rule: &Rule, marker: Option<&Path>) -> Option<Self> {
         let meta = std::fs::symlink_metadata(&path).ok()?;
         if size < rule.min_size {
             return None;

@@ -147,29 +147,25 @@ impl App {
         } else {
             item
         };
-        let missing = if item.action == JobAction::EmptyTrash {
+        let missing: Option<String> = if item.action == JobAction::EmptyTrash {
             None
         } else if item.action == JobAction::Uninstall {
             let in_plan = self.plan_holding(&path).is_some();
-            (!in_plan).then_some("not an item of an uninstall plan: call plan_uninstall first")
+            (!in_plan).then(|| "not an item of an uninstall plan: call plan_uninstall first".into())
         } else if item.action == JobAction::Duplicate {
             group = self.duplicate_group(&path);
             group
                 .is_none()
-                .then_some("not a member of the last find_duplicates result")
+                .then(|| "not a member of the last find_duplicates result".into())
         } else {
-            let is_candidate = self.lock().find(&path).is_some();
-            (!is_candidate).then_some("not a candidate of the last scan or cache list")
+            self.lock().cleanable(&path).err().map(|e| e.message)
         };
         let mut jobs = self.jobs();
-        let error = jobs
-            .overlap(&path)
-            .or_else(|| missing.map(str::to_owned))
-            .or_else(|| {
-                group
-                    .filter(|g| jobs.keeps_no_copy(g))
-                    .map(|_| "would keep no copy of the group".to_owned())
-            });
+        let error = jobs.overlap(&path).or(missing).or_else(|| {
+            group
+                .filter(|g| jobs.keeps_no_copy(g))
+                .map(|_| "would keep no copy of the group".to_owned())
+        });
         jobs.next_id += 1;
         let job = Job {
             id: jobs.next_id,

@@ -86,6 +86,7 @@ struct State {
     root: PathBuf,
     scanning: bool,
     error: Option<String>,
+    outcome: Option<ScanOutcome>,
     /// Counts the scans, so a superseded scan does not overwrite a newer one.
     generation: u64,
     cancel: Arc<AtomicBool>,
@@ -93,6 +94,9 @@ struct State {
     summary: Option<ScanSummary>,
     /// Project candidates of the last scan, largest first.
     found: Vec<Found>,
+    /// The previews of the running scan, in the order found. Never cleaned: `cleanable` refuses
+    /// every path while a scan runs.
+    pending: Vec<Found>,
     /// `(node, index in found)` for each project candidate, sorted by node.
     marked: Vec<(u32, u32)>,
     /// Global caches of the last `list_caches`.
@@ -122,7 +126,18 @@ impl State {
             scanning: self.scanning,
             summary: self.summary.clone(),
             error: self.error.clone(),
+            outcome: self.outcome,
         }
+    }
+
+    /// The candidate at `path` that a cleanup may act on. Refuses every path while a scan runs,
+    /// because the scan replaces the candidates when it ends.
+    fn cleanable(&self, path: &Path) -> Result<Found, AppError> {
+        if self.scanning {
+            return Err(AppError::new("a scan is running: wait for it to end"));
+        }
+        self.find(path)
+            .ok_or_else(|| AppError::new("not a candidate of the last scan or cache list"))
     }
 
     fn find(&self, path: &Path) -> Option<Found> {
@@ -285,11 +300,13 @@ impl App {
                 root,
                 scanning: false,
                 error: None,
+                outcome: None,
                 generation: 0,
                 cancel: Arc::default(),
                 tree: None,
                 summary: None,
                 found: Vec::new(),
+                pending: Vec::new(),
                 marked: Vec::new(),
                 caches: Vec::new(),
                 cache_epoch: 0,
@@ -370,7 +387,8 @@ impl App {
     }
 
     /// Starts a scan of `root` (the first configured root when `None`) on a thread.
-    /// A running scan is cancelled. The result comes as [`Event::ScanFinished`].
+    /// A running scan is cancelled. Previews come as [`Event::ScanFound`] and the end as
+    /// [`Event::ScanEnded`].
     pub fn start_scan(&self, root: Option<String>) -> Result<(), AppError> {
         let job = self.prepare_scan(root)?;
         let app = self.clone();
@@ -385,9 +403,10 @@ impl App {
     pub fn scan(&self, root: Option<String>) -> Result<AppState, AppError> {
         let job = self.prepare_scan(root)?;
         let state = self.run_scan(job);
-        match &state.error {
-            Some(e) => Err(AppError::new(e.clone())),
-            None => Ok(state),
+        match (&state.error, state.outcome) {
+            (Some(e), _) => Err(AppError::new(e.clone())),
+            (None, Some(ScanOutcome::Cancelled)) => Err(AppError::new("scan cancelled")),
+            (None, _) => Ok(state),
         }
     }
 
@@ -411,6 +430,8 @@ impl App {
         st.root.clone_from(&root);
         st.scanning = true;
         st.error = None;
+        st.outcome = None;
+        st.pending.clear();
         // The old tree goes first, so two trees never sit in memory together.
         st.tree = None;
         st.summary = None;
@@ -437,14 +458,39 @@ impl App {
         } = job;
         let started = Instant::now();
         let emit = &self.0.emit;
-        let result = scan_with(&root, &cancel, &|entries, bytes, current| {
-            emit(Event::ScanProgress(ScanProgress {
-                entries,
-                bytes,
-                current: current.display().to_string(),
-            }));
-        })
-        .map(|tree| {
+        // The events go out under the state lock, so a scan that a newer one replaced sends
+        // nothing after the replacement.
+        let progress = |entries, bytes, unreadable, current: &Path| {
+            let st = self.lock();
+            if st.generation == generation {
+                emit(Event::ScanProgress(ScanProgress {
+                    entries,
+                    bytes,
+                    current: current.display().to_string(),
+                    unreadable,
+                    candidates: st.pending.len() as u64,
+                    cleanable_bytes: st.pending.iter().map(|c| c.size).sum(),
+                }));
+            }
+        };
+        let on_found = |path: &Path, size, rule: &Rule, marker: &str| {
+            if config.is_excluded(path) {
+                return;
+            }
+            let marker_path = path.parent().map(|p| p.join(marker));
+            let Some(mut c) = Found::new(path.to_path_buf(), size, rule, marker_path.as_deref())
+            else {
+                return;
+            };
+            c.marker = Some(marker.into());
+            let shown = view(&c, &rules);
+            let mut st = self.lock();
+            if st.generation == generation {
+                st.pending.push(c);
+                emit(Event::ScanFound(shown));
+            }
+        };
+        let result = scan_with(&root, &cancel, &progress, &rules, &on_found).map(|tree| {
             let found = project_candidates(&tree, &rules, &config);
             let projects = project_times(&found);
             (tree, found, projects)
@@ -456,6 +502,7 @@ impl App {
                 return st.app_state(); // A newer scan replaced this one.
             }
             st.scanning = false;
+            st.pending.clear();
             match result {
                 Ok((tree, found, projects)) => {
                     st.summary = Some(ScanSummary {
@@ -470,20 +517,24 @@ impl App {
                     });
                     st.tree = Some(tree);
                     st.found = found;
+                    st.outcome = Some(ScanOutcome::Finished);
                     st.update_summary();
                     snapshot = Some(snapshot_of(&st, &rules, &config, &root, projects));
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {
-                    st.error = Some("scan cancelled".into());
+                    st.outcome = Some(ScanOutcome::Cancelled);
                 }
-                Err(e) => st.error = Some(format!("{}: {e}", root.display())),
+                Err(e) => {
+                    st.outcome = Some(ScanOutcome::Failed);
+                    st.error = Some(format!("{}: {e}", root.display()));
+                }
             }
             st.app_state()
         };
         if let Some(snapshot) = snapshot {
             self.history_store().snapshot(&snapshot);
         }
-        emit(Event::ScanFinished(finished.clone()));
+        emit(Event::ScanEnded(finished.clone()));
         finished
     }
 
@@ -615,10 +666,16 @@ impl App {
         Ok(crumbs)
     }
 
-    /// The candidates of the last scan, largest first.
+    /// The candidates of the last scan, largest first. While a scan runs, its previews.
     pub fn list_candidates(&self) -> Result<Vec<Candidate>, AppError> {
         let rules = self.rule_book()?;
-        Ok(self.lock().found.iter().map(|c| view(c, &rules)).collect())
+        let st = self.lock();
+        if !st.scanning {
+            return Ok(st.found.iter().map(|c| view(c, &rules)).collect());
+        }
+        let mut pending: Vec<Candidate> = st.pending.iter().map(|c| view(c, &rules)).collect();
+        pending.sort_by_key(|c| std::cmp::Reverse(c.size));
+        Ok(pending)
     }
 
     /// The global caches that exist, largest first. Measured once per scan, and again after a
@@ -698,13 +755,16 @@ impl App {
 
     fn clean_one(&self, path: &str, method: Method) -> CleanResult {
         let path_buf = expand_home(path);
-        let Some(candidate) = self.lock().find(&path_buf) else {
-            return CleanResult {
-                path: path.into(),
-                ok: false,
-                freed_bytes: 0,
-                error: Some("not a candidate of the last scan or cache list".into()),
-            };
+        let candidate = match self.lock().cleanable(&path_buf) {
+            Ok(candidate) => candidate,
+            Err(e) => {
+                return CleanResult {
+                    path: path.into(),
+                    ok: false,
+                    freed_bytes: 0,
+                    error: Some(e.message),
+                };
+            }
         };
         let result = clean(&candidate, method);
         let freed_bytes = if result.is_ok() { candidate.size } else { 0 };
@@ -758,10 +818,7 @@ impl App {
 
     /// The candidate at `path` and its rule, for a clean command.
     fn command_target(&self, path: &Path) -> Result<(Found, Rule), AppError> {
-        let candidate = self
-            .lock()
-            .find(path)
-            .ok_or_else(|| AppError::new("not a candidate of the last scan or cache list"))?;
+        let candidate = self.lock().cleanable(path)?;
         let rule = self
             .rule_book()?
             .into_iter()
@@ -1143,6 +1200,9 @@ mod tests {
             entries: 1,
             bytes: 2,
             current: "/a".into(),
+            unreadable: 0,
+            candidates: 0,
+            cleanable_bytes: 0,
         });
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["type"], "scan_progress");
@@ -1275,7 +1335,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         let emit: Emit = Arc::new(move |e: Event| {
-            if let Event::ScanFinished(_) = e {
+            if let Event::ScanEnded(_) = e {
                 tx.lock().unwrap().send(()).unwrap();
             }
         });
@@ -1457,7 +1517,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         let emit: Emit = Arc::new(move |e: Event| {
-            if let Event::ScanFinished(state) = e {
+            if let Event::ScanEnded(state) = e {
                 tx.lock().unwrap().send(state).unwrap();
             }
         });
@@ -1687,5 +1747,292 @@ mod tests {
 
         assert_eq!(after_rule.summary.as_ref().unwrap().candidates, 0);
         assert_eq!(after_rule.summary.as_ref().unwrap().cleanable_bytes, 0);
+    }
+
+    /// A temp folder with the project `projects/web` and its `node_modules`, and an app that
+    /// sends every event to the returned receiver.
+    fn stream_setup(name: &str) -> (PathBuf, App, mpsc::Receiver<Event>) {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("projects/web/node_modules/dep")).unwrap();
+        std::fs::create_dir_all(dir.join("config")).unwrap();
+        std::fs::write(dir.join("projects/web/package.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("projects/web/node_modules/dep/a.js"),
+            vec![1u8; 8192],
+        )
+        .unwrap();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emit: Emit = Arc::new(move |e: Event| {
+            let _ = tx.lock().unwrap().send(e);
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        (dir, app, rx)
+    }
+
+    /// The events until the first `ScanEnded`, which is the last one.
+    fn events_until_ended(rx: &mpsc::Receiver<Event>) -> Vec<Event> {
+        let mut events = Vec::new();
+        while !matches!(events.last(), Some(Event::ScanEnded(_))) {
+            events.push(rx.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+        events
+    }
+
+    fn ended(events: &[Event]) -> &AppState {
+        match events.last() {
+            Some(Event::ScanEnded(state)) => state,
+            other => panic!("not an end: {other:?}"),
+        }
+    }
+
+    fn previews(events: &[Event]) -> Vec<&Candidate> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ScanFound(c) => Some(c),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn scan_stream_emits_found_before_ended_finished() {
+        let (dir, app, rx) = stream_setup("stream-finished");
+        app.start_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        let events = events_until_ended(&rx);
+        let candidates = app.list_candidates().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let found = previews(&events);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].path.ends_with("web/node_modules"));
+        assert_eq!(found[0].marker.as_deref(), Some("package.json"));
+        let state = ended(&events);
+        assert_eq!(state.outcome, Some(ScanOutcome::Finished));
+        assert!(!state.scanning && state.error.is_none());
+        assert_eq!(state.summary.as_ref().unwrap().candidates, 1);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].path, found[0].path);
+        let ends = events
+            .iter()
+            .filter(|e| matches!(e, Event::ScanEnded(_)))
+            .count();
+        assert_eq!(ends, 1);
+    }
+
+    #[test]
+    fn scan_stream_cancel_ends_with_cancelled_and_no_candidates() {
+        let (dir, _, _) = stream_setup("stream-cancel");
+        std::fs::create_dir_all(dir.join("projects/api/node_modules")).unwrap();
+        std::fs::write(dir.join("projects/api/package.json"), "{}").unwrap();
+        // The first preview cancels the scan, from inside the scan.
+        let cancel: Arc<std::sync::OnceLock<Arc<AtomicBool>>> = Arc::default();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let on_event = Arc::clone(&cancel);
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let (Event::ScanFound(_), Some(c)) = (&e, on_event.get()) {
+                c.store(true, Ordering::Relaxed);
+            }
+            let _ = tx.lock().unwrap().send(e);
+        });
+        let app = App::new(Config::default(), dir.join("config"), emit);
+        let job = app
+            .prepare_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        cancel.set(Arc::clone(&job.cancel)).unwrap();
+        let returned = app.run_scan(job);
+        let events = events_until_ended(&rx);
+        let after = app.list_candidates().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!previews(&events).is_empty());
+        let state = ended(&events);
+        assert_eq!(state.outcome, Some(ScanOutcome::Cancelled));
+        assert!(state.summary.is_none() && state.error.is_none() && !state.scanning);
+        assert!(after.is_empty(), "{after:?}");
+        assert_eq!(&returned, state);
+    }
+
+    #[test]
+    fn scan_stream_failed_root_ends_with_failed() {
+        let (dir, app, rx) = stream_setup("stream-failed");
+        let job = app
+            .prepare_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        std::fs::remove_dir_all(dir.join("projects")).unwrap();
+        app.run_scan(job);
+        let events = events_until_ended(&rx);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let state = ended(&events);
+        assert_eq!(state.outcome, Some(ScanOutcome::Failed));
+        assert!(state.error.is_some() && !state.scanning);
+        assert!(previews(&events).is_empty());
+    }
+
+    #[test]
+    fn scan_stream_unreadable_folder_is_reported_with_partial_findings() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let (dir, app, rx) = stream_setup("stream-unreadable");
+        let closed = dir.join("projects/closed");
+        std::fs::create_dir_all(&closed).unwrap();
+        // Root reads every folder, so the denial below cannot happen.
+        if std::fs::metadata(&dir).unwrap().uid() == 0 {
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        let mode = |bits| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(bits));
+        mode(0o000).unwrap();
+        app.start_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        let events = events_until_ended(&rx);
+        mode(0o755).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let last_progress = events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Event::ScanProgress(p) => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(last_progress.unreadable, 1);
+        assert_eq!(last_progress.candidates, 1);
+        assert!(last_progress.cleanable_bytes >= 8192);
+        let state = ended(&events);
+        assert_eq!(state.outcome, Some(ScanOutcome::Finished));
+        let summary = state.summary.as_ref().unwrap();
+        assert_eq!((summary.unreadable, summary.candidates), (1, 1));
+    }
+
+    #[test]
+    fn scan_stream_superseded_scan_leaks_no_preview() {
+        let (dir, app, rx) = stream_setup("stream-superseded");
+        let root = Some(dir.join("projects").display().to_string());
+        let old = app.prepare_scan(root.clone()).unwrap();
+        let new = app.prepare_scan(root).unwrap();
+        // The old scan runs to its end, as if it missed the cancel.
+        old.cancel.store(false, Ordering::Relaxed);
+        let old_state = app.run_scan(old);
+        let leaked = app.list_candidates().unwrap();
+        let old_events: Vec<Event> = rx.try_iter().collect();
+        app.run_scan(new);
+        let events = events_until_ended(&rx);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            old_state.scanning,
+            "the old scan returns the state of the new one"
+        );
+        assert!(leaked.is_empty(), "{leaked:?}");
+        assert!(old_events.is_empty(), "{old_events:?}");
+        assert_eq!(previews(&events).len(), 1);
+        assert_eq!(ended(&events).outcome, Some(ScanOutcome::Finished));
+    }
+
+    /// A temp folder with a project and a global cache with a clean command, after
+    /// `list_caches`. Returns the paths of the artifact and of the cache.
+    fn guard_setup(name: &str) -> (PathBuf, App, String, String) {
+        let (dir, app, _rx) = stream_setup(name);
+        let cache = dir.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("a"), vec![1u8; 4096]).unwrap();
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::write(
+            dir.join("config/rules.d/tmp.toml"),
+            format!(
+                "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\"]\nclean_cmd = \"true\"\n",
+                cache.display()
+            ),
+        )
+        .unwrap();
+        // Keeps the real caches in the home folder out of the test.
+        app.lock().config.protected = vec!["~".into()];
+        let cache = app
+            .list_caches()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.rule_id == "tmp-cache")
+            .unwrap()
+            .path;
+        let artifact = dir.join("projects/web/node_modules").display().to_string();
+        (dir, app, artifact, cache)
+    }
+
+    /// Puts the preview of `artifact` in the running scan, as the scan hook does.
+    fn add_preview(app: &App, artifact: &str) {
+        let mut st = app.lock();
+        let rules = st.enabled_rules(&app.0.dir).unwrap();
+        let preview = candidate_at(Path::new(artifact), &rules, &Config::default()).unwrap();
+        st.pending.push(preview);
+    }
+
+    fn job_error(app: &App, path: &str, action: JobAction) -> Option<String> {
+        let job = app
+            .start_jobs(vec![JobRequest {
+                path: path.into(),
+                action,
+            }])
+            .remove(0);
+        job.error
+    }
+
+    #[test]
+    fn scan_guard_refuses_jobs_and_clean_while_scanning() {
+        let (dir, app, artifact, cache) = guard_setup("guard-refuse");
+        let job = app
+            .prepare_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        add_preview(&app, &artifact);
+        let listed = app.list_candidates().unwrap();
+        let refusal = "a scan is running: wait for it to end";
+        for path in [&artifact, &cache] {
+            for action in [JobAction::Trash, JobAction::Delete, JobAction::Command] {
+                assert_eq!(
+                    job_error(&app, path, action).as_deref(),
+                    Some(refusal),
+                    "{path} {action:?}"
+                );
+            }
+            let cleaned = app.clean(std::slice::from_ref(path), Method::Delete);
+            assert_eq!(cleaned[0].error.as_deref(), Some(refusal));
+            let command = app.run_clean_command(path).unwrap_err();
+            assert_eq!(command.message, refusal);
+        }
+        let kept = Path::new(&artifact).exists() && Path::new(&cache).exists();
+        app.run_scan(job);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(listed.len(), 1, "the preview is listed");
+        assert!(kept, "nothing was removed");
+    }
+
+    #[test]
+    fn scan_guard_accepts_the_revalidated_candidate_after_the_scan() {
+        let (dir, app, artifact, cache) = guard_setup("guard-accept");
+        let job = app
+            .prepare_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        add_preview(&app, &artifact);
+        let refused = app.clean(std::slice::from_ref(&artifact), Method::Delete);
+        let state = app.run_scan(job);
+        let cleaned = app.clean(std::slice::from_ref(&artifact), Method::Delete);
+        let command = app.run_clean_command(&cache);
+        let gone = !Path::new(&artifact).exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!refused[0].ok);
+        assert_eq!(state.outcome, Some(ScanOutcome::Finished));
+        assert!(cleaned[0].ok, "{:?}", cleaned[0].error);
+        assert!(gone);
+        assert_eq!(command.unwrap().status, Some(0));
     }
 }

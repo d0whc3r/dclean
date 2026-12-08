@@ -168,7 +168,7 @@ fn esc_cancels_a_running_scan() {
             });
             press_code(&mut s, KeyCode::Esc);
             let text = wait_for(&mut s, "the scan ends", |t| !t.contains("Scanning"));
-            if text.contains("Scan failed: scan cancelled") {
+            if text.contains("Scan cancelled. Press r to scan again.") {
                 return;
             }
             press(&mut s, "r");

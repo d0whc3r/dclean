@@ -272,7 +272,7 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     if let Err(e) = app.start_scan(root) {
                         error(e);
                         // The scan did not start: the state stops the spinner.
-                        let _ = tx.send(Msg::App(dclean_app::Event::ScanFinished(app.get_state())));
+                        let _ = tx.send(Msg::App(dclean_app::Event::StateUpdated(app.get_state())));
                     }
                 }
                 Effect::CancelScan => app.cancel_scan(),

@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use dclean_app::{
     Alert, AlertCheck, Analysis, Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job,
-    JobAction, JobRequest, RuleTest, RuleView, ScanProgress, ScanSummary, SelectionSize, TreeEntry,
+    JobAction, JobRequest, RuleTest, RuleView, ScanOutcome, ScanProgress, ScanSummary,
+    SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, TrashStatus};
@@ -295,6 +296,10 @@ pub struct Model {
     pub root: String,
     pub scanning: bool,
     pub progress: Option<ScanProgress>,
+    /// The previews of the running scan, in the order found.
+    pub previews: Vec<Candidate>,
+    /// How the last scan ended.
+    pub outcome: Option<ScanOutcome>,
     pub summary: Option<ScanSummary>,
     pub scan_error: Option<String>,
     pub disk: Option<DiskUsage>,
@@ -358,6 +363,8 @@ impl Model {
             root,
             scanning: false,
             progress: None,
+            previews: Vec::new(),
+            outcome: None,
             summary: None,
             scan_error: None,
             disk: None,
@@ -943,6 +950,7 @@ impl Model {
             }
             Action::Rescan => {
                 self.scanning = true;
+                self.previews.clear();
                 return vec![Effect::Scan(Some(self.root.clone()))];
             }
             Action::Jobs => {
@@ -1357,16 +1365,24 @@ impl Model {
                 self.progress = Some(p);
                 Vec::new()
             }
-            Event::ScanFinished(state) => {
+            Event::ScanFound(c) => {
+                self.scanning = true;
+                self.previews.push(c);
+                Vec::new()
+            }
+            Event::ScanEnded(state) => {
                 self.scanning = state.scanning;
                 self.root = state.root;
                 self.summary = state.summary;
                 self.scan_error = state.error;
+                self.outcome = state.outcome;
                 self.progress = None;
+                self.previews.clear();
                 self.caches = None;
                 self.rules = None;
                 self.marked.clear();
                 if self.summary.is_none() {
+                    self.candidates.clear();
                     return vec![Effect::Load(Load::Disk)];
                 }
                 let size = self.summary.as_ref().map_or(0, |s| s.total_bytes);
@@ -1799,7 +1815,7 @@ pub(crate) mod tests {
     /// A model after a scan, with two candidates on the Cleanup tab.
     pub fn scanned() -> Model {
         let mut m = Model::new("/home/u".into(), true, false);
-        m.update(Action::App(Event::ScanFinished(AppState {
+        m.update(Action::App(Event::ScanEnded(AppState {
             root: "/home/u".into(),
             scanning: false,
             summary: Some(ScanSummary {
@@ -1812,6 +1828,7 @@ pub(crate) mod tests {
                 duration_ms: 1500,
             }),
             error: None,
+            outcome: Some(ScanOutcome::Finished),
         })));
         m.update(Action::Loaded(Loaded::Candidates(vec![
             candidate("/home/u/code/web/node_modules", "Node.js", 2 << 30, None),
@@ -1899,6 +1916,9 @@ pub(crate) mod tests {
             entries: 10,
             bytes: 100,
             current: "/home/u/x".into(),
+            unreadable: 0,
+            candidates: 0,
+            cleanable_bytes: 0,
         })));
         assert!(m.scanning);
         let effects = scanned_effects();
@@ -1908,7 +1928,7 @@ pub(crate) mod tests {
 
     fn scanned_effects() -> Vec<Effect> {
         let mut m = Model::new("/home/u".into(), true, false);
-        m.update(Action::App(Event::ScanFinished(AppState {
+        m.update(Action::App(Event::ScanEnded(AppState {
             root: "/home/u".into(),
             scanning: false,
             summary: Some(ScanSummary {
@@ -1921,6 +1941,7 @@ pub(crate) mod tests {
                 duration_ms: 1,
             }),
             error: None,
+            outcome: Some(ScanOutcome::Finished),
         })))
     }
 
@@ -2165,6 +2186,7 @@ pub(crate) mod tests {
                 duration_ms: 1500,
             }),
             error: None,
+            outcome: Some(ScanOutcome::Finished),
         })));
 
         assert!(effects.is_empty());

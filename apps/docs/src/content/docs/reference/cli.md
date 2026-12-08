@@ -86,6 +86,9 @@ Options:
       --json
           Print JSON: the state, the entries, and the candidates (plus groups when `--group-by` is set)
 
+      --stream
+          Print the scan events as they happen, one JSON object per line: `scan_progress`, `scan_found` (a candidate preview), and a last `scan_ended`. Ctrl-C cancels the scan
+
   -h, --help
           Print help (see a summary with '-h')
 ```
