@@ -37,6 +37,11 @@ export function setFilters(updater: Updater<CleanupFilters>): void {
   update({ ...view, filters: functionalUpdate(updater, view.filters) })
 }
 
+/** Puts back the default filters. */
+export function clearFilters(): void {
+  setFilters(DEFAULT_FILTERS)
+}
+
 export function getRowSelection(): RowSelectionState {
   return view.rowSelection
 }

@@ -27,6 +27,7 @@ mod schedule;
 mod stream;
 mod trash;
 mod update;
+mod worktrees;
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
@@ -229,6 +230,9 @@ enum Command {
     /// Find groups of files with the same content under the folders, and move the copies that
     /// you name to the Trash. Hard links are listed apart: they share one copy on disk.
     Duplicates(duplicates::DuplicatesArgs),
+    /// Scan a folder and list its linked Git worktrees with their states and evidence, and
+    /// remove the finished ones with `git worktree remove`.
+    Worktrees(worktrees::WorktreesArgs),
     /// Show the size of the Trash, and empty it.
     Trash {
         #[command(subcommand)]
@@ -1007,6 +1011,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Apps { action } => apps::run(&app, action)?,
         Command::Duplicates(args) => duplicates::run(&app, args)?,
         Command::Trash { action } => trash::run(&app, action)?,
+        Command::Worktrees(args) => worktrees::run(&app, args)?,
         Command::Update(args) => update::run(args)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());

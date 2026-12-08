@@ -7,6 +7,7 @@ mod model;
 mod overview;
 mod rules;
 mod ui;
+mod worktrees;
 
 use std::io::{IsTerminal, stdin, stdout};
 use std::path::PathBuf;
@@ -406,6 +407,8 @@ fn load(app: &App, load: Load) -> Loaded {
     let loaded = match load {
         Load::Candidates => app.list_candidates().map(Loaded::Candidates),
         Load::Caches => app.list_caches().map(Loaded::Caches),
+        Load::Worktrees => Ok(Loaded::Worktrees(app.list_worktrees())),
+        Load::WorktreePrs => app.check_worktree_prs().map(Loaded::Worktrees),
         Load::Rules => app.list_rules().map(Loaded::Rules),
         Load::History => app.history(&filter).map(Loaded::History),
         Load::Disk => app.disk_usage(None).map(Loaded::Disk),

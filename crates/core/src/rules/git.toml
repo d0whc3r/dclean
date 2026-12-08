@@ -27,20 +27,24 @@ min_size = 1073741824
 restore = "git maintenance packs the objects and removes unreachable ones. No commit that a branch, tag, or reflog keeps is lost."
 
 # Found by code, not by dirs: a `prunable` entry of `git worktree list --porcelain -z`
-# in a main repo of the scan, or of a worktree in ~/.codex/worktrees or
-# ~/conductor/workspaces. Locked entries are skipped. An entry is blocked by an
+# in a main repo of the scan, or of a worktree in a tool folder of `worktree_hints` in
+# worktree.rs: `$CODEX_HOME/worktrees` (default ~/.codex, see
+# https://developers.openai.com/codex/app/worktrees) and ~/conductor/workspaces (see
+# https://conductor.build/docs/concepts/git-worktrees). Locked entries are skipped. An entry is blocked by an
 # operation in progress, commits that no remote has, or, when its folder exists,
-# changes, untracked files, or submodule changes.
+# changes, untracked files, or submodule changes. A cleanup checks the entry again and runs
+# `git worktree remove <path>`, which removes only that entry when its folder is gone: a
+# repo-wide `git worktree prune` would also remove the entries that these checks keep.
 [[rule]]
 id = "git-worktree-prunable"
 name = "Prunable git worktree entry"
 ecosystem = "git"
 safety = "safe"
 markers = ["gitdir"]
-clean_cmd = "git worktree prune"
+clean_cmd = "git worktree remove <path>"
 docs_url = "https://git-scm.com/docs/git-worktree"
 command_only = true
-restore = "The folder of this worktree is gone. git worktree prune removes the entry in the main repo; its branch and commits stay."
+restore = "The folder of this worktree is gone. git worktree remove removes only this entry in the main repo; its branch and commits stay."
 
 # Found by code: a folder whose `.git` file points to a missing worktree entry.
 [[rule]]

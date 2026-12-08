@@ -1,22 +1,52 @@
-//! Git worktrees: prunable worktree entries of a main repo and orphan worktree folders.
+//! Git worktrees: prunable worktree entries of a main repo, orphan worktree folders, and the
+//! linked worktrees whose work is done ([`finished`]).
 //! See https://git-scm.com/docs/git-worktree.
+
+pub(crate) mod finished;
 
 use crate::clean::{Candidate, Steps};
 use crate::guard::GIT_TIMEOUT;
-use crate::measure::run_until;
-use crate::{Config, Rule, Tree, expand_home, scan};
+use crate::measure::{RunError, run_until};
+use crate::{Config, Error, Rule, Tree, expand_home, scan};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-/// The rule of a `prunable` entry of `git worktree list`, cleaned with `git worktree prune`.
+/// The rule of a `prunable` entry of `git worktree list`. A cleanup runs `git worktree remove`,
+/// which removes only that entry.
 pub const PRUNABLE_RULE: &str = "git-worktree-prunable";
 /// The rule of a folder whose `.git` file points to a missing worktree entry. Report only.
 pub const ORPHAN_RULE: &str = "git-worktree-orphan";
 
-/// Folders where tools keep worktrees outside the projects, searched two levels deep.
-const HINTS: [&str; 2] = ["~/.codex/worktrees", "~/conductor/workspaces"];
+/// The folders where tools keep worktrees outside the projects, searched two levels deep. A
+/// worktree in another folder is found when the scan holds its main repository, for example
+/// Claude Code's `.claude/worktrees/<name>` at the repository root
+/// (https://code.claude.com/docs/en/worktrees: "By default, the worktree is created under
+/// `.claude/worktrees/<name>/` at your repository root").
+pub fn worktree_hints() -> Vec<PathBuf> {
+    // https://developers.openai.com/codex/app/worktrees: "Codex creates worktrees in
+    // `$CODEX_HOME/worktrees`."
+    let codex = std::env::var_os("CODEX_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| expand_home("~/.codex"), PathBuf::from);
+    vec![
+        codex.join("worktrees"),
+        // https://conductor.build/docs/concepts/git-worktrees: "Conductor workspaces are usually
+        // created under `~/conductor/workspaces/<repo name>/<workspace name>`".
+        expand_home("~/conductor/workspaces"),
+    ]
+}
+
+/// The arguments of `git status` that show changes, untracked files, and submodule changes.
+const STATUS: [&str; 5] = [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=normal",
+    "--ignore-submodules=none",
+];
 
 /// Files in the worktree entry that show an operation in progress.
 const OPERATIONS: [&str; 5] = [
@@ -26,6 +56,68 @@ const OPERATIONS: [&str; 5] = [
     "CHERRY_PICK_HEAD",
     "BISECT_LOG",
 ];
+
+/// The main repositories of `tree` and of the hint folders, and the `.git` files of worktree
+/// folders whose entry is gone.
+struct Repos {
+    /// The Git folder of each main repository with worktrees, by `(dev, ino)`: Git can write a
+    /// path that differs from the scanned one.
+    mains: BTreeMap<(u64, u64), PathBuf>,
+    /// The `.git` file of each orphan worktree folder, with the node of the folder when it is in
+    /// the tree.
+    orphans: Vec<(PathBuf, Option<u32>)>,
+}
+
+/// Finds the main repositories: a Git folder in the tree with a `worktrees` folder, also a bare
+/// repository, and the target of each `.git` file of a worktree in the tree or in the folders
+/// `hints` (see [`worktree_hints`]).
+fn repos(tree: &Tree, hints: &[PathBuf]) -> Repos {
+    let mut mains: BTreeMap<(u64, u64), PathBuf> = BTreeMap::new();
+    let mut add_main = |path: PathBuf| {
+        if let Ok(m) = std::fs::symlink_metadata(&path) {
+            mains.entry((m.dev(), m.ino())).or_insert(path);
+        }
+    };
+    // The node of the worktree folder, when it is in the tree.
+    let mut gitfiles: BTreeMap<PathBuf, Option<u32>> = hints
+        .iter()
+        .flat_map(|h| hinted_gitfiles(h))
+        .map(|p| (p, None))
+        .collect();
+    let child = |parent: u32, name: &str, is_dir: bool| {
+        tree.children(parent).any(|c| {
+            let node = &tree.nodes[c as usize];
+            node.is_dir == is_dir && &*node.name == name
+        })
+    };
+    for (i, node) in tree.nodes.iter().enumerate() {
+        let i = i as u32;
+        if &*node.name == ".git" && !node.is_dir {
+            gitfiles.insert(tree.path(i), Some(node.parent));
+        } else if &*node.name == "worktrees"
+            && node.is_dir
+            && i != 0
+            && (&*tree.nodes[node.parent as usize].name == ".git"
+                || child(node.parent, "HEAD", false) && child(node.parent, "objects", true))
+        {
+            add_main(tree.path(node.parent));
+        }
+    }
+    let mut orphans = Vec::new();
+    for (gitfile, node) in gitfiles {
+        let Some(target) = worktree_target(&gitfile) else {
+            continue;
+        };
+        if target.exists() {
+            if let Some(main) = target.parent().and_then(Path::parent) {
+                add_main(main.to_path_buf());
+            }
+        } else {
+            orphans.push((gitfile, node));
+        }
+    }
+    Repos { mains, orphans }
+}
 
 /// The worktree candidates of `tree` and of the hint folders, without excluded paths.
 /// Runs `git` once per main repo that has worktrees, and a few times per prunable entry, with
@@ -41,46 +133,10 @@ pub(crate) fn worktree_candidates(
     if prunable.is_none() && orphan.is_none() {
         return Vec::new();
     }
-
-    // Main repos by (dev, ino): Git can write a path that differs from the scanned one.
-    let mut mains: BTreeMap<(u64, u64), PathBuf> = BTreeMap::new();
-    let mut add_main = |path: PathBuf| {
-        if let Ok(m) = std::fs::symlink_metadata(&path) {
-            mains.entry((m.dev(), m.ino())).or_insert(path);
-        }
-    };
-    // The node of the worktree folder, when it is in the tree.
-    let mut gitfiles: BTreeMap<PathBuf, Option<u32>> = HINTS
-        .iter()
-        .flat_map(|h| hinted_gitfiles(&expand_home(h)))
-        .map(|p| (p, None))
-        .collect();
-    for (i, node) in tree.nodes.iter().enumerate() {
-        if &*node.name != ".git" {
-            continue;
-        }
-        let i = i as u32;
-        if !node.is_dir {
-            gitfiles.insert(tree.path(i), Some(node.parent));
-        } else if tree.children(i).any(|c| {
-            let child = &tree.nodes[c as usize];
-            child.is_dir && &*child.name == "worktrees"
-        }) {
-            add_main(tree.path(i));
-        }
-    }
+    let Repos { mains, orphans } = repos(tree, &worktree_hints());
 
     let mut found = Vec::new();
-    for (gitfile, node) in gitfiles {
-        let Some(target) = worktree_target(&gitfile) else {
-            continue;
-        };
-        if target.exists() {
-            if let Some(main) = target.parent().and_then(Path::parent) {
-                add_main(main.to_path_buf());
-            }
-            continue;
-        }
+    for (gitfile, node) in orphans {
         let (Some(rule), Some(folder)) = (orphan, gitfile.parent()) else {
             continue;
         };
@@ -147,6 +203,8 @@ fn worktree_target(gitfile: &Path) -> Option<PathBuf> {
 struct Entry {
     path: PathBuf,
     head: Option<String>,
+    /// The branch checked out, without `refs/heads/`; `None` for a detached head.
+    branch: Option<String>,
     locked: bool,
     prunable: bool,
 }
@@ -165,6 +223,9 @@ fn parse_porcelain(out: &[u8]) -> Vec<Entry> {
             }
             "worktree" => entry.path = PathBuf::from(value),
             "HEAD" => entry.head = Some(value.to_string()),
+            "branch" => {
+                entry.branch = Some(value.strip_prefix("refs/heads/").unwrap_or(value).into());
+            }
             "locked" => entry.locked = true,
             "prunable" => entry.prunable = true,
             _ => {}
@@ -210,7 +271,7 @@ fn entry_folder(git_dir: &Path, path: &Path) -> Option<PathBuf> {
 /// that no remote has, or, when the folder still exists, changes, untracked files, or
 /// submodule changes. A failed check counts as blocked.
 fn blocked(git_dir: &Path, admin: &Path, entry: &Entry, steps: &Steps<'_>) -> bool {
-    if admin.join("locked").exists() || OPERATIONS.iter().any(|f| admin.join(f).exists()) {
+    if admin.join("locked").exists() || operation_in_progress(admin).is_some() {
         return true;
     }
     let unpushed = entry.head.as_deref().and_then(|head| {
@@ -225,29 +286,65 @@ fn blocked(git_dir: &Path, admin: &Path, entry: &Entry, steps: &Steps<'_>) -> bo
         return true;
     }
     entry.path.exists()
-        && git(
-            steps,
-            "-C",
-            &entry.path,
-            &[
-                "status",
-                "--porcelain=v1",
-                "-z",
-                "--untracked-files=normal",
-                "--ignore-submodules=none",
-            ],
-        )
-        .is_none_or(|status| !status.is_empty())
+        && git(steps, "-C", &entry.path, &STATUS).is_none_or(|status| !status.is_empty())
+}
+
+/// The file of [`OPERATIONS`] in the worktree entry `admin`, when there is one.
+fn operation_in_progress(admin: &Path) -> Option<&'static str> {
+    OPERATIONS.into_iter().find(|f| admin.join(f).exists())
+}
+
+/// The command `git worktree remove` for the prunable entry of `candidate`, the folder
+/// `<git_dir>/worktrees/<id>`, and its text. Git removes only that entry, because its worktree
+/// folder is gone. It checks again that `git worktree list` marks the entry prunable and that
+/// nothing blocks it, so a cleanup never prunes another entry.
+pub(crate) fn prune_one(candidate: &Candidate) -> Result<(Command, String), Error> {
+    let admin = &candidate.path;
+    let refuse = |why: &str| Error::Other(format!("{}: {why}", admin.display()));
+    let git_dir = admin
+        .parent()
+        .filter(|p| p.file_name() == Some(OsStr::new("worktrees")))
+        .and_then(Path::parent)
+        .ok_or_else(|| refuse("not a worktree entry"))?;
+    if !prunable_entries(git_dir, &Steps::plain()).contains(admin) {
+        return Err(refuse(
+            "no longer prunable, or it has a lock, changes, or commits that no remote has",
+        ));
+    }
+    let path = entry_worktree(admin).ok_or_else(|| refuse("the entry has no gitdir file"))?;
+    let mut command = crate::git_command(Command::new("git"));
+    command
+        .arg("--git-dir")
+        .arg(git_dir)
+        .args(["worktree", "remove"])
+        .arg(&path);
+    Ok((command, prune_text(admin)))
+}
+
+/// The worktree folder of the entry `admin`: its `gitdir` file holds the path of the `.git` file
+/// of that folder.
+fn entry_worktree(admin: &Path) -> Option<PathBuf> {
+    let gitdir = std::fs::read_to_string(admin.join("gitdir")).ok()?;
+    admin.join(gitdir.trim()).parent().map(Path::to_path_buf)
+}
+
+/// The text of the command of [`prune_one`] for the entry `admin`.
+pub(crate) fn prune_text(admin: &Path) -> String {
+    let path = entry_worktree(admin).unwrap_or_else(|| admin.to_path_buf());
+    format!("git worktree remove {}", path.display())
 }
 
 /// The output of `git <flag> <dir> <args>`, or `None` when git fails, runs past the time limit,
 /// or the cancel flag of `steps` is set.
 fn git(steps: &Steps<'_>, flag: &str, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    git_run(steps, flag, dir, args).ok().map(String::into_bytes)
+}
+
+/// Like [`git`], with the reason when there is no output.
+fn git_run(steps: &Steps<'_>, flag: &str, dir: &Path, args: &[&str]) -> Result<String, RunError> {
     let mut cmd = crate::git_command((steps.git)());
     cmd.arg(flag).arg(dir).args(args.iter().map(OsStr::new));
     run_until(cmd, GIT_TIMEOUT, steps.cancel)
-        .ok()
-        .map(String::into_bytes)
 }
 
 #[cfg(test)]
@@ -260,7 +357,7 @@ mod tests {
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    fn run(dir: &Path, args: &[&str]) {
+    pub(super) fn run(dir: &Path, args: &[&str]) {
         let status = Command::new("git")
             .arg("-C")
             .arg(dir)
@@ -347,7 +444,7 @@ mod tests {
     }
 
     /// A `git` that runs `body` for the git subcommand `sub` and the real git for the others.
-    fn fake_git(dir: &Path, sub: &str, body: &str) -> PathBuf {
+    pub(super) fn fake_git(dir: &Path, sub: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let script = dir.join(format!("git-{sub}"));
         fs::write(
@@ -419,6 +516,47 @@ mod tests {
 
         assert!(found.is_empty(), "{found:?}");
         assert!(waited.as_secs() < 2, "git ran {waited:?}");
+    }
+
+    #[test]
+    fn worktree_prune_one_keeps_a_blocked_entry() {
+        let dir = temp("one");
+        let git_dir = prunable_repo(&dir);
+        let main = dir.join("main");
+        run(&main, &["worktree", "add", "-q", "--detach", "../held"]);
+        run(
+            &dir.join("held"),
+            &["commit", "-q", "--allow-empty", "-m", "unpushed"],
+        );
+        fs::remove_dir_all(dir.join("held")).unwrap();
+        let tree = scan(&dir).unwrap();
+        let rules = builtin_rules();
+        let found = project_candidates(&tree, &rules, &Config::default());
+        let gone: Vec<&Candidate> = found
+            .iter()
+            .filter(|c| {
+                c.rule_id == PRUNABLE_RULE
+                    && c.path.starts_with(&dir)
+                    && c.path.ends_with("worktrees/gone")
+            })
+            .collect();
+        let rule = rules.iter().find(|r| r.id == PRUNABLE_RULE).unwrap();
+        let out = run_clean_cmd(gone[0], rule).unwrap();
+        let list = Command::new("git")
+            .arg("--git-dir")
+            .arg(&git_dir)
+            .args(["worktree", "list", "--porcelain"])
+            .output()
+            .unwrap();
+        let list = String::from_utf8(list.stdout).unwrap();
+        let again = run_clean_cmd(gone[0], rule);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(gone.len(), 1, "{found:?}");
+        assert!(out.status.success(), "{out:?}");
+        assert!(!list.contains("/gone\n"), "{list}");
+        assert!(list.contains("/held\n"), "the blocked entry stays: {list}");
+        assert!(again.is_err(), "the entry is gone");
     }
 
     #[test]

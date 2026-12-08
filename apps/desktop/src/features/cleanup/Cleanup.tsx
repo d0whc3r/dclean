@@ -5,11 +5,11 @@ import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
 import { RuleLinkNotice, ScanError } from './CleanupStates'
-import { DEFAULT_FILTERS } from './filters'
 import { useLinkedFilter } from './linked'
 import { candidatesQuery } from './queries'
-import { setFilters } from './view'
+import { clearFilters } from './view'
 import { Workspace } from './Workspace'
+import { Worktrees } from './Worktrees'
 
 /**
  * The cleanup section: the filters over the list of candidates of the last scan, or the read-only
@@ -39,8 +39,9 @@ export function Cleanup() {
             <RuleLinkNotice rule={search.rule} />
           </>
         }
-        onClearFilters={() => setFilters(DEFAULT_FILTERS)}
+        onClearFilters={clearFilters}
       />
+      {state.imported === null && <Worktrees />}
     </div>
   )
 }

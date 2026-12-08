@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::guard::set_guards_with;
 use crate::measure::NEVER;
 use crate::rules::find_artifacts;
+use crate::worktree::{self, PRUNABLE_RULE};
 use crate::xcode;
 use crate::{
     Config, Error, Guard, Measure, MeasureFn, Method, Rule, Safety, SizeNote, Tree, measure,
@@ -131,11 +132,12 @@ impl Candidate {
         })
     }
 
-    /// The clean command of this candidate: the one of its container engine, else the one of
-    /// `rule`.
+    /// The clean command of this candidate: the one of its container engine, the removal of
+    /// its entry for a prunable worktree entry, else the one of `rule`.
     pub fn clean_cmd(&self, rule: Option<&Rule>) -> Option<String> {
         match &self.guard {
             Some(Guard::ContainerEngine(engine)) => engine.clean_cmd(),
+            _ if self.rule_id == PRUNABLE_RULE => Some(worktree::prune_text(&self.path)),
             _ => rule?.clean_cmd.clone(),
         }
     }
@@ -348,6 +350,9 @@ pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<(Command,
         return Ok((engine.prune_command()?, cmd));
     }
     verify(candidate)?;
+    if rule.id == PRUNABLE_RULE {
+        return worktree::prune_one(candidate);
+    }
     let cwd = match candidate.path.parent() {
         Some(project) if rule.is_project_rule() => project.to_path_buf(),
         _ => crate::expand_home("~"),

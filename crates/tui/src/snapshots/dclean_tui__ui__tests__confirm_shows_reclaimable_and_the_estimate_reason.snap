@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/ui.rs
-assertion_line: 1578
 expression: text
 ---
-" 1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps  8 MCP "
+" 1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps  8  9  "
 "+ Cleanup candidates  sort: size ----------------------------------------------+"
 "|    disk       reclaim     safety  rule           path                        |"
 "|[x]    8.0 GiB     8.0 GiB safe    Cargo          /home/u/code/dclean/target  |"

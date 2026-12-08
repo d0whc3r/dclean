@@ -23,6 +23,7 @@ mod scan_tests;
 mod text;
 mod trash;
 mod types;
+mod worktrees;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
@@ -34,9 +35,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
     Candidate as Found, Config, EngineClis, MeasureFn, Method, Rule, RuleOrigin, SourcedRule,
-    Steps, Throttle, Tree, artifact_guard, cache_candidates, candidate_at, clean,
-    clean_cmd_command, config_dir, engine_candidates, expand_home, match_candidates,
-    measure_candidates, measure_paths, measure_with, scan_with, sourced_rules,
+    Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at, clean,
+    clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
+    match_candidates, measure_candidates, measure_paths, measure_with, scan_with, sourced_rules,
+    worktree_hints,
 };
 
 pub use dclean_apps::{
@@ -181,6 +183,9 @@ struct State {
     app_sizes_epoch: u64,
     /// The last `find_duplicates` result: a duplicate job accepts only its members.
     duplicates: Option<dclean_core::Duplicates>,
+    /// The linked worktrees of the last scan, largest first, with the PR states of the last
+    /// `check_worktree_prs`.
+    worktrees: Vec<Worktree>,
 }
 
 impl State {
@@ -237,16 +242,27 @@ impl State {
         self.update_summary();
     }
 
-    /// Subtracts `freed_bytes` from `candidate`'s node and every ancestor up to the root so
-    /// Explorer and the scan summary stay consistent without a full rescan.
-    fn shrink_tree(&mut self, candidate: &Found, freed_bytes: u64) {
+    /// The node of `path` in the tree of a local scan.
+    fn path_node(&self, path: &Path) -> Option<u32> {
+        self.local_tree().and_then(|tree| find_node(tree, path))
+    }
+
+    /// The node of `candidate` in the tree of a local scan.
+    fn node_of(&self, candidate: &Found) -> Option<u32> {
+        self.local_tree()
+            .and_then(|tree| candidate_node(tree, candidate))
+    }
+
+    /// Subtracts `freed_bytes` from `node` and every ancestor up to the root so Explorer and the
+    /// scan summary stay consistent without a full rescan.
+    fn shrink_tree(&mut self, node: Option<u32>, freed_bytes: u64) {
         if freed_bytes == 0 {
             return;
         }
         let Some(tree) = self.local_tree_mut() else {
             return;
         };
-        let Some(mut i) = candidate_node(tree, candidate) else {
+        let Some(mut i) = node.filter(|&n| (n as usize) < tree.nodes.len()) else {
             return;
         };
         loop {
@@ -259,12 +275,9 @@ impl State {
         }
     }
 
-    /// Leaves the node of `candidate` out of `list_children`, once a cleanup removed it from disk.
-    fn drop_node(&mut self, candidate: &Found) {
-        let Some(node) = self
-            .local_tree()
-            .and_then(|tree| candidate_node(tree, candidate))
-        else {
+    /// Leaves `node` out of `list_children`, once a cleanup removed it from disk.
+    fn drop_node(&mut self, node: Option<u32>) {
+        let Some(node) = node else {
             return;
         };
         // Sorted, so `list_children` finds a node with a binary search.
@@ -445,6 +458,7 @@ impl App {
                 apps_generation: 0,
                 app_sizes_epoch: 0,
                 duplicates: None,
+                worktrees: Vec::new(),
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
@@ -570,6 +584,7 @@ impl App {
         st.summary = None;
         st.found.clear();
         st.marked.clear();
+        st.worktrees.clear();
         st.cache_epoch += 1;
         Ok(ScanJob {
             root,
@@ -701,6 +716,9 @@ impl App {
                 report(ScanPhase::Matching, 0, 0, &root);
                 let mut found = match_candidates(&tree, &rules, &config, &steps(&matching));
                 cancelled()?;
+                let worktrees =
+                    find_worktrees(&tree, &config, &worktree_hints(), &steps(&matching));
+                cancelled()?;
                 report(ScanPhase::Measuring, 0, 0, &root);
                 measure_candidates(&mut found, &steps(&measuring));
                 cancelled()?;
@@ -708,7 +726,7 @@ impl App {
                 report(ScanPhase::Caches, 0, 0, &root);
                 let caches = caches_of(&rules, &config, engine_clis, &steps(&caches));
                 cancelled()?;
-                Ok((tree, found, projects, caches))
+                Ok((tree, found, projects, caches, worktrees))
             })
         };
         // Its own pool: a job of another feature on the global pool, such as a duplicate search,
@@ -732,7 +750,7 @@ impl App {
             st.scanning = false;
             st.pending.clear();
             match result {
-                Ok((tree, found, projects, caches)) => {
+                Ok((tree, found, projects, caches, worktrees)) => {
                     // A rule or config change during the scan makes the caches stale.
                     if st.cache_epoch == cache_epoch {
                         st.caches = caches;
@@ -750,6 +768,7 @@ impl App {
                     st.tree = Some(tree);
                     st.scanned_at = rfc3339(SystemTime::now());
                     st.found = found;
+                    st.worktrees = worktrees;
                     st.outcome = Some(ScanOutcome::Finished);
                     st.update_summary();
                     snapshot = Some(snapshot_of(&st, &rules, &config, &root, projects));
@@ -1165,9 +1184,10 @@ impl App {
             let kept = exists
                 && left.disk_bytes > 0
                 && st.rule_keeps(&self.0.dir, candidate, left.disk_bytes);
-            st.shrink_tree(candidate, freed_bytes);
+            let node = st.node_of(candidate);
+            st.shrink_tree(node, freed_bytes);
             if !exists {
-                st.drop_node(candidate);
+                st.drop_node(node);
             }
             if kept {
                 st.resize(path, &left);

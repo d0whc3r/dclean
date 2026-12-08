@@ -12,7 +12,7 @@ use dclean_app::{
     ScanProgress, ScanSummary, SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
-use dclean_core::{McpConfig, RuleOrigin, Safety, TrashStatus};
+use dclean_core::{McpConfig, RuleOrigin, Safety, TrashStatus, Worktree};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -34,10 +34,11 @@ pub enum Tab {
     History,
     Apps,
     Mcp,
+    Worktrees,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::Overview,
         Tab::Explorer,
         Tab::Cleanup,
@@ -46,6 +47,7 @@ impl Tab {
         Tab::History,
         Tab::Apps,
         Tab::Mcp,
+        Tab::Worktrees,
     ];
 
     pub fn title(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Tab {
             Tab::History => "History",
             Tab::Apps => "Apps",
             Tab::Mcp => "MCP",
+            Tab::Worktrees => "Worktrees",
         }
     }
 
@@ -165,6 +168,9 @@ pub enum Load {
     /// The sizes of the open folder and the folders above it.
     Crumbs(u32),
     Mcp,
+    Worktrees,
+    /// The worktrees after `check_worktree_prs`, which runs `gh`.
+    WorktreePrs,
 }
 
 /// The result of a [`Load`].
@@ -185,6 +191,7 @@ pub enum Loaded {
     RuleDetails(Box<RuleDetails>),
     Plan(Plan),
     Mcp(Box<McpPage>),
+    Worktrees(Vec<Worktree>),
     Selection(Vec<String>, SelectionSize),
     /// A line for the status bar.
     Info(String),
@@ -278,6 +285,8 @@ pub enum Action {
     NewRule,
     ToggleSystem,
     Uninstall,
+    /// Reads the pull requests of the worktrees with `gh`.
+    CheckPrs,
     Mcp(McpSwitch),
     /// A character typed into the filter or a confirmation.
     Input(char),
@@ -348,6 +357,8 @@ pub struct Model {
     pub plan: Option<Plan>,
     /// `None` until the MCP tab is read.
     pub mcp: Option<McpPage>,
+    /// The linked worktrees of the last scan; `None` until the Worktrees tab reads them.
+    pub worktrees: Option<Vec<Worktree>>,
     pub jobs: Vec<Job>,
     /// The marked candidate paths, in the Cleanup and Tool caches tabs.
     pub marked: BTreeSet<String>,
@@ -405,6 +416,7 @@ impl Model {
             show_system: false,
             plan: None,
             mcp: None,
+            worktrees: None,
             jobs: Vec::new(),
             marked: BTreeSet::new(),
             selected: [0; Tab::ALL.len()],
@@ -478,6 +490,16 @@ impl Model {
                 })
             }
             Tab::Mcp => Vec::new(),
+            Tab::Worktrees => {
+                let rows = self.worktrees.as_deref().unwrap_or_default();
+                pick(rows.len(), &|i| {
+                    let w = &rows[i];
+                    keep(&[
+                        &w.path.to_string_lossy(),
+                        w.branch.as_deref().unwrap_or_default(),
+                    ])
+                })
+            }
         }
     }
 
@@ -745,7 +767,9 @@ impl Model {
         let apps = self.tab == Tab::Apps && !self.jobs_focus;
         let explorer = self.tab == Tab::Explorer && !self.jobs_focus;
         let mcp = self.tab == Tab::Mcp && !self.jobs_focus;
+        let worktrees = self.tab == Tab::Worktrees && !self.jobs_focus;
         Some(match key.code {
+            KeyCode::Char('P') if worktrees => Action::CheckPrs,
             KeyCode::Char('e') if mcp => Action::Mcp(McpSwitch::Enabled),
             KeyCode::Char('t') if mcp => Action::Mcp(McpSwitch::AllowTrash),
             KeyCode::Char('g') if mcp => Action::Mcp(McpSwitch::GuiLink),
@@ -759,7 +783,7 @@ impl Model {
             KeyCode::Char('D') if rules => Action::DeleteRule,
             KeyCode::Char('n') if explorer => Action::NewRule,
             KeyCode::Char('q') => Action::Quit,
-            KeyCode::Char(c @ '1'..='8') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
+            KeyCode::Char(c @ '1'..='9') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
             KeyCode::Tab => Action::NextTab,
             KeyCode::BackTab => Action::PrevTab,
             KeyCode::Char('k') | KeyCode::Up => Action::Up,
@@ -959,6 +983,10 @@ impl Model {
             }
             Action::EmptyTrash => self.ask_empty_trash(),
             Action::RuleOrigin => self.next_rule_origin(),
+            Action::CheckPrs => {
+                self.message = Some("Reading the pull requests with gh.".into());
+                return vec![Effect::Load(Load::WorktreePrs)];
+            }
             Action::ApproveRule => return self.approve_rule(),
             Action::TestRule => return self.rule_effect(Effect::TestRule),
             Action::EditRule => return self.edit_rule(false),
@@ -1031,6 +1059,9 @@ impl Model {
             Tab::Rules if self.rules.is_none() => Some(Load::Rules),
             Tab::History => Some(Load::History),
             Tab::Mcp => Some(Load::Mcp),
+            Tab::Worktrees if self.worktrees.is_none() && self.summary.is_some() => {
+                Some(Load::Worktrees)
+            }
             // The sizes take a while: the list shows first, the sizes follow.
             Tab::Apps if self.apps.is_none() => return vec![Effect::StartApps],
             _ => None,
@@ -1424,6 +1455,7 @@ impl Model {
                 self.previews.clear();
                 self.caches = None;
                 self.rules = None;
+                self.worktrees = None;
                 self.marked.clear();
                 if self.summary.is_none() {
                     self.candidates.clear();
@@ -1519,6 +1551,10 @@ impl Model {
                 }
             }
             Loaded::Caches(c) => self.caches = Some(c),
+            Loaded::Worktrees(w) => {
+                self.worktrees = Some(w);
+                self.message = None;
+            }
             Loaded::Rules(r) => {
                 self.rules = Some(r);
                 self.rule_details = None;

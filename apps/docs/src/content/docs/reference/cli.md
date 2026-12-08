@@ -32,6 +32,7 @@ Commands:
   config      Show or change the configuration
   apps        Find installed apps and their leftovers, and move an app with its leftovers to the Trash
   duplicates  Find groups of files with the same content under the folders, and move the copies that you name to the Trash. Hard links are listed apart: they share one copy on disk
+  worktrees   Scan a folder and list its linked Git worktrees with their states and evidence, and remove the finished ones with `git worktree remove`
   trash       Show the size of the Trash, and empty it
   update      Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum
   help        Print this message or the help of the given subcommand(s)
@@ -839,6 +840,25 @@ Options:
       --yes                  Do not ask before the move
       --json
   -h, --help                 Print help
+```
+
+### `dclean worktrees`
+
+```text
+Scan a folder and list its linked Git worktrees with their states and evidence, and remove the finished ones with `git worktree remove`
+
+Usage: dclean worktrees [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Folder to scan. Defaults to the start folder of `dclean scan`
+
+Options:
+      --check-prs      Read the GitHub pull request of each pushed worktree with `gh` (network). A scan never does
+      --remove <PATH>  Remove this worktree with `git worktree remove`. It must be Integrated or PR merged. Repeat it for more worktrees
+      --delete-branch  With `--remove`, also delete the local branch with `git branch -d`, which keeps a branch that is not merged
+      --yes            Do not ask before the removal
+      --json
+  -h, --help           Print help
 ```
 
 ### `dclean trash`

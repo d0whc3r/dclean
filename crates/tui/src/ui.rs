@@ -20,6 +20,7 @@ use crate::mcp::mcp_text;
 use crate::model::{CleanupRow, Confirm, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
 use crate::overview::{OverviewRow, sparkline};
 use crate::rules::origin_word;
+use crate::worktrees::{worktree_lines, worktrees_table};
 
 /// The width from which the details pane shows next to the list.
 const WIDE: u16 = 100;
@@ -74,7 +75,7 @@ impl Model {
         Block::bordered().border_set(set).title(title.into().bold())
     }
 
-    fn path(&self, path: &str) -> String {
+    pub(crate) fn path(&self, path: &str) -> String {
         let short = match &self.home {
             Some(home) if path.starts_with(home.as_str()) => format!("~{}", &path[home.len()..]),
             _ => path.to_owned(),
@@ -160,12 +161,22 @@ fn render_header(frame: &mut Frame, m: &mut Model, area: Rect) {
     let full = |t: Tab| format!("{} {}", t.index() + 1, t.title());
     let titles: usize = Tab::ALL.iter().map(|&t| full(t).len() + 2).sum();
     let width = usize::from(area.width);
-    // The name of the app goes first when it fits; every title goes next, else the other tabs
-    // show their number only.
+    // The name of the app goes first when it fits; every title goes next, else the last tabs
+    // other than the current one show their number only, until the titles fit.
     let brand = titles + BRAND.len() <= width;
-    let compact = titles > width;
+    let mut short = [false; Tab::ALL.len()];
+    let mut room = titles;
+    for &t in Tab::ALL.iter().rev() {
+        if room <= width {
+            break;
+        }
+        if t != m.tab {
+            short[t.index()] = true;
+            room -= full(t).len() - (t.index() + 1).to_string().len();
+        }
+    }
     let label = |t: Tab| {
-        if compact && t != m.tab {
+        if short[t.index()] {
             (t.index() + 1).to_string()
         } else {
             full(t)
@@ -245,7 +256,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
                 "j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit"
             }
             Tab::Explorer => {
-                "1-8 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
+                "1-9 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
             }
             Tab::Cleanup | Tab::Caches => {
                 "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
@@ -253,9 +264,10 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
             Tab::Rules => {
                 "Enter details  o origin  A approve  t test  e edit  C clone  D remove  ? help"
             }
-            Tab::History => "1-8 tab  j/k move  Enter details  / filter  ? help  q quit",
+            Tab::History => "1-9 tab  j/k move  Enter details  / filter  ? help  q quit",
             Tab::Apps => "Enter plan  u uninstall  S system apps  s sort  / filter  ? help",
-            Tab::Mcp => "e server  t Trash moves  g GUI link  1-8 tab  ? help  q quit",
+            Tab::Mcp => "e server  t Trash moves  g GUI link  1-9 tab  ? help  q quit",
+            Tab::Worktrees => "P check PRs (gh)  j/k move  Enter details  / filter  ? help",
         };
         Line::from(format!(" {keys}")).dim()
     };
@@ -915,6 +927,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                 (format!(" History{filter} "), header, widths, rows)
             }
             Tab::Apps => apps_table(m, &visible, narrow, &filter, sort),
+            Tab::Worktrees => worktrees_table(m, &visible, &filter),
             Tab::Overview | Tab::Mcp => return,
         };
     let block = m.block(title);
@@ -945,6 +958,8 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
             _ if !m.filter.is_empty() => "Nothing matches the filter.",
             Tab::Rules | Tab::History => "Loading.",
             _ if m.summary.is_none() => "No scan yet. Press r to scan.",
+            Tab::Worktrees if m.worktrees.is_none() => "Loading.",
+            Tab::Worktrees => "The last scan found no linked Git worktree.",
             Tab::Caches if m.caches.is_none() => "Measuring the tool caches.",
             _ => "Nothing to clean here.",
         };
@@ -1041,6 +1056,10 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
                 None => lines.push(Line::from("Enter shows the uninstall plan.").dim()),
                 Some(plan) => plan_lines(m, plan, &mut lines),
             }
+        }
+        (Tab::Worktrees, Some(i)) => {
+            let w = &m.worktrees.as_deref().unwrap_or_default()[i];
+            worktree_lines(m, w, &mut lines);
         }
         (Tab::History, Some(i)) => {
             let h = &m.history.as_deref().unwrap_or_default()[i];
@@ -1448,7 +1467,7 @@ fn snapshot_note(local_snapshots: Option<u32>) -> Option<String> {
 }
 
 const HELP: [(&str, &str); 22] = [
-    ("1-8, Tab", "switch tab"),
+    ("1-9, Tab", "switch tab"),
     ("j/k, arrows", "move, or scroll the MCP tab"),
     ("Enter, l", "open folder, details, plan, or an Overview row"),
     ("h, Backspace", "back to the parent folder"),
@@ -1489,7 +1508,7 @@ fn render_help(frame: &mut Frame, m: &Model, area: Rect) {
 mod tests {
     use super::*;
     use crate::model::tests::{candidate, job, press, rule, scanned};
-    use crate::model::{Action, Loaded};
+    use crate::model::{Action, Effect, Load, Loaded};
     use dclean_app::{DiskUsage, HistoryEntry, HistoryMethod, JobState};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -1589,6 +1608,45 @@ mod tests {
             let name = format!("{}_{width}x{height}", tab.title().to_lowercase());
             insta::assert_snapshot!(name, on_tab(tab, width, height));
         }
+    }
+
+    #[test]
+    fn worktrees_tab_shows_the_state_and_the_evidence() {
+        let row =
+            |name: &str, state: dclean_core::WorktreeState, evidence: &str| dclean_core::Worktree {
+                path: format!("/w/{name}").into(),
+                branch: Some(name.into()),
+                head: "a".repeat(40),
+                repo: "/w/main".into(),
+                git_dir: "/w/main/.git".into(),
+                size: 1 << 20,
+                state,
+                label: state.label().into(),
+                cleanable: state.cleanable(),
+                evidence: evidence.into(),
+                dev: 1,
+                ino: 2,
+            };
+        let mut m = full();
+        let effects = m.update(Action::Tab(Tab::Worktrees));
+        assert!(effects.contains(&Effect::Load(Load::Worktrees)));
+        m.update(Action::Loaded(Loaded::Worktrees(vec![
+            row(
+                "done",
+                dclean_core::WorktreeState::Integrated,
+                "HEAD is in origin/HEAD",
+            ),
+            row(
+                "wip",
+                dclean_core::WorktreeState::NotPushed,
+                "commits that no remote has: 2",
+            ),
+        ])));
+        let text = draw(&mut m, 120, 24);
+        assert!(text.contains("Integrated"), "{text}");
+        assert!(text.contains("Not pushed"), "{text}");
+        assert!(text.contains("evidence: HEAD is in origin/HEAD"), "{text}");
+        assert_eq!(press(&mut m, "P"), vec![Effect::Load(Load::WorktreePrs)]);
     }
 
     #[test]

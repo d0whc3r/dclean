@@ -13,6 +13,7 @@ sidebar:
 | --- | --- | --- |
 | `scan` | `path` | The summary (`total_bytes`, `entries`, `unreadable`, `cleanable_bytes`, `candidates`), the 20 biggest children, and the cleanable artifacts (path, size in bytes, `rule_id`, safety, restore). |
 | `list_caches` | none | The global tool caches that exist on this machine (path, size in bytes, `rule_id`, safety, restore), largest first. |
+| `list_worktrees` | `check_prs` (optional) | The linked Git worktrees of the last `scan` (path, branch, head, repo, size in bytes), largest first, each with its state and the evidence of the state. Only `integrated` and `pr_merged` worktrees are finished. With `check_prs = true`, it reads the GitHub pull requests with `gh` first. It never removes a worktree. |
 | `list_rules` | none | Every rule, also the disabled ones: id, name, ecosystem, safety, kind, markers, dirs, paths, `clean_cmd`, restore, `enabled`, and what the last scan found. |
 | `explain_path` | `path` | The rule that matches the path, its safety and restore text, its size in the last scan, and whether the config protects or ignores it. |
 | `list_apps` | none | The installed apps: id, name, version, path, source (`bundle`, `desktop`, `flatpak`, or `snap`), and package. |

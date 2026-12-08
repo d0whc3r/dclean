@@ -278,6 +278,13 @@ struct CleanArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CleanWorktreesArgs {
+    paths: Vec<String>,
+    delete_branch: bool,
+}
+
+#[derive(Deserialize)]
 struct UiStateArgs {
     state: GuiState,
 }
@@ -414,6 +421,12 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             reply(app.clean(&a.paths, a.method))
         }
         "run_clean_command" => reply(app.run_clean_command(&args::<PathArgs>(value)?.path)?),
+        "list_worktrees" => reply(app.list_worktrees()),
+        "check_worktree_prs" => reply(app.check_worktree_prs()?),
+        "clean_worktrees" => {
+            let a: CleanWorktreesArgs = args(value)?;
+            reply(app.clean_worktrees(&a.paths, a.delete_branch))
+        }
         "start_jobs" => reply(app.start_jobs(args::<JobsArgs>(value)?.items)),
         "list_jobs" => reply(app.list_jobs()),
         "cancel_job" => reply(app.cancel_job(args::<JobIdArgs>(value)?.id)?),

@@ -1,8 +1,8 @@
 ---
 source: crates/tui/src/ui.rs
-expression: "draw(&mut m, width, height)"
+expression: "on_tab(tab, width, height)"
 ---
-"[1 Overview] 2 Explorer  3 Cleanup  4 Caches  5 Rules  6 History  7 Apps  8 MCP "
+"[1 Overview] 2 Explorer  3 Cleanup  4 Caches  5 Rules  6 History  7 Apps  8  9  "
 "+ Overview --------------------------------------------------------------------+"
 "|Root:        /home/u                                                          |"
 "|Scanned:     20.0 GiB in 120000 entries (1.5 s), 3 unreadable                 |"

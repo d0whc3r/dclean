@@ -51,6 +51,7 @@ import type {
   SelectionSize,
   TrashStatus,
   TreeEntry,
+  Worktree,
 } from './bindings.ts'
 import { ApiError, kindOf, messageOf } from './errors.ts'
 
@@ -234,6 +235,11 @@ export const api = {
   listRules: () => call<RuleView[]>('list_rules'),
   clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),
   runCleanCommand: (path: string) => call<CommandOutput>('run_clean_command', { path }),
+  listWorktrees: () => call<Worktree[]>('list_worktrees'),
+  /** Reads the GitHub pull request of each pushed worktree with `gh`; a scan never does. */
+  checkWorktreePrs: () => call<Worktree[]>('check_worktree_prs'),
+  cleanWorktrees: (paths: string[], deleteBranch: boolean) =>
+    call<CleanResult[]>('clean_worktrees', { paths, deleteBranch }),
   startJobs: (items: JobRequest[]) => call<Job[]>('start_jobs', { items }),
   listJobs: () => call<Job[]>('list_jobs'),
   cancelJob: (id: number) => call<null>('cancel_job', { id }),

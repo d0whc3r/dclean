@@ -46,6 +46,10 @@ pub use user_rules::{
     approve_rule, check_save, delete_rule, parse_rules, proposed_file, read_rules, rule_toml,
     rules_toml, save_rule, save_rules, write_atomic, write_atomic_with,
 };
+pub use worktree::finished::{
+    Worktree, WorktreeState, check_prs, delete_branch, find_gh, find_worktrees, remove_worktree,
+};
+pub use worktree::worktree_hints;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

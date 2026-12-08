@@ -18,6 +18,9 @@ export const commands = {
 	listRules: (options?: InvokeOptions) => typedError<RuleView[], AppError>(__TAURI_INVOKE("list_rules", undefined, options)),
 	clean: (paths: string[], method: Method, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean", { paths, method }, options)),
 	runCleanCommand: (path: string, options?: InvokeOptions) => typedError<CommandOutput, AppError>(__TAURI_INVOKE("run_clean_command", { path }, options)),
+	listWorktrees: (options?: InvokeOptions) => typedError<Worktree[], AppError>(__TAURI_INVOKE("list_worktrees", undefined, options)),
+	checkWorktreePrs: (options?: InvokeOptions) => typedError<Worktree[], AppError>(__TAURI_INVOKE("check_worktree_prs", undefined, options)),
+	cleanWorktrees: (paths: string[], deleteBranch: boolean, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean_worktrees", { paths, deleteBranch }, options)),
 	startJobs: (items: JobRequest[], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("start_jobs", { items }, options)),
 	listJobs: (options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("list_jobs", undefined, options)),
 	cancelJob: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_job", { id }, options)),
@@ -1323,6 +1326,58 @@ export type UnreadableReason =
 "denied" | 
 /**  The entry went away during the scan. */
 "missing" | "error";
+
+/**  A linked worktree of a main repository, with its state and the evidence of the state. */
+export type Worktree = {
+	path: string,
+	/**  The branch checked out, without `refs/heads/`; null for a detached head. */
+	branch: string | null,
+	/**  The commit checked out. */
+	head: string,
+	/**  The main repository: its folder, or the folder of a bare repository. */
+	repo: string,
+	/**  The Git folder of the main repository, where `git worktree` runs. */
+	git_dir: string,
+	/**  Disk usage in bytes, each hard-linked file once. */
+	size: number,
+	state: WorktreeState,
+	/**  The name of `state` for a person, as [`WorktreeState::label`] gives it. */
+	label: string,
+	/**  True when `state` can be removed, as [`WorktreeState::cleanable`] gives it. */
+	cleanable: boolean,
+	/**  Why it has this state, for a person. */
+	evidence: string,
+	/**  The folder at the check, so a removal never acts on a folder that replaced it. */
+	dev: number,
+	ino: number,
+};
+
+/**
+ *  Whether the work of a linked worktree is done. Only `integrated` and `pr_merged` can be
+ *  cleaned: the others keep work that is not in the default branch, or could not be checked.
+ */
+export type WorktreeState = 
+/**  The head is in the default branch, or its changes are, after a rebase or a squash merge. */
+"integrated" | 
+/**  The GitHub pull request of the branch is merged. */
+"pr_merged" | 
+/**  The GitHub pull request of the branch is closed without a merge. */
+"pr_closed" | 
+/**  The GitHub pull request of the branch is open. */
+"pr_open" | 
+/**
+ *  A remote has its commits, but the default branch does not. Check PRs reads its pull
+ *  request.
+ */
+"pushed" | 
+/**  It has commits that no remote has. */
+"not_pushed" | 
+/**  It has changes, untracked files, or an operation in progress. */
+"dirty" | 
+/**  `git worktree lock` holds it. */
+"locked" | 
+/**  A check failed, ran past its time limit, or was cancelled. */
+"unknown";
 
 /**  What the `Info.plist` or the date folder of an Xcode archive tells. */
 export type XcodeArchive = {

@@ -2,8 +2,8 @@
 source: crates/tui/src/ui.rs
 expression: "draw(&mut m, 80, 24)"
 ---
-"[1 Overview] 2 Exp+ Keys (any key closes) -------------------+ry  7 Apps  8 MCP "
-"+ Overview -------|1-8, Tab      switch tab                  |-----------------+"
+"[1 Overview] 2 Exp+ Keys (any key closes) -------------------+ry  7 Apps  8  9  "
+"+ Overview -------|1-9, Tab      switch tab                  |-----------------+"
 "|Root:        /hom|j/k, arrows   move, or scroll the MCP tab |                 |"
 "|Scanned:     20.0|Enter, l      open folder, details, plan, |                 |"
 "|Reclaimable: 13.0|h, Backspace  back to the parent folder   |                 |"

@@ -5,3 +5,8 @@ export const candidatesQuery = queryOptions({
   queryKey: ['candidates'],
   queryFn: () => api.listCandidates(),
 })
+
+export const worktreesQuery = queryOptions({
+  queryKey: ['worktrees'],
+  queryFn: () => api.listWorktrees(),
+})

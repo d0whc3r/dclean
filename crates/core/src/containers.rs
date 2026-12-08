@@ -165,7 +165,7 @@ fn install_dirs(home: &Path) -> [PathBuf; 7] {
 }
 
 /// The first file `name` in a folder of `path`, else in [`install_dirs`].
-fn find_cli(name: &str, path: Option<&OsStr>, home: &Path) -> Option<PathBuf> {
+pub(crate) fn find_cli(name: &str, path: Option<&OsStr>, home: &Path) -> Option<PathBuf> {
     path.into_iter()
         .flat_map(std::env::split_paths)
         .filter(|dir| dir.is_absolute())

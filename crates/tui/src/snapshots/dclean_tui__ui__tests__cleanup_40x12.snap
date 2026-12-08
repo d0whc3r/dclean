@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/ui.rs
-assertion_line: 1438
 expression: "on_tab(tab, width, height)"
 ---
-" 1  2 [3 Cleanup] 4  5  6  7  8         "
+" 1  2 [3 Cleanup] 4  5  6  7  8  9      "
 "+ Cleanup candidates  sort: size ------+"
 "|    disk       path                   |"
 "|[x]    8.0 GiB /home/u/code/dclean/tar|"

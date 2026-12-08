@@ -12,7 +12,7 @@ use dclean_app::{
     PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest, RuleView, ScanDiff,
     ScanRoot, SelectionSize, TreeEntry,
 };
-use dclean_core::{McpConfig, Method, Rule, TrashStatus};
+use dclean_core::{McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
@@ -137,6 +137,28 @@ async fn clean(
 #[specta::specta]
 async fn run_clean_command(app: State<'_, App>, path: String) -> Result<CommandOutput, AppError> {
     blocking(&app, move |a| a.run_clean_command(&path)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn list_worktrees(app: State<'_, App>) -> Result<Vec<Worktree>, AppError> {
+    blocking(&app, |a| Ok(a.list_worktrees())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn check_worktree_prs(app: State<'_, App>) -> Result<Vec<Worktree>, AppError> {
+    blocking(&app, App::check_worktree_prs).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn clean_worktrees(
+    app: State<'_, App>,
+    paths: Vec<String>,
+    delete_branch: bool,
+) -> Result<Vec<CleanResult>, AppError> {
+    blocking(&app, move |a| Ok(a.clean_worktrees(&paths, delete_branch))).await
 }
 
 #[tauri::command]
@@ -489,6 +511,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_rules,
             clean,
             run_clean_command,
+            list_worktrees,
+            check_worktree_prs,
+            clean_worktrees,
             start_jobs,
             list_jobs,
             cancel_job,
