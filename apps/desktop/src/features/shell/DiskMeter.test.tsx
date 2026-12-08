@@ -71,6 +71,7 @@ function sampleState(): AppState {
       total_bytes: 20 * 1024 ** 3,
       entries: 1000,
       unreadable: 0,
+      unreadable_paths: [],
       cleanable_bytes: 4 * 1024 ** 3,
       candidates: 2,
       duration_ms: 500,

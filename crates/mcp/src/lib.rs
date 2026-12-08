@@ -162,7 +162,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Scan a folder. Returns the summary (total_bytes, entries, unreadable, cleanable_bytes, candidates), the 20 biggest children, and the build artifacts that rules mark as cleanable (path, size in bytes, rule_id, safety, restore)."
+        description = "Scan a folder. Returns the summary (total_bytes, entries, unreadable, unreadable_paths, cleanable_bytes, candidates; unreadable above 0 means the totals are incomplete), the 20 biggest children, and the build artifacts that rules mark as cleanable (path, size in bytes, rule_id, safety, restore)."
     )]
     async fn scan(&self, Parameters(args): Parameters<PathArgs>) -> ToolResult {
         self.call(move |app| {

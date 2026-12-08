@@ -452,6 +452,7 @@ impl App {
                         total_bytes: tree.nodes[0].size,
                         entries: tree.nodes.len() as u64,
                         unreadable: tree.errors,
+                        unreadable_paths: tree.unreadable.clone(),
                         cleanable_bytes: 0,
                         candidates: 0,
                         duration_ms: u64::try_from(started.elapsed().as_millis())

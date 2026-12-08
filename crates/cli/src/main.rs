@@ -449,6 +449,7 @@ fn main() -> Result<()> {
                 summary.entries,
                 summary.unreadable
             );
+            print!("{}", format_unreadable(&summary));
             match &at {
                 Some(at) => println!(
                     "\nBiggest entries in {} ({}):",
@@ -862,6 +863,39 @@ fn used_percent(used_bytes: u64, total_bytes: u64) -> f64 {
     }
     ((used_bytes as f64 / total_bytes as f64) * 1000.0).round() / 10.0
 }
+
+/// The paths that `dclean scan` prints before it counts the rest.
+const UNREADABLE_SHOWN: usize = 10;
+
+/// The note of an incomplete scan: the unreadable paths and how the user can give access.
+fn format_unreadable(summary: &dclean_app::ScanSummary) -> String {
+    use std::fmt::Write as _;
+    if summary.unreadable == 0 {
+        return String::new();
+    }
+    let mut out = format!(
+        "\nIncomplete scan: {} entries could not be read, so the totals are low.\n",
+        summary.unreadable
+    );
+    for u in summary.unreadable_paths.iter().take(UNREADABLE_SHOWN) {
+        let what = match u.reason {
+            dclean_core::UnreadableReason::Denied => "permission denied",
+            dclean_core::UnreadableReason::Missing => "gone during the scan",
+            dclean_core::UnreadableReason::Error => "read error",
+        };
+        let _ = writeln!(out, "  {what:<20} {}", u.path);
+    }
+    let rest = summary.unreadable.saturating_sub(UNREADABLE_SHOWN as u64);
+    if rest > 0 {
+        let _ = writeln!(out, "  and {rest} more");
+    }
+    out.push_str(UNREADABLE_HINT);
+    out.push('\n');
+    out
+}
+
+/// What the user can do about denied paths. dclean itself never raises its privileges.
+const UNREADABLE_HINT: &str = "To include them, give your terminal Full Disk Access on macOS (System Settings > Privacy & Security), or read permission on Linux. dclean never asks for root.";
 
 /// A signed size, and its percent when the previous value is not 0.
 fn format_change(d: &dclean_app::Delta) -> String {

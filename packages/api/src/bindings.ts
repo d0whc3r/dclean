@@ -370,6 +370,13 @@ export type PlanItem = {
 	ino: number,
 };
 
+/**  What the scan could not do with an entry. */
+export type ReadOp = 
+/**  List a folder. */
+"read_dir" | 
+/**  Read the size and type of an entry. */
+"metadata";
+
 export type Recommendation = {
 	kind: RecommendationKind,
 	/**  The project folder or the rule id. */
@@ -532,7 +539,10 @@ export type ScanProgress = {
 export type ScanSummary = {
 	total_bytes: number,
 	entries: number,
+	/**  Entries that the scan could not read; above 0, the totals are incomplete. */
 	unreadable: number,
+	/**  The first 50 of them, by path. */
+	unreadable_paths: Unreadable[],
 	cleanable_bytes: number,
 	candidates: number,
 	duration_ms: number,
@@ -586,6 +596,19 @@ export type TreeEntry = {
 	/**  The ecosystem of the rule when this entry is a candidate. */
 	ecosystem: string | null,
 };
+
+/**  An entry that the scan could not read. Its size is not in the totals. */
+export type Unreadable = {
+	path: string,
+	operation: ReadOp,
+	reason: UnreadableReason,
+};
+
+export type UnreadableReason = 
+/**  The user has no permission. dclean never asks for more. */
+"denied" | 
+/**  The entry went away during the scan. */
+"missing" | "error";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

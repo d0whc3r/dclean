@@ -95,3 +95,43 @@ fn a_rule_switched_off_in_rules_d_finds_nothing() {
     let ids: Vec<_> = found.iter().map(|(id, _, _)| id.as_str()).collect();
     assert_eq!(ids, ["node"]);
 }
+
+#[test]
+fn scan_reports_an_unreadable_folder_and_marks_the_scan_incomplete() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = temp("unreadable");
+    let w = setup(&dir);
+    let closed = w.join("closed");
+    fs::create_dir_all(&closed).unwrap();
+    // Root reads every folder, so the denial below cannot happen.
+    if fs::metadata(&w).unwrap().uid() == 0 {
+        fs::remove_dir_all(&dir).unwrap();
+        return;
+    }
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let root = w.display().to_string();
+    let expected = w.canonicalize().unwrap().join("closed");
+    let json = dclean(&dir, &["scan", &root, "--json"]);
+    let text = dclean(&dir, &["scan", &root]);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(
+        json.status.success(),
+        "{}",
+        String::from_utf8_lossy(&json.stderr)
+    );
+    let body: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let summary = &body["state"]["summary"];
+    assert_eq!(summary["unreadable"], 1, "{body}");
+    let unreadable = &summary["unreadable_paths"][0];
+    assert_eq!(unreadable["path"], expected.display().to_string(), "{body}");
+    assert_eq!(unreadable["operation"], "read_dir", "{body}");
+    assert_eq!(unreadable["reason"], "denied", "{body}");
+
+    let shown = String::from_utf8_lossy(&text.stdout);
+    assert!(shown.contains("Incomplete scan: 1 entries"), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
+    assert!(shown.contains("Full Disk Access"), "{shown}");
+    assert!(shown.contains("never asks for root"), "{shown}");
+}

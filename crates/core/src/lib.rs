@@ -18,7 +18,7 @@ pub use config::{
 use rules::load_rules;
 pub use rules::{Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules};
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
-pub use tree::{Tree, scan, scan_with};
+pub use tree::{ReadOp, Tree, Unreadable, UnreadableReason, scan, scan_with};
 pub use user_rules::{approve_rule, delete_rule, parse_rules, proposed_file, rule_toml, save_rule};
 
 #[derive(Debug, thiserror::Error)]

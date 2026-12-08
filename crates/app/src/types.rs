@@ -41,7 +41,10 @@ pub struct AppState {
 pub struct ScanSummary {
     pub total_bytes: u64,
     pub entries: u64,
+    /// Entries that the scan could not read; above 0, the totals are incomplete.
     pub unreadable: u64,
+    /// The first 50 of them, by path.
+    pub unreadable_paths: Vec<dclean_core::Unreadable>,
     pub cleanable_bytes: u64,
     pub candidates: u64,
     pub duration_ms: u64,

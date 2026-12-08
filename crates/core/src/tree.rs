@@ -9,8 +9,40 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 pub const NO_PARENT: u32 = u32::MAX;
+
+/// The most unreadable entries that a scan keeps by path; `Tree::errors` counts all of them.
+pub const UNREADABLE_SAMPLE: usize = 50;
+
+/// What the scan could not do with an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadOp {
+    /// List a folder.
+    ReadDir,
+    /// Read the size and type of an entry.
+    Metadata,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum UnreadableReason {
+    /// The user has no permission. dclean never asks for more.
+    Denied,
+    /// The entry went away during the scan.
+    Missing,
+    Error,
+}
+
+/// An entry that the scan could not read. Its size is not in the totals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct Unreadable {
+    pub path: String,
+    pub operation: ReadOp,
+    pub reason: UnreadableReason,
+}
 
 /// One file or directory. Nodes are stored in pre-order, so the subtree of
 /// node `i` is the range `i..=i + descendants`.
@@ -56,6 +88,8 @@ pub struct Tree {
     pub nodes: Vec<Node>,
     /// Number of entries that could not be read (permission denied, races).
     pub errors: u64,
+    /// The first `UNREADABLE_SAMPLE` of them.
+    pub unreadable: Vec<Unreadable>,
 }
 
 impl Tree {
@@ -92,6 +126,7 @@ struct Ctx<'a> {
     dev: u64,
     seen_hardlinks: Mutex<HashSet<(u64, u64)>>,
     errors: AtomicU64,
+    unreadable: Mutex<Vec<Unreadable>>,
     cancel: &'a AtomicBool,
     progress: Progress<'a>,
     started: Instant,
@@ -102,6 +137,22 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    fn unreadable(&self, path: &Path, operation: ReadOp, error: &std::io::Error) {
+        self.errors.fetch_add(1, Ordering::Relaxed);
+        let mut sample = self.unreadable.lock().unwrap();
+        if sample.len() < UNREADABLE_SAMPLE {
+            sample.push(Unreadable {
+                path: path.display().to_string(),
+                operation,
+                reason: match error.kind() {
+                    std::io::ErrorKind::PermissionDenied => UnreadableReason::Denied,
+                    std::io::ErrorKind::NotFound => UnreadableReason::Missing,
+                    _ => UnreadableReason::Error,
+                },
+            });
+        }
+    }
+
     fn report(&self, current: &Path) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let due = self.next_report.load(Ordering::Relaxed);
@@ -143,6 +194,7 @@ pub fn scan_with(
         dev: meta.dev(),
         seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
+        unreadable: Mutex::default(),
         cancel,
         progress,
         started: Instant::now(),
@@ -161,6 +213,7 @@ pub fn scan_with(
         root: root.to_path_buf(),
         nodes,
         errors: ctx.errors.into_inner(),
+        unreadable: ctx.unreadable.into_inner().unwrap(),
     })
 }
 
@@ -197,16 +250,26 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> 
 
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
-        Err(_) => {
-            ctx.errors.fetch_add(1, Ordering::Relaxed);
+        Err(e) => {
+            ctx.unreadable(path, ReadOp::ReadDir, &e);
             return nodes;
         }
     };
     for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                ctx.unreadable(path, ReadOp::ReadDir, &e);
+                continue;
+            }
+        };
         // DirEntry::metadata does not follow symlinks.
-        let Ok((entry, meta)) = entry.and_then(|e| e.metadata().map(|m| (e, m))) else {
-            ctx.errors.fetch_add(1, Ordering::Relaxed);
-            continue;
+        let meta = match entry.metadata() {
+            Ok(meta) => meta,
+            Err(e) => {
+                ctx.unreadable(&entry.path(), ReadOp::Metadata, &e);
+                continue;
+            }
         };
         let name: Box<str> = entry.file_name().to_string_lossy().into();
         // Only a folder with an entry named CACHEDIR.TAG pays for the 43-byte read.
@@ -352,5 +415,54 @@ mod tests {
             cancelled.unwrap_err().kind(),
             std::io::ErrorKind::Interrupted
         );
+    }
+
+    #[test]
+    fn scan_keeps_the_unreadable_entries_by_path_and_reason() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("dclean-unreadable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("closed")).unwrap();
+        fs::create_dir_all(dir.join("listable")).unwrap();
+        fs::write(dir.join("listable/f"), b"x").unwrap();
+        // Root reads every folder, so the denials below cannot happen.
+        if fs::metadata(&dir).unwrap().uid() == 0 {
+            fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        let mode = |name: &str, bits: u32| {
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(bits)).unwrap();
+        };
+        // 000: the folder cannot be listed. 444: it lists, but its entries cannot be read.
+        mode("closed", 0o000);
+        mode("listable", 0o444);
+        let tree = scan(&dir);
+        mode("closed", 0o755);
+        mode("listable", 0o755);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let tree = tree.unwrap();
+        let mut found: Vec<_> = tree
+            .unreadable
+            .iter()
+            .map(|u| (u.path.clone(), u.operation, u.reason))
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            found,
+            [
+                (
+                    dir.join("closed").display().to_string(),
+                    ReadOp::ReadDir,
+                    UnreadableReason::Denied
+                ),
+                (
+                    dir.join("listable/f").display().to_string(),
+                    ReadOp::Metadata,
+                    UnreadableReason::Denied
+                ),
+            ]
+        );
+        assert_eq!(tree.errors, 2);
     }
 }

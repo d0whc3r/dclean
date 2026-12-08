@@ -9,7 +9,7 @@ import { LargestPanel } from './LargestPanel'
 import { bySafety, diskParts } from './parts'
 import { useOverview } from './queries'
 import { StackPanel } from './StackPanel'
-import { Summary } from './Summary'
+import { IncompleteScan, Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
 export function Overview() {
@@ -31,6 +31,7 @@ export function Overview() {
 
   return (
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 max-xl:grid-cols-2 max-md:grid-cols-1">
+      <IncompleteScan summary={state.summary} />
       <Summary
         artifactBytes={artifactBytes}
         cacheBytes={cacheBytes}

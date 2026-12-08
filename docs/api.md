@@ -114,7 +114,8 @@ The SSE stream sends a `scan_finished` snapshot of the current state first, on e
 The names are the names of the Rust types; `bindings.ts` is the reference.
 
 - `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null }`
-- `ScanSummary { total_bytes, entries, unreadable, cleanable_bytes, candidates, duration_ms }`
+- `ScanSummary { total_bytes, entries, unreadable, unreadable_paths: Unreadable[], cleanable_bytes, candidates, duration_ms }`. `unreadable` counts the entries that the scan could not read; when it is above 0, the totals are incomplete and lower than the real use. `unreadable_paths` holds the first 50 of them.
+- `Unreadable { path, operation: 'read_dir' | 'metadata', reason: 'denied' | 'missing' | 'error' }`. `read_dir` is a folder that could not be listed, and `metadata` an entry whose size and type could not be read. `denied` is a permission error, and `missing` an entry that went away during the scan. dclean never raises its privileges: the UI and `dclean scan` tell the user to give Full Disk Access on macOS or read permission on Linux.
 - `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null }`
 - `PathCrumb { node, name }`
 - `Candidate { path, size, rule_id, rule_name, ecosystem, safety: 'safe' | 'caution' | 'dangerous', marker: string | null, clean_cmd: string | null, restore: string, project: string | null }`

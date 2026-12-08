@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ScanSummary } from '@dclean/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
@@ -10,7 +11,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { Summary } from './Summary'
+import { IncompleteScan, Summary } from './Summary'
 
 // React reads this flag to support act() outside a test renderer.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -91,5 +92,46 @@ describe('Summary', () => {
       '1.0 GiB of build artifacts in 2 project folders, 1.0 GiB in tool caches, and 1.0 GiB in the Trash. Every item names the rule that found it and how it comes back.',
     )
     expect(view.controls).toEqual(['Review cleanup', 'Tool caches', 'Empty Trash'])
+  })
+})
+
+function showIncomplete(s: ScanSummary) {
+  const container = document.createElement('div')
+  document.body.append(container)
+  act(() => createRoot(container).render(<IncompleteScan summary={s} />))
+  return container
+}
+
+describe('IncompleteScan', () => {
+  const summary: ScanSummary = {
+    total_bytes: 10 * GIB,
+    entries: 1000,
+    unreadable: 0,
+    unreadable_paths: [],
+    cleanable_bytes: 0,
+    candidates: 0,
+    duration_ms: 10,
+  }
+
+  it('shows nothing for a complete scan', () => {
+    expect(showIncomplete(summary).textContent).toBe('')
+  })
+
+  it('lists the denied and the missing paths with the hint, and counts the rest', () => {
+    const text = showIncomplete({
+      ...summary,
+      unreadable: 3,
+      unreadable_paths: [
+        { path: '/Users/me/Library/Mail', operation: 'read_dir', reason: 'denied' },
+        { path: '/Users/me/tmp/x', operation: 'metadata', reason: 'missing' },
+      ],
+    }).textContent
+
+    expect(text).toContain('The scan is incomplete')
+    expect(text).toContain('Permission denied: /Users/me/Library/Mail')
+    expect(text).toContain('Gone during the scan: /Users/me/tmp/x')
+    expect(text).toContain('and 1 more')
+    expect(text).toContain('Full Disk Access')
+    expect(text).toContain('never asks for root')
   })
 })

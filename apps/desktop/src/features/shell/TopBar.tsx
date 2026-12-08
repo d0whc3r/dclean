@@ -45,6 +45,7 @@ function ScanStatus({
     <span>
       <span className="measured">{formatCount(state.summary.entries)}</span> entries scanned,{' '}
       <span className="measured">{formatCount(state.summary.unreadable)}</span> unreadable
+      {state.summary.unreadable > 0 && ', so the totals are incomplete'}
     </span>
   )
 }
