@@ -59,7 +59,7 @@ const KINDS: Option<RuleFilter['kind']>[] = [
 ]
 const ORIGINS: Option<RuleFilter['origin']>[] = [
   { value: '', label: 'All origins' },
-  ...(['builtin', 'override', 'custom', 'proposed'] as const).map((value) => ({
+  ...(['builtin', 'override', 'custom', 'proposed', 'package'] as const).map((value) => ({
     value,
     label: ORIGIN_LABEL[value],
   })),

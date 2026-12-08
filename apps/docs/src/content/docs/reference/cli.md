@@ -178,8 +178,8 @@ List the cleanup rules (built-in plus rules.d), also the disabled ones, or switc
 Usage: dclean rules [OPTIONS] [COMMAND]
 
 Commands:
-  enable   Switch a rule on: remove it from `[rules] disabled` in config.toml
-  disable  Switch a rule off: add it to `[rules] disabled` in config.toml
+  enable   Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`
+  disable  Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`
   add      Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml
   clone    Copy a rule under a new id. The same id makes an override of a built-in rule
   edit     Edit a rule as TOML in $VISUAL or $EDITOR, and save it when it is valid
@@ -198,7 +198,7 @@ Options:
 #### `dclean rules enable`
 
 ```text
-Switch a rule on: remove it from `[rules] disabled` in config.toml
+Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`
 
 Usage: dclean rules enable <ID>
 
@@ -212,7 +212,7 @@ Options:
 #### `dclean rules disable`
 
 ```text
-Switch a rule off: add it to `[rules] disabled` in config.toml
+Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`
 
 Usage: dclean rules disable <ID>
 

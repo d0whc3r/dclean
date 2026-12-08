@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Error;
+use crate::config::RulesConfig;
 use crate::rules::{
     PROPOSED_PREFIX, Rule, RuleFile, RuleOrigin, SourcedRule, read_rule_file, sourced_rules,
 };
@@ -99,8 +100,10 @@ fn own_file(id: &str) -> String {
     format!("{id}.toml")
 }
 
+/// The rule `id` from the built-in rules and `rules_dir`. A package rule is not looked up:
+/// dclean writes only `rules.d`, where a file overrides the package rule.
 fn find(rules_dir: &Path, id: &str) -> Result<Option<SourcedRule>, Error> {
-    Ok(sourced_rules(rules_dir)?
+    Ok(sourced_rules(rules_dir, &RulesConfig::default())?
         .into_iter()
         .find(|s| s.rule.id == id))
 }

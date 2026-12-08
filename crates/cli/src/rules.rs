@@ -13,9 +13,9 @@ use crate::{err, print_json};
 
 #[derive(Subcommand)]
 pub enum RulesAction {
-    /// Switch a rule on: remove it from `[rules] disabled` in config.toml.
+    /// Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`.
     Enable { id: String },
-    /// Switch a rule off: add it to `[rules] disabled` in config.toml.
+    /// Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`.
     Disable { id: String },
     /// Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml.
     Add {

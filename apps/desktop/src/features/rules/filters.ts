@@ -16,6 +16,7 @@ export const ORIGIN_LABEL: Record<RuleOrigin, string> = {
   override: 'Override',
   custom: 'Custom',
   proposed: 'Proposed',
+  package: 'Package',
 }
 
 const KEYS = [

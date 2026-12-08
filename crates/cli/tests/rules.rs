@@ -139,3 +139,30 @@ fn approve_switches_on_a_proposed_rule() {
     assert!(saved.contains("enabled = true"), "{saved}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_error_in_a_package_fails_the_rule_load_and_names_the_package() {
+    let dir = temp("package");
+    let pkg = dir.join("team-rules");
+    fs::create_dir_all(&pkg).unwrap();
+    fs::write(
+        pkg.join("dclean-package.toml"),
+        "schema = 2\nname = \"team\"\nversion = \"1.0.0\"\nauthor = \"Ops\"\n",
+    )
+    .unwrap();
+    fs::write(pkg.join("zig.toml"), ZIG).unwrap();
+    let config = dir.join("config/dclean");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.toml"),
+        format!("[rules]\npackages = [{:?}]\n", pkg.display().to_string()),
+    )
+    .unwrap();
+
+    let out = rules(&dir, &[], "", &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(stderr.contains(&pkg.display().to_string()), "{stderr}");
+    assert!(stderr.contains("schema 2 is not supported"), "{stderr}");
+}

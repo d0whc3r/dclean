@@ -125,6 +125,7 @@ impl Session {
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
+        let rules_config = config.rules.clone();
         let app = App::new(
             config,
             dir.clone(),
@@ -134,7 +135,7 @@ impl Session {
         );
         let mut model = Model::new(app.get_state().root, ascii, color);
         model.home = env::var("HOME").ok().filter(|h| h.len() > 1);
-        if let Ok(rules) = all_rules(&dir.join("rules.d")) {
+        if let Ok(rules) = all_rules(&dir.join("rules.d"), &rules_config) {
             model.command_only_rules = rules
                 .into_iter()
                 .filter(|r| r.command_only)

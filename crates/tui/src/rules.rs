@@ -6,11 +6,12 @@ use dclean_core::{RuleOrigin, format_size};
 use crate::model::{Confirm, Effect, Model, Pending};
 
 /// The origins that the `o` key steps through after "all".
-const ORIGINS: [RuleOrigin; 4] = [
+const ORIGINS: [RuleOrigin; 5] = [
     RuleOrigin::Builtin,
     RuleOrigin::Override,
     RuleOrigin::Custom,
     RuleOrigin::Proposed,
+    RuleOrigin::Package,
 ];
 
 /// The word of an origin in the TUI.
@@ -20,6 +21,7 @@ pub fn origin_word(origin: RuleOrigin) -> &'static str {
         RuleOrigin::Override => "override",
         RuleOrigin::Custom => "custom",
         RuleOrigin::Proposed => "proposed",
+        RuleOrigin::Package => "package",
     }
 }
 

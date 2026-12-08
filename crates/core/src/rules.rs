@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
+use crate::config::RulesConfig;
 use crate::tree::{NO_PARENT, Tree};
 
 #[derive(
@@ -236,18 +237,19 @@ pub fn builtin_rules() -> Vec<Rule> {
         .rule
 }
 
-/// Built-in rules merged with every `*.toml` file in `rules_dir` (sorted by name).
-/// A rule with the id of an earlier rule replaces it. Rules switched off in the file
-/// or listed in `disabled` are dropped.
-pub fn load_rules(rules_dir: &Path, disabled: &[String]) -> Result<Vec<Rule>, Error> {
-    let mut rules = all_rules(rules_dir)?;
-    rules.retain(|r| r.is_on(disabled));
+/// Built-in rules, then the rules of the packages in `config.packages`, then every `*.toml`
+/// file in `rules_dir` (sorted by name). A rule with the id of an earlier rule replaces it.
+/// Rules switched off in the file, listed in `config.disabled`, or from a package and not in
+/// `config.approved` are dropped.
+pub fn load_rules(rules_dir: &Path, config: &RulesConfig) -> Result<Vec<Rule>, Error> {
+    let mut rules = all_rules(rules_dir, config)?;
+    rules.retain(|r| r.is_on(&config.disabled));
     Ok(rules)
 }
 
 /// Like [`load_rules`], but keeps the rules that are switched off.
-pub fn all_rules(rules_dir: &Path) -> Result<Vec<Rule>, Error> {
-    Ok(sourced_rules(rules_dir)?
+pub fn all_rules(rules_dir: &Path, config: &RulesConfig) -> Result<Vec<Rule>, Error> {
+    Ok(sourced_rules(rules_dir, config)?
         .into_iter()
         .map(|s| s.rule)
         .collect())
@@ -256,21 +258,30 @@ pub fn all_rules(rules_dir: &Path) -> Result<Vec<Rule>, Error> {
 /// The file name prefix of a rule that an AI client proposed through the MCP server.
 pub const PROPOSED_PREFIX: &str = "proposed-";
 
+/// The manifest file of a rule package folder.
+pub const PACKAGE_MANIFEST: &str = "dclean-package.toml";
+
+/// The only `schema` of [`PACKAGE_MANIFEST`] that this dclean reads.
+const PACKAGE_SCHEMA: u32 = 1;
+
 /// Where a rule comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum RuleOrigin {
     /// Built into dclean, not changed by a file in `rules.d`.
     Builtin,
-    /// A file in `rules.d` replaces the built-in rule with the same id.
+    /// A file in `rules.d` replaces a built-in rule or a package rule with the same id.
     Override,
     /// A file in `rules.d` adds the rule.
     Custom,
     /// A `proposed-*.toml` file in `rules.d`, written by the MCP server.
     Proposed,
+    /// A rule package folder of `[rules] packages`.
+    Package,
 }
 
-/// A rule with its origin and, for a rule from `rules.d`, the name of its file.
+/// A rule with its origin and its file: the name of a file in `rules.d`, or
+/// `<name>@<version>/<file>` for a package rule.
 #[derive(Debug, Clone)]
 pub struct SourcedRule {
     pub rule: Rule,
@@ -278,9 +289,22 @@ pub struct SourcedRule {
     pub file: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackageManifest {
+    schema: u32,
+    name: String,
+    version: String,
+    #[allow(
+        dead_code,
+        reason = "the manifest requires it; dclean does not show it yet"
+    )]
+    author: String,
+}
+
 /// Like [`all_rules`], with the origin of each rule. A file in `rules.d` that is read later
 /// (by name) replaces a rule with the same id.
-pub fn sourced_rules(rules_dir: &Path) -> Result<Vec<SourcedRule>, Error> {
+pub fn sourced_rules(rules_dir: &Path, config: &RulesConfig) -> Result<Vec<SourcedRule>, Error> {
     let mut rules: Vec<SourcedRule> = builtin_rules()
         .into_iter()
         .map(|rule| SourcedRule {
@@ -289,7 +313,11 @@ pub fn sourced_rules(rules_dir: &Path) -> Result<Vec<SourcedRule>, Error> {
             file: None,
         })
         .collect();
-    let builtin = rules.len();
+    for folder in &config.packages {
+        let package = package_rules(&crate::expand_home(folder), &rules, &config.approved)?;
+        rules.extend(package);
+    }
+    let shipped = rules.len();
     for file in rule_files(rules_dir)? {
         let name = file
             .file_name()
@@ -300,7 +328,7 @@ pub fn sourced_rules(rules_dir: &Path) -> Result<Vec<SourcedRule>, Error> {
             let at = rules.iter().position(|r| r.rule.id == rule.id);
             let origin = if name.starts_with(PROPOSED_PREFIX) {
                 RuleOrigin::Proposed
-            } else if at.is_some_and(|i| i < builtin) {
+            } else if at.is_some_and(|i| i < shipped) {
                 RuleOrigin::Override
             } else {
                 RuleOrigin::Custom
@@ -314,6 +342,61 @@ pub fn sourced_rules(rules_dir: &Path) -> Result<Vec<SourcedRule>, Error> {
                 Some(i) => rules[i] = sourced,
                 None => rules.push(sourced),
             }
+        }
+    }
+    Ok(rules)
+}
+
+/// The rules of the package in `folder`. A package holds data only, so a rule with a
+/// `clean_cmd` is refused, and so is a rule with the id of a rule in `earlier`. A rule is on
+/// only when `approved` lists its id.
+fn package_rules(
+    folder: &Path,
+    earlier: &[SourcedRule],
+    approved: &[String],
+) -> Result<Vec<SourcedRule>, Error> {
+    let fail = |why: String| Error::Other(format!("rule package {}: {why}", folder.display()));
+    let manifest_file = folder.join(PACKAGE_MANIFEST);
+    let text = std::fs::read_to_string(&manifest_file).map_err(|e| Error::io(&manifest_file, e))?;
+    let manifest: PackageManifest =
+        toml::from_str(&text).map_err(|e| Error::parse(&manifest_file, e))?;
+    if manifest.schema != PACKAGE_SCHEMA {
+        return Err(fail(format!(
+            "schema {} is not supported; this dclean reads schema {PACKAGE_SCHEMA}",
+            manifest.schema
+        )));
+    }
+    let mut rules: Vec<SourcedRule> = Vec::new();
+    for file in rule_files(folder)? {
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        if name == PACKAGE_MANIFEST {
+            continue;
+        }
+        for mut rule in read_rule_file(&file)?.rule {
+            rule.validate().map_err(|e| fail(format!("{name}: {e}")))?;
+            if rule.clean_cmd.is_some() {
+                return Err(fail(format!(
+                    "{name}: rule {:?} has a clean_cmd, and a package holds data only",
+                    rule.id
+                )));
+            }
+            if let Some(other) = earlier.iter().chain(&rules).find(|r| r.rule.id == rule.id) {
+                let from = other.file.as_deref().unwrap_or("the built-in rules");
+                return Err(fail(format!(
+                    "{name}: rule {:?} has the id of a rule from {from}",
+                    rule.id
+                )));
+            }
+            rule.enabled = rule.enabled && approved.contains(&rule.id);
+            rules.push(SourcedRule {
+                rule,
+                origin: RuleOrigin::Package,
+                file: Some(format!("{}@{}/{name}", manifest.name, manifest.version)),
+            });
         }
     }
     Ok(rules)
@@ -624,7 +707,14 @@ enabled = false
 "#,
         )
         .unwrap();
-        let rules = load_rules(&dir, &["node".into()]).unwrap();
+        let rules = load_rules(
+            &dir,
+            &RulesConfig {
+                disabled: vec!["node".into()],
+                ..RulesConfig::default()
+            },
+        )
+        .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
         let cargo = rules.iter().find(|r| r.id == "cargo").unwrap();
@@ -632,6 +722,145 @@ enabled = false
         assert!(rules.iter().any(|r| r.id == "bazel"));
         assert!(!rules.iter().any(|r| r.id == "proposed"));
         assert!(!rules.iter().any(|r| r.id == "node"));
+    }
+
+    const BAZEL: &str = "[[rule]]\nid = \"bazel\"\nname = \"Bazel\"\nsafety = \"safe\"\nmarkers = [\"WORKSPACE\"]\ndirs = [\"bazel-out\"]\n";
+
+    /// A package folder in a fresh temp folder, with `manifest` and `bazel.toml` holding `rules`.
+    fn package(name: &str, manifest: &str, rules: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("dclean-package-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        if !manifest.is_empty() {
+            fs::write(dir.join(PACKAGE_MANIFEST), manifest).unwrap();
+        }
+        fs::write(dir.join("bazel.toml"), rules).unwrap();
+        dir
+    }
+
+    fn manifest(version: &str) -> String {
+        format!("schema = 1\nname = \"team\"\nversion = \"{version}\"\nauthor = \"Ops\"\n")
+    }
+
+    fn with_packages(folders: &[&Path], approved: &[&str]) -> RulesConfig {
+        RulesConfig {
+            packages: folders.iter().map(|f| f.display().to_string()).collect(),
+            approved: approved.iter().map(|a| (*a).into()).collect(),
+            ..RulesConfig::default()
+        }
+    }
+
+    fn load_error(config: &RulesConfig) -> String {
+        let empty = std::env::temp_dir().join("dclean-package-no-rules-d");
+        sourced_rules(&empty, config).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn package_rules_load_off_until_approved_and_rules_d_overrides_them() {
+        let pkg = package("valid", &manifest("1.0.0"), BAZEL);
+        let rules_d = pkg.join("rules.d-user");
+        let none = std::env::temp_dir().join("dclean-package-no-rules-d");
+
+        let off = sourced_rules(&none, &with_packages(&[&pkg], &[])).unwrap();
+        let bazel = off.iter().find(|r| r.rule.id == "bazel").unwrap();
+        assert_eq!(bazel.origin, RuleOrigin::Package);
+        assert_eq!(bazel.file.as_deref(), Some("team@1.0.0/bazel.toml"));
+        assert!(!bazel.rule.enabled);
+
+        let on = load_rules(&none, &with_packages(&[&pkg], &["bazel"])).unwrap();
+        assert!(on.iter().any(|r| r.id == "bazel"));
+
+        fs::write(pkg.join(PACKAGE_MANIFEST), manifest("2.0.0")).unwrap();
+        let updated = sourced_rules(&none, &with_packages(&[&pkg], &["bazel"])).unwrap();
+        let bazel = updated.iter().find(|r| r.rule.id == "bazel").unwrap();
+        assert_eq!(bazel.file.as_deref(), Some("team@2.0.0/bazel.toml"));
+        assert!(bazel.rule.enabled);
+
+        fs::create_dir_all(&rules_d).unwrap();
+        fs::write(rules_d.join("bazel.toml"), BAZEL.replace("Bazel", "Mine")).unwrap();
+        let user = sourced_rules(&rules_d, &with_packages(&[&pkg], &[])).unwrap();
+        fs::remove_dir_all(&pkg).unwrap();
+        let bazel = user.iter().find(|r| r.rule.id == "bazel").unwrap();
+        assert_eq!(bazel.origin, RuleOrigin::Override);
+        assert_eq!(bazel.rule.name, "Mine");
+    }
+
+    #[test]
+    fn package_without_or_with_a_bad_manifest_fails_the_load() {
+        let missing = package("missing", "", BAZEL);
+        let malformed = package("malformed", "schema = 1\nname = \"team\"\n", BAZEL);
+        let future = package(
+            "future",
+            &manifest("1.0.0").replace("schema = 1", "schema = 2"),
+            BAZEL,
+        );
+
+        let errors = [&missing, &malformed, &future].map(|p| load_error(&with_packages(&[p], &[])));
+        for p in [&missing, &malformed, &future] {
+            fs::remove_dir_all(p).unwrap();
+        }
+        assert!(
+            errors[0].contains(&missing.join(PACKAGE_MANIFEST).display().to_string()),
+            "{}",
+            errors[0]
+        );
+        assert!(
+            errors[1].contains(&malformed.join(PACKAGE_MANIFEST).display().to_string()),
+            "{}",
+            errors[1]
+        );
+        assert!(errors[1].contains("version"), "{}", errors[1]);
+        assert!(
+            errors[2].contains(&future.display().to_string()),
+            "{}",
+            errors[2]
+        );
+        assert!(
+            errors[2].contains("schema 2 is not supported"),
+            "{}",
+            errors[2]
+        );
+    }
+
+    #[test]
+    fn package_rule_with_a_clean_cmd_or_a_taken_id_fails_the_load() {
+        let command = package(
+            "command",
+            &manifest("1.0.0"),
+            &format!("{BAZEL}clean_cmd = \"rm -rf bazel-out\"\n"),
+        );
+        let builtin = package(
+            "builtin",
+            &manifest("1.0.0"),
+            &BAZEL.replace("\"bazel\"", "\"cargo\""),
+        );
+        let first = package("first", &manifest("1.0.0"), BAZEL);
+        let second = package("second", &manifest("1.0.0"), BAZEL);
+
+        let command_error = load_error(&with_packages(&[&command], &[]));
+        let builtin_error = load_error(&with_packages(&[&builtin], &[]));
+        let twice_error = load_error(&with_packages(&[&first, &second], &[]));
+        for p in [&command, &builtin, &first, &second] {
+            fs::remove_dir_all(p).unwrap();
+        }
+        assert!(
+            command_error.contains(&command.display().to_string()),
+            "{command_error}"
+        );
+        assert!(command_error.contains("clean_cmd"), "{command_error}");
+        assert!(
+            builtin_error.contains("the built-in rules"),
+            "{builtin_error}"
+        );
+        assert!(
+            twice_error.contains(&second.display().to_string()),
+            "{twice_error}"
+        );
+        assert!(
+            twice_error.contains("team@1.0.0/bazel.toml"),
+            "{twice_error}"
+        );
     }
 
     #[test]
@@ -643,7 +872,7 @@ enabled = false
             "[[rule]]\nid = \"p\"\nname = \"P\"\nsafety = \"safe\"\nmarkers = [\"x\"]\ndirs = [\"y\"]\nenabled = false\n",
         )
         .unwrap();
-        let rules = all_rules(&dir).unwrap();
+        let rules = all_rules(&dir, &RulesConfig::default()).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert!(rules.iter().any(|r| r.id == "p" && !r.enabled));
     }

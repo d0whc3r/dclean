@@ -36,6 +36,10 @@ pub enum Method {
 #[serde(default, deny_unknown_fields)]
 pub struct RulesConfig {
     pub disabled: Vec<String>,
+    /// Folders of rule packages, read in this order after the built-in rules.
+    pub packages: Vec<String>,
+    /// Ids of the package rules that the user switched on.
+    pub approved: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
@@ -127,7 +131,7 @@ impl Config {
 
     /// The enabled rules: built-in rules merged with `rules.d/*.toml` in `dir`.
     pub fn rules_in(&self, dir: &Path) -> Result<Vec<Rule>, Error> {
-        load_rules(&dir.join("rules.d"), &self.rules.disabled)
+        load_rules(&dir.join("rules.d"), &self.rules)
     }
 
     /// True when `path` is protected or ignored, or lies inside a protected folder.

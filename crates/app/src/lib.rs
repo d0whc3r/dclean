@@ -22,9 +22,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, Method, Rule, SourcedRule, Tree, cache_candidates, candidate_at,
-    clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan, scan_with,
-    sourced_rules,
+    Candidate as Found, Config, Method, Rule, RuleOrigin, SourcedRule, Tree, cache_candidates,
+    candidate_at, clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan,
+    scan_with, sourced_rules,
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
@@ -195,7 +195,7 @@ impl State {
     /// The cached rules; reads `rules.d` in `dir` when the cache is empty.
     fn rule_book(&mut self, dir: &Path) -> Result<&[SourcedRule], AppError> {
         if self.rules.is_none() {
-            self.rules = Some(sourced_rules(&dir.join("rules.d"))?);
+            self.rules = Some(sourced_rules(&dir.join("rules.d"), &self.config.rules)?);
         }
         Ok(self.rules.as_deref().unwrap_or_default())
     }
@@ -391,7 +391,8 @@ impl App {
             .canonicalize()
             .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
         // A scan reads rules.d again, so a rule file edited by hand takes effect.
-        let book = sourced_rules(&self.0.dir.join("rules.d"))?;
+        let config = self.lock().config.rules.clone();
+        let book = sourced_rules(&self.0.dir.join("rules.d"), &config)?;
         let mut st = self.lock();
         st.rules = Some(book);
         let rules = st.enabled_rules(&self.0.dir)?;
@@ -758,7 +759,7 @@ impl App {
         if !list.iter().any(|p| p == path) {
             list.push(path.into());
         }
-        let rules = sourced_rules(&self.0.dir.join("rules.d"))?;
+        let rules = sourced_rules(&self.0.dir.join("rules.d"), &config.rules)?;
         config.save_to(&self.0.dir)?;
         let state = {
             let mut st = self.lock();
@@ -774,28 +775,39 @@ impl App {
         Ok(())
     }
 
-    /// Switches a rule on or off through `[rules] disabled` in config.toml. Switching a rule off
-    /// drops its candidates; a rule switched on finds candidates at the next scan.
+    /// Switches a rule on or off through `[rules] disabled` in config.toml, or, for a package
+    /// rule, through `[rules] approved`. Switching a rule off drops its candidates; a rule
+    /// switched on finds candidates at the next scan.
     pub fn set_rule_enabled(&self, id: &str, enabled: bool) -> Result<(), AppError> {
-        let rule = self
-            .rule_book()?
-            .into_iter()
-            .find(|r| r.id == id)
+        let sourced = self
+            .lock()
+            .rule_book(&self.0.dir)?
+            .iter()
+            .find(|s| s.rule.id == id)
+            .cloned()
             .ok_or_else(|| AppError::new(format!("no rule with the id {id}")))?;
+        let package = sourced.origin == RuleOrigin::Package;
         // ponytail: a rule file with `enabled = false` (an MCP proposal) stays a manual edit, so a
         // person reads the rule before it runs. Rewrite the file here if the UI must enable it.
-        if enabled && !rule.enabled {
+        if enabled && !package && !sourced.rule.enabled {
             return Err(AppError::new(format!(
                 "the rule {id} is off in its file in rules.d: set enabled = true there"
             )));
         }
         let _write = self.lock_config_write();
         let mut config = self.lock().config.clone();
-        config.rules.disabled.retain(|d| d != id);
-        if !enabled {
-            config.rules.disabled.push(id.into());
+        let list = if package {
+            &mut config.rules.approved
+        } else {
+            &mut config.rules.disabled
+        };
+        list.retain(|d| d != id);
+        // `approved` lists the rules that are on; `disabled` lists the rules that are off.
+        let listed = if package { enabled } else { !enabled };
+        if listed {
+            list.push(id.into());
         }
-        let rules = sourced_rules(&self.0.dir.join("rules.d"))?;
+        let rules = sourced_rules(&self.0.dir.join("rules.d"), &config.rules)?;
         config.save_to(&self.0.dir)?;
         let state = {
             let mut st = self.lock();

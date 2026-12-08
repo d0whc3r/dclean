@@ -464,12 +464,14 @@ export type RuleMatch = {
 export type RuleOrigin = 
 /**  Built into dclean, not changed by a file in `rules.d`. */
 "builtin" | 
-/**  A file in `rules.d` replaces the built-in rule with the same id. */
+/**  A file in `rules.d` replaces a built-in rule or a package rule with the same id. */
 "override" | 
 /**  A file in `rules.d` adds the rule. */
 "custom" | 
 /**  A `proposed-*.toml` file in `rules.d`, written by the MCP server. */
-"proposed";
+"proposed" | 
+/**  A rule package folder of `[rules] packages`. */
+"package";
 
 /**  What a draft rule finds now. */
 export type RuleTest = {
@@ -506,6 +508,10 @@ export type RuleView = {
 
 export type RulesConfig = {
 	disabled?: string[],
+	/**  Folders of rule packages, read in this order after the built-in rules. */
+	packages?: string[],
+	/**  Ids of the package rules that the user switched on. */
+	approved?: string[],
 };
 
 export type Safety = "safe" | "caution" | "dangerous";

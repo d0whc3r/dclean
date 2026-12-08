@@ -62,7 +62,8 @@ impl App {
 
     /// The rule with `id`, also when it is switched off.
     pub fn rule(&self, id: &str) -> Result<Rule, AppError> {
-        all_rules(&self.rules_dir())?
+        let config = self.lock().config.rules.clone();
+        all_rules(&self.rules_dir(), &config)?
             .into_iter()
             .find(|r| r.id == id)
             .ok_or_else(|| AppError::new(format!("no rule with the id {id}")))
@@ -142,7 +143,8 @@ impl App {
     /// Reads the rules again after a change of `rules.d`, and drops the candidates of the changed
     /// rules, which the next scan finds again with the new rule.
     fn rules_changed(&self, ids: &[&str]) -> Result<(), AppError> {
-        let rules = sourced_rules(&self.rules_dir())?;
+        let config = self.lock().config.rules.clone();
+        let rules = sourced_rules(&self.rules_dir(), &config)?;
         let state = {
             let mut st = self.lock();
             st.found.retain(|c| !ids.contains(&c.rule_id.as_str()));
@@ -259,6 +261,47 @@ mod tests {
             !dir.join("config/escape.toml").exists(),
             "a rule was written outside rules.d"
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An app whose config lists a package folder that holds the rule `myzig`.
+    fn package_fixture() -> (PathBuf, App, Config) {
+        let (dir, _) = fixture("package");
+        let pkg = dir.join("team-rules");
+        fs::create_dir_all(&pkg).unwrap();
+        fs::write(
+            pkg.join("dclean-package.toml"),
+            "schema = 1\nname = \"team\"\nversion = \"1.0.0\"\nauthor = \"Ops\"\n",
+        )
+        .unwrap();
+        fs::write(pkg.join("zig.toml"), rule_toml(&zig()).unwrap()).unwrap();
+        let mut config = Config::default();
+        config.rules.packages = vec![pkg.display().to_string()];
+        let app = App::new(config.clone(), dir.join("config"), Arc::new(|_| {}));
+        (dir, app, config)
+    }
+
+    #[test]
+    fn package_rule_is_off_until_approved_and_leaves_with_its_package() {
+        let (dir, app, mut config) = package_fixture();
+        let off = view(&app, "myzig").unwrap();
+        assert_eq!(off.origin, RuleOrigin::Package);
+        assert_eq!(off.file.as_deref(), Some("team@1.0.0/zig.toml"));
+        assert!(!off.enabled);
+
+        app.set_rule_enabled("myzig", true).unwrap();
+        assert!(view(&app, "myzig").unwrap().enabled);
+        let saved = Config::load_from(&dir.join("config")).unwrap();
+        assert_eq!(saved.rules.approved, vec!["myzig".to_string()]);
+        assert!(saved.rules.disabled.is_empty());
+
+        app.set_rule_enabled("myzig", false).unwrap();
+        assert!(!view(&app, "myzig").unwrap().enabled);
+        assert!(app.get_config().config.rules.approved.is_empty());
+
+        config.rules.packages.clear();
+        let removed = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        assert!(view(&removed, "myzig").is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -33,8 +33,29 @@ Without a folder in the command and without `roots`, dclean picks the start fold
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `disabled` | list of rule ids | `[]` | The rules to switch off, for example `["python-venv"]`. |
+| `packages` | list of folders | `[]` | Rule package folders, for example `["~/team/dclean-rules"]`. dclean reads them in this order, after the built-in rules and before `rules.d`. |
+| `approved` | list of rule ids | `[]` | The package rules that you switched on. A package rule is off until its id is in this list. |
 
 Rule files go in the `rules.d` folder next to `config.toml`. Read the [rule format](/dclean/reference/rules/).
+
+### Rule packages
+
+A rule package is a folder that a team shares, for example in a Git repository. It holds a `dclean-package.toml` file and `*.toml` rule files in the [rule format](/dclean/reference/rules/).
+
+```toml
+# dclean-package.toml
+schema = 1
+name = "team"
+version = "1.2.0"
+author = "Platform team"
+```
+
+- The Rules section shows a package rule with the origin `package` and the file `<name>@<version>/<file>`.
+- Switch a package rule on in the Rules section or with `dclean rules enable <id>`. This adds its id to `approved`.
+- A file in `rules.d` with the same id overrides the package rule.
+- Remove the folder from `packages` to remove all its rules.
+- A package holds data only, so dclean refuses a package rule with a `clean_cmd`.
+- dclean also refuses a package rule with the id of a built-in rule or of a rule of an earlier package, a missing or malformed manifest, and a `schema` other than 1. The error names the package folder, and no rule loads until you fix it.
 
 ## `[mcp]`
 
@@ -57,6 +78,8 @@ roots = []
 
 [rules]
 disabled = []
+packages = []
+approved = []
 
 [mcp]
 enabled = false

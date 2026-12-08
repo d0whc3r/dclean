@@ -40,7 +40,8 @@ async function copyToml(id: string) {
 export function RuleActions({ rule, onEdit }: { rule: RuleView; onEdit: OnEdit }) {
   const [open, setOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
-  const removal = rule.origin === 'builtin' ? undefined : REMOVAL[rule.origin]
+  const removal =
+    rule.origin === 'builtin' || rule.origin === 'package' ? undefined : REMOVAL[rule.origin]
   const approve = useRuleChange(api.approveRule, (id) => `The rule ${id} is on.`)
   const item = (label: string, run: () => void) => (
     <Button
