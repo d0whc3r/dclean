@@ -1,4 +1,4 @@
-<p align="center"><img src="design/logo/app-icon.svg" width="96" height="96" alt="dclean logo"></p>
+<p align="center"><img src="apps/desktop/src-tauri/icons/app-icon.svg" width="96" height="96" alt="dclean logo"></p>
 
 # dclean
 
