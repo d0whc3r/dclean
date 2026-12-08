@@ -26,7 +26,7 @@ pub use containers::{
 };
 pub use duplicates::{
     DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,
-    DuplicatesReport, HardLinkSet, find_duplicates, verify_duplicate,
+    DuplicatesReport, HardLinkSet, HashCache, find_duplicates, verify_duplicate,
 };
 pub use guard::{Guard, XcodeArchive, artifact_guard, set_guards};
 pub use measure::{
@@ -43,7 +43,7 @@ pub use tree::{
 };
 pub use user_rules::{
     approve_rule, check_save, delete_rule, parse_rules, proposed_file, read_rules, rule_toml,
-    rules_toml, save_rule, save_rules,
+    rules_toml, save_rule, save_rules, write_atomic, write_atomic_with,
 };
 
 #[derive(Debug, thiserror::Error)]

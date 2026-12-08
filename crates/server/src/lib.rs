@@ -412,8 +412,15 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "orphan_leftovers" => reply(app.orphan_leftovers()),
         "find_duplicates" => {
             let a: DuplicatesArgs = args(value)?;
-            reply(app.find_duplicates(a.roots, a.references, a.min_size)?)
+            reply(app.start_duplicates(a.roots, a.references, a.min_size)?)
         }
+        "resume_duplicates" => {
+            let a: DuplicatesArgs = args(value)?;
+            reply(app.resume_duplicates(a.roots, a.references, a.min_size)?)
+        }
+        "pause_duplicates" => reply(app.pause_duplicates()?),
+        "cancel_duplicates" => reply(app.cancel_duplicates()?),
+        "paused_duplicates" => reply(app.paused_duplicates()?),
         "exclude_paths" => {
             let a: ExcludeArgs = args(value)?;
             reply(app.exclude_paths(&a.paths, a.kind)?)

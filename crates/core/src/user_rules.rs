@@ -5,6 +5,7 @@
 //! did not write.
 
 use std::fs;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use crate::Error;
@@ -247,11 +248,22 @@ fn write_alone(rules_dir: &Path, name: &str, rule: &Rule) -> Result<PathBuf, Err
 
 /// Writes `text` to `path` through `.<name>.tmp` in the same folder and a rename, so a reader
 /// never sees half a file and a failed write leaves the old file whole.
-pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), Error> {
+pub fn write_atomic(path: &Path, text: &str) -> Result<(), Error> {
+    write_atomic_with(path, |out| out.write_all(text.as_bytes()))
+}
+
+/// As [`write_atomic`], with what `write` writes to a buffered temporary file.
+pub fn write_atomic_with(
+    path: &Path,
+    write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>,
+) -> Result<(), Error> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     // The `.tmp` extension keeps the half-written file out of the rule files.
     let temp = path.with_file_name(format!(".{name}.tmp"));
-    fs::write(&temp, text).map_err(|e| Error::io(&temp, e))?;
+    let mut out = BufWriter::new(fs::File::create(&temp).map_err(|e| Error::io(&temp, e))?);
+    write(&mut out)
+        .and_then(|()| out.flush())
+        .map_err(|e| Error::io(&temp, e))?;
     fs::rename(&temp, path).map_err(|e| Error::io(path, e))
 }
 

@@ -599,6 +599,33 @@ pub struct Filter {
     pub min_bytes: Option<u64>,
 }
 
+/// How a `find_duplicates` or `resume_duplicates` ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DuplicateSearch {
+    Finished {
+        found: dclean_core::Duplicates,
+    },
+    /// `pause_duplicates` stopped it, and the config folder keeps it for `resume_duplicates`.
+    Paused {
+        paused: PausedDuplicates,
+    },
+    /// `cancel_duplicates` or a newer search stopped it.
+    Cancelled,
+}
+
+/// A paused duplicate search: what it reads, and how far it got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PausedDuplicates {
+    pub roots: Vec<String>,
+    pub references: Vec<String>,
+    pub min_size: u64,
+    /// When it paused, in seconds since the Unix epoch.
+    pub paused_at: u64,
+    /// The last progress before the pause.
+    pub progress: dclean_core::DuplicatesProgress,
+}
+
 /// A push from the app to the UI. Both transports send its JSON as is:
 /// `{ "type": "scan_progress", "data": { ... } }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

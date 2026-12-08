@@ -26,7 +26,7 @@ describe('FindProgress', () => {
     })
     const container = document.createElement('div')
     const root = createRoot(container)
-    act(() => root.render(<FindProgress />))
+    act(() => root.render(<FindProgress onPause={() => {}} onCancel={() => {}} stopping={false} />))
     const status = () => container.querySelector('[role="status"]')?.textContent
 
     expect(status()).toBe('Starting the search, 0 s.')

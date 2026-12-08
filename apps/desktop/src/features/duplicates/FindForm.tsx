@@ -1,4 +1,4 @@
-import { api, hasFolderDialog } from '@dclean/api'
+import { api, hasFolderDialog, type PausedDuplicates } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { Input } from '@dclean/ui/components/input'
 import { Label } from '@dclean/ui/components/label'
@@ -7,7 +7,7 @@ import { useState } from 'react'
 
 import { FolderBrowser } from '@/features/shell/FolderBrowser'
 
-import { FindProgress } from './FindProgress'
+import { FindProgress, PausedSearch } from './FindProgress'
 import { ReferenceFolders } from './ReferenceFolders'
 
 const MIB = 1024 * 1024
@@ -19,21 +19,42 @@ export interface FindRequest {
   minSize: number
 }
 
-/** The folder to read, the reference folders, the smallest file size, "Find duplicates", and the progress while it runs. */
+function submitLabel(pending: boolean, paused: boolean): string {
+  if (pending) {
+    return 'Reading the files'
+  }
+  return paused ? 'New search' : 'Find duplicates'
+}
+
+/** What the search controls do while a search runs or waits paused. */
+export interface SearchControls {
+  /** The paused search; null when none waits. */
+  paused: PausedDuplicates | null
+  onResume: (request: FindRequest) => void
+  onPause: () => void
+  onCancel: () => void
+  /** A pause or a cancel is on its way. */
+  stopping: boolean
+}
+
+/** The folder to read, the reference folders, the smallest file size, "Find duplicates", and the state of the search: running with its progress, or paused. */
 export function FindForm({
   root,
   pending,
   onFind,
+  controls,
 }: {
   root: string
   pending: boolean
   onFind: (request: FindRequest) => void
+  controls: SearchControls
 }) {
-  // An empty field reads the root of the scan.
-  const [folder, setFolder] = useState('')
-  const [minMib, setMinMib] = useState('1')
+  const { paused } = controls
+  // An empty field reads the root of the scan. A paused search fills the fields, so Resume reads the same folders.
+  const [folder, setFolder] = useState(paused?.roots[0] ?? '')
+  const [minMib, setMinMib] = useState(paused === null ? '1' : String(paused.min_size / MIB))
   const [browsing, setBrowsing] = useState(false)
-  const [references, setReferences] = useState<string[]>([])
+  const [references, setReferences] = useState<string[]>(paused?.references ?? [])
   const chosen = folder.trim() === '' ? root : folder.trim()
   const minSize = Math.round(Number(minMib) * MIB)
   const valid = chosen !== '' && Number.isFinite(minSize) && minSize >= 0
@@ -89,7 +110,7 @@ export function FindForm({
         </div>
         <Button type="submit" disabled={!valid || pending}>
           <Search aria-hidden="true" />
-          {pending ? 'Reading the files' : 'Find duplicates'}
+          {submitLabel(pending, paused !== null)}
         </Button>
       </div>
       {browsing && (
@@ -102,7 +123,21 @@ export function FindForm({
         />
       )}
       <ReferenceFolders folders={references} onChange={setReferences} />
-      {pending && <FindProgress />}
+      {pending && (
+        <FindProgress
+          onPause={controls.onPause}
+          onCancel={controls.onCancel}
+          stopping={controls.stopping}
+        />
+      )}
+      {!pending && paused !== null && (
+        <PausedSearch
+          paused={paused}
+          onResume={() => controls.onResume({ root: chosen, references, minSize })}
+          onCancel={controls.onCancel}
+          busy={controls.stopping}
+        />
+      )}
     </form>
   )
 }

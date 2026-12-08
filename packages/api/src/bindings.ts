@@ -25,7 +25,11 @@ export const commands = {
 	startApps: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_apps", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
 	orphanLeftovers: (options?: InvokeOptions) => typedError<OrphanReport, AppError>(__TAURI_INVOKE("orphan_leftovers", undefined, options)),
-	findDuplicates: (roots: string[], references: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, references, minSize }, options)),
+	findDuplicates: (roots: string[], references: string[], minSize: number | null, options?: InvokeOptions) => typedError<DuplicateSearch, AppError>(__TAURI_INVOKE("find_duplicates", { roots, references, minSize }, options)),
+	resumeDuplicates: (roots: string[], references: string[], minSize: number | null, options?: InvokeOptions) => typedError<DuplicateSearch, AppError>(__TAURI_INVOKE("resume_duplicates", { roots, references, minSize }, options)),
+	pauseDuplicates: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("pause_duplicates", undefined, options)),
+	cancelDuplicates: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_duplicates", undefined, options)),
+	pausedDuplicates: (options?: InvokeOptions) => typedError<PausedDuplicates | null, AppError>(__TAURI_INVOKE("paused_duplicates", undefined, options)),
 	excludePaths: (paths: string[], kind: ExcludeKind, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("exclude_paths", { paths, kind }, options)),
 	listExclusions: (options?: InvokeOptions) => typedError<ExclusionList, AppError>(__TAURI_INVOKE("list_exclusions", undefined, options)),
 	editExclusion: (from: Exclusion | null, to: Exclusion | null, epoch: number, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("edit_exclusion", { from, to, epoch }, options)),
@@ -377,6 +381,13 @@ export type DuplicatePhase =
 "sizes" | 
 /**  The files that share a size are read: `files` of `total` are done, and `bytes` are read. */
 "hashing";
+
+/**  How a `find_duplicates` or `resume_duplicates` ended. */
+export type DuplicateSearch = { state: "finished"; found: Duplicates } | 
+/**  `pause_duplicates` stopped it, and the config folder keeps it for `resume_duplicates`. */
+{ state: "paused"; paused: PausedDuplicates } | 
+/**  `cancel_duplicates` or a newer search stopped it. */
+{ state: "cancelled" };
 
 export type Duplicates = {
 	/**  The real paths of the roots that were read. */
@@ -784,6 +795,17 @@ export type PathState = "present" | "missing" |
  *  `/media`, `/media/<user>`, `/run/media/<user>`, or `/mnt`): its volume is not mounted.
  */
 "unmounted";
+
+/**  A paused duplicate search: what it reads, and how far it got. */
+export type PausedDuplicates = {
+	roots: string[],
+	references: string[],
+	min_size: number,
+	/**  When it paused, in seconds since the Unix epoch. */
+	paused_at: number,
+	/**  The last progress before the pause. */
+	progress: DuplicatesProgress,
+};
 
 /**  The dry run of an uninstall: what [`uninstall`] can move to the Trash. */
 export type Plan = {

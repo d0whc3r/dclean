@@ -6,10 +6,10 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
-    CommandOutput, ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, Exclusion,
+    CommandOutput, ConfigView, DiskUsage, DuplicateSearch, Emit, Event, ExcludeKind, Exclusion,
     ExclusionChange, ExclusionList, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp,
-    Job, JobRequest, McpCall, McpStats, McpStatus, OrphanReport, PathCrumb, Plan, RuleImportCheck,
-    RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    Job, JobRequest, McpCall, McpStats, McpStatus, OrphanReport, PathCrumb, PausedDuplicates, Plan,
+    RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
@@ -175,11 +175,43 @@ async fn find_duplicates(
     roots: Vec<String>,
     references: Vec<String>,
     min_size: Option<u64>,
-) -> Result<Duplicates, AppError> {
+) -> Result<DuplicateSearch, AppError> {
     blocking(&app, move |a| {
-        a.find_duplicates(roots, references, min_size)
+        a.start_duplicates(roots, references, min_size)
     })
     .await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn resume_duplicates(
+    app: State<'_, App>,
+    roots: Vec<String>,
+    references: Vec<String>,
+    min_size: Option<u64>,
+) -> Result<DuplicateSearch, AppError> {
+    blocking(&app, move |a| {
+        a.resume_duplicates(roots, references, min_size)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn pause_duplicates(app: State<'_, App>) -> Result<(), AppError> {
+    blocking(&app, App::pause_duplicates).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn cancel_duplicates(app: State<'_, App>) -> Result<(), AppError> {
+    blocking(&app, App::cancel_duplicates).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn paused_duplicates(app: State<'_, App>) -> Result<Option<PausedDuplicates>, AppError> {
+    blocking(&app, App::paused_duplicates).await
 }
 
 #[tauri::command]
@@ -433,6 +465,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             plan_uninstall,
             orphan_leftovers,
             find_duplicates,
+            resume_duplicates,
+            pause_duplicates,
+            cancel_duplicates,
+            paused_duplicates,
             exclude_paths,
             list_exclusions,
             edit_exclusion,

@@ -99,7 +99,8 @@ describe('reference folders', () => {
 
   it('sends the added reference folders with the search, and a removed one no more', () => {
     const onFind = vi.fn<(request: FindRequest) => void>()
-    render(<FindForm root="/w" pending={false} onFind={onFind} />)
+    const idle = { paused: null, onResume() {}, onPause() {}, onCancel() {}, stopping: false }
+    render(<FindForm root="/w" pending={false} onFind={onFind} controls={idle} />)
     const input = container.querySelector('#duplicates-reference')
     type(input, '/r')
     click(button('Add reference'))

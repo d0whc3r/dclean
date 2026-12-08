@@ -67,6 +67,9 @@ struct Inner {
     /// Serializes the duplicate jobs from the read of their group to the update of the last
     /// result, so a job sees the copy that another job moved.
     duplicate_removal: Mutex<()>,
+    /// The stop flag of the running duplicate search. Its lock also orders the save and the
+    /// removal of the paused search file.
+    duplicate_run: Mutex<Option<Arc<AtomicBool>>>,
     /// The cleanup jobs; apart from `state`, so a job update does not wait for a scan result.
     jobs: Mutex<jobs::Jobs>,
     /// Wakes [`App::wait_jobs`] when a job changes.
@@ -383,6 +386,7 @@ impl App {
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
             duplicate_removal: Mutex::default(),
+            duplicate_run: Mutex::default(),
             jobs: Mutex::default(),
             jobs_changed: Condvar::new(),
             roots,

@@ -14,7 +14,7 @@ import type {
   CommandOutput,
   ConfigView,
   DiskUsage,
-  Duplicates,
+  DuplicateSearch,
   DuplicatesProgress,
   Event,
   ExcludeKind,
@@ -36,6 +36,7 @@ import type {
   Method,
   OrphanReport,
   PathCrumb,
+  PausedDuplicates,
   Plan,
   Rule,
   RuleImportCheck,
@@ -293,7 +294,13 @@ export const api = {
   planUninstall: (id: string) => call<Plan>('plan_uninstall', { id }),
   orphanLeftovers: () => call<OrphanReport>('orphan_leftovers'),
   findDuplicates: (roots: string[], references: string[], minSize: number | null) =>
-    call<Duplicates>('find_duplicates', { roots, references, minSize }),
+    call<DuplicateSearch>('find_duplicates', { roots, references, minSize }),
+  resumeDuplicates: (roots: string[], references: string[], minSize: number | null) =>
+    call<DuplicateSearch>('resume_duplicates', { roots, references, minSize }),
+  /** Stops the running search; its pending `findDuplicates` or `resumeDuplicates` ends `paused`. */
+  pauseDuplicates: () => call<null>('pause_duplicates'),
+  cancelDuplicates: () => call<null>('cancel_duplicates'),
+  pausedDuplicates: () => call<PausedDuplicates | null>('paused_duplicates'),
   excludePaths: (paths: string[], kind: ExcludeKind) =>
     call<ExclusionChange>('exclude_paths', { paths, kind }),
   listExclusions: () => call<ExclusionList>('list_exclusions'),
