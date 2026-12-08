@@ -157,7 +157,7 @@ mod tests {
         fs::write(dir.join("files/a"), "same").unwrap();
         fs::write(dir.join("files/b"), "same").unwrap();
         fs::write(dir.join("files/other"), "else").unwrap();
-        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
         (dir, app)
     }
 
@@ -177,7 +177,7 @@ mod tests {
         let (dir, _) = fixture("progress");
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);
-        let app = App::new(
+        let app = crate::test_app(
             Config::default(),
             dir.join("config"),
             Arc::new(move |e| sink.lock().unwrap().push(e)),

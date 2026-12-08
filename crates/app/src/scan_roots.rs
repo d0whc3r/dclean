@@ -106,7 +106,7 @@ mod tests {
     }
 
     fn app(dir: &Path, config: Config) -> App {
-        App::new(config, dir.join("config"), Arc::new(|_| {}))
+        crate::test_app(config, dir.join("config"), Arc::new(|_| {}))
     }
 
     #[test]

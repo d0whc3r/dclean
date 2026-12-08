@@ -6,10 +6,10 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
-    CommandOutput, ConfigView, DiskUsage, DockerStorage, Duplicates, Emit, Event, ExcludeKind,
-    Exclusion, ExclusionChange, ExclusionList, FolderList, GuiLink, HistoryEntry, HistoryFilter,
-    InstalledApp, Job, JobRequest, McpCall, McpStats, McpStatus, OrphanReport, PathCrumb, Plan,
-    RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    CommandOutput, ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, Exclusion,
+    ExclusionChange, ExclusionList, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp,
+    Job, JobRequest, McpCall, McpStats, McpStatus, OrphanReport, PathCrumb, Plan, RuleImportCheck,
+    RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
@@ -354,12 +354,6 @@ async fn check_alerts(app: State<'_, App>, root: Option<String>) -> Result<Alert
 
 #[tauri::command]
 #[specta::specta]
-async fn docker_storage(app: State<'_, App>) -> Result<DockerStorage, AppError> {
-    blocking(&app, |_| Ok(dclean_app::docker_storage())).await
-}
-
-#[tauri::command]
-#[specta::specta]
 async fn mcp_status(app: State<'_, App>) -> Result<McpStatus, AppError> {
     blocking(&app, |a| Ok(a.mcp_status())).await
 }
@@ -459,7 +453,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             analysis,
             scan_diff,
             check_alerts,
-            docker_storage,
             mcp_status,
             set_mcp_config,
             mcp_stats,

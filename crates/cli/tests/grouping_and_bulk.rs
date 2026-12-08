@@ -1,5 +1,7 @@
 //! Integration tests for `dclean scan` and `dclean clean` grouping, filters, and bulk action flags.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -56,7 +58,7 @@ restore = "npm run build"
 fn dclean(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_dclean"));
     cmd.env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

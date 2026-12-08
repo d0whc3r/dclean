@@ -401,7 +401,7 @@ mod tests {
         fs::create_dir_all(dir.join("projects/web/zig-out")).unwrap();
         fs::write(dir.join("projects/web/build.zig"), "").unwrap();
         fs::write(dir.join("projects/web/zig-out/bin"), vec![1u8; 8 << 10]).unwrap();
-        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
         (dir, app)
     }
 
@@ -507,7 +507,7 @@ mod tests {
         fs::write(pkg.join("zig.toml"), rule_toml(&zig()).unwrap()).unwrap();
         let mut config = Config::default();
         config.rules.packages = vec![pkg.display().to_string()];
-        let app = App::new(config.clone(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(config.clone(), dir.join("config"), Arc::new(|_| {}));
         (dir, app, config)
     }
 
@@ -530,7 +530,7 @@ mod tests {
         assert!(app.get_config().config.rules.approved.is_empty());
 
         config.rules.packages.clear();
-        let removed = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        let removed = crate::test_app(config, dir.join("config"), Arc::new(|_| {}));
         assert!(view(&removed, "myzig").is_none());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -542,7 +542,7 @@ mod tests {
         fs::write(&file, rule_toml(&zig()).unwrap()).unwrap();
         let mut config = Config::default();
         config.rules.files = vec![file.display().to_string()];
-        let app = App::new(config.clone(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(config.clone(), dir.join("config"), Arc::new(|_| {}));
 
         let off = view(&app, "myzig").unwrap();
         assert_eq!(off.origin, RuleOrigin::External);
@@ -554,7 +554,7 @@ mod tests {
         assert_eq!(saved.rules.approved, vec!["myzig".to_string()]);
 
         config.rules.files.clear();
-        let removed = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        let removed = crate::test_app(config, dir.join("config"), Arc::new(|_| {}));
         assert!(view(&removed, "myzig").is_none());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -937,7 +937,7 @@ mod tests {
         let mut config = Config::default();
         config.rules.files = vec![file.display().to_string()];
         config.rules.approved = ids;
-        let loaded = App::new(config, dir.join("fresh"), Arc::new(|_| {}));
+        let loaded = crate::test_app(config, dir.join("fresh"), Arc::new(|_| {}));
         assert_eq!(loaded.rule("myzig").unwrap(), zig());
         assert_eq!(loaded.rule("mycache").unwrap(), logs);
         fs::remove_dir_all(dir).unwrap();

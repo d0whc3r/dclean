@@ -15,6 +15,10 @@ export function CacheAction({
 }: { cache: Candidate } & CacheActions) {
   const { active } = usePathJob(cache.path)
   const busy = props.busy || active
+  // A container engine is no folder: without its command, nothing cleans it.
+  if (cache.clean_cmd === null && cache.guard?.kind === 'container_engine') {
+    return null
+  }
   if (cache.clean_cmd === null) {
     return (
       <Button

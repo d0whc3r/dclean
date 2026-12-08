@@ -1,6 +1,8 @@
 //! `dclean alerts` and the `Alerts:` block of `dclean scan`, after two scans of a temporary HOME
 //! with growth in between.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -8,7 +10,7 @@ use std::process::{Command, Output, Stdio};
 fn dclean(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_dclean"))
         .env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .args(args)
         .stdin(Stdio::null())
         .output()

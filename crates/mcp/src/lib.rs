@@ -752,6 +752,8 @@ mod tests {
         std::fs::write(dir.join("web/package.json"), "{}").unwrap();
         let mut config = Config::default();
         config.mcp.allow_trash = true;
+        // The scan never runs the real docker or podman.
+        config.rules.disabled = vec!["docker-system-prune".into(), "podman".into()];
         let server = Server::new(config, dir.join("config"));
 
         let scanned = server

@@ -1249,7 +1249,15 @@ mod tests {
         assert!(rules.iter().all(|r| {
             (!r.dirs.is_empty()
                 || !r.paths.is_empty()
-                || [CACHEDIR_TAG_RULE, PRUNABLE_RULE, ORPHAN_RULE].contains(&r.id.as_str()))
+                || [
+                    CACHEDIR_TAG_RULE,
+                    PRUNABLE_RULE,
+                    ORPHAN_RULE,
+                    // Their rows are the container engines: crates/core/src/containers.rs.
+                    "docker-system-prune",
+                    "podman",
+                ]
+                .contains(&r.id.as_str()))
                 && !r.ecosystem.is_empty()
                 && !r.restore.is_empty()
         }));

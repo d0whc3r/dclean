@@ -20,6 +20,16 @@ Prefer the official clean command of the tool when the rule has one. For example
 
 A cache with the safety level `caution` comes back only after a large download. Some builds fail offline until the download ends. Read [the safety model](/dclean/concepts/safety/).
 
+## Container engines
+
+dclean lists each local container engine as a row of the Tool caches list, in the same pass as the cache folders. It reads each Docker context of `docker context ls`, such as Docker Desktop, OrbStack, Colima, or Rancher Desktop, and each Podman machine of `podman system connection list`, or the native Podman when Podman has no connection. The rules `docker-system-prune` and `podman` decide whether dclean reads and prunes the engines; switch a rule off to stop the reads. When the CLI is not installed, no row shows.
+
+- The size is what the engine reports with `system df`, by images, containers, volumes, and build cache. The disk image of the VM does not count.
+- The reclaimable space is the engine estimate without volumes, because volumes can hold user data.
+- The clean command prunes that engine only, for example `docker -H unix:///Users/me/.colima/default/docker.sock system prune --force` or `podman --connection podman-machine-default system prune --force`. dclean builds it and runs it without a shell; the text of the rule command is not used. Before the prune, dclean lists the contexts or connections again, and it refuses the prune when the engine changed since the list.
+- An engine that is stopped, does not answer within 5 s, or prints output that dclean cannot read shows that state instead of a size, and it has no clean command.
+- A context on another machine shows the state **Remote**. dclean never reads it.
+
 ## Xcode DeviceSupport and Archives
 
 On macOS, dclean lists each version folder of Xcode DeviceSupport and each Xcode archive as its own entry. It keeps the newest DeviceSupport version of each OS and never cleans an archive.

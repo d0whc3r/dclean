@@ -14,7 +14,6 @@ import type {
   CommandOutput,
   ConfigView,
   DiskUsage,
-  DockerStorage,
   Duplicates,
   DuplicatesProgress,
   Event,
@@ -337,8 +336,6 @@ export const api = {
   analysis: (filter: AnalysisFilter = {}) => call<Analysis>('analysis', { filter }),
   scanDiff: (root: string | null = null) => call<ScanDiff>('scan_diff', { root }),
   checkAlerts: (root: string | null = null) => call<AlertCheck>('check_alerts', { root }),
-  /** What the local Docker engine reports; read-only. */
-  dockerStorage: () => call<DockerStorage>('docker_storage'),
   mcpStatus: () => call<McpStatus>('mcp_status'),
   setMcpConfig: (mcp: McpConfig) => call<null>('set_mcp_config', { mcp }),
   mcpStats: () => call<McpStats>('mcp_stats'),

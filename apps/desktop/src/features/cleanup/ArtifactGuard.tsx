@@ -78,6 +78,7 @@ export function ArtifactGuard({ guard }: { guard: Guard | null }) {
         </div>
       )
     case 'clear':
+    case 'container_engine':
     case undefined:
       return null
   }

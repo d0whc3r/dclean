@@ -113,7 +113,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let items = dir.join("Trash/files");
         fs::create_dir_all(&items).unwrap();
-        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
         app.set_trash_dirs(vec![TrashDir {
             items: items.clone(),
             info: None,

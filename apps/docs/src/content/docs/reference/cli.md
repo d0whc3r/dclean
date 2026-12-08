@@ -33,7 +33,6 @@ Commands:
   apps        Find installed apps and their leftovers, and move an app with its leftovers to the Trash
   duplicates  Find groups of files with the same content under the folders, and move the copies that you name to the Trash. Hard links are listed apart: they share one copy on disk
   trash       Show the size of the Trash, and empty it
-  docker      Show what the local Docker engine reports: images, containers, volumes, and build cache, with the engine estimate of reclaimable space. Read-only
   update      Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum
   help        Print this message or the help of the given subcommand(s)
 
@@ -845,18 +844,6 @@ Options:
       --dry-run  Show what would be deleted, and delete nothing
       --json
   -h, --help     Print help
-```
-
-### `dclean docker`
-
-```text
-Show what the local Docker engine reports: images, containers, volumes, and build cache, with the engine estimate of reclaimable space. Read-only
-
-Usage: dclean docker [OPTIONS]
-
-Options:
-      --json  Print JSON
-  -h, --help  Print help
 ```
 
 ### `dclean update`

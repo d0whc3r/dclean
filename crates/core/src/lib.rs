@@ -1,5 +1,6 @@
 mod clean;
 mod config;
+mod containers;
 mod duplicates;
 mod guard;
 mod measure;
@@ -19,6 +20,9 @@ pub use clean::{
 pub use config::{
     AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,
     init as init_config,
+};
+pub use containers::{
+    ContainerEngine, EngineClis, EngineState, StorageCategory, StorageKind, engine_candidates,
 };
 pub use duplicates::{
     DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,

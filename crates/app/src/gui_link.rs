@@ -186,7 +186,7 @@ mod tests {
                 let _ = tx.lock().unwrap().send(req);
             }
         });
-        (App::new(config, dir.to_path_buf(), emit), rx)
+        (crate::test_app(config, dir.to_path_buf(), emit), rx)
     }
 
     fn ui_with_sections() -> GuiState {
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_link_is_off_without_mcp_enabled() {
-        let app = App::new(Config::default(), temp_dir("off"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), temp_dir("off"), Arc::new(|_| {}));
         assert!(app.serve_gui_link().unwrap().is_none());
     }
 }

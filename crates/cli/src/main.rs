@@ -2,7 +2,6 @@ mod alerts;
 mod analysis;
 mod apps;
 mod cleanup;
-mod docker;
 mod duplicates;
 mod jobs;
 mod report;
@@ -28,7 +27,7 @@ use dclean_app::{
     App, AppError, CleanItemReport, CleanPlan, CleanPlanItem, CleanReport, ExcludeKind,
     HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState, PlanAction, json_document,
 };
-use dclean_core::{Config, Method, config_dir, expand_home, format_size};
+use dclean_core::{Config, EngineState, Guard, Method, config_dir, expand_home, format_size};
 use serde::Serialize;
 
 /// Find and clean developer caches and build artifacts.
@@ -214,13 +213,6 @@ enum Command {
     Trash {
         #[command(subcommand)]
         action: trash::TrashAction,
-    },
-    /// Show what the local Docker engine reports: images, containers, volumes, and build cache,
-    /// with the engine estimate of reclaimable space. Read-only.
-    Docker {
-        /// Print JSON.
-        #[arg(long)]
-        json: bool,
     },
     /// Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum.
     Update(update::UpdateArgs),
@@ -839,7 +831,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Caches { json } => {
             let caches = app.list_caches().map_err(err)?;
-            let reclaimable_bytes: u64 = caches.iter().map(|c| c.size).sum();
+            let reclaimable_bytes: u64 = caches.iter().map(|c| c.reclaimable_bytes).sum();
             if json {
                 return print_json(&serde_json::json!({
                     "caches": caches,
@@ -847,9 +839,15 @@ fn run(cli: Cli) -> Result<()> {
                 }));
             }
             for c in &caches {
+                let size = match &c.guard {
+                    Some(Guard::ContainerEngine(e)) if e.state != EngineState::Ok => {
+                        e.state.label().to_owned()
+                    }
+                    _ => format_size(c.size),
+                };
                 println!(
                     "{:>10}  {:<9} {:<22} {}",
-                    format_size(c.size),
+                    size,
                     safety(c.safety),
                     c.rule_id,
                     c.path
@@ -982,7 +980,6 @@ fn run(cli: Cli) -> Result<()> {
         Command::Apps { action } => apps::run(&app, action)?,
         Command::Duplicates(args) => duplicates::run(&app, args)?,
         Command::Trash { action } => trash::run(&app, action)?,
-        Command::Docker { json } => docker::run(json)?,
         Command::Update(args) => update::run(args)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());

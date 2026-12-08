@@ -5,7 +5,9 @@ use dclean_app::{
     ScanPhase,
 };
 use dclean_apps::{PartialReason, Plan, Scope};
-use dclean_core::{AlertScope, Guard, RuleOrigin, Safety, SizeNote, UnreadableReason, format_size};
+use dclean_core::{
+    AlertScope, EngineState, Guard, RuleOrigin, Safety, SizeNote, UnreadableReason, format_size,
+};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -1397,6 +1399,13 @@ fn guard_tag(c: &Candidate) -> &'static str {
         Some(Guard::DeviceSupport { newest: true, .. }) => " [keep]",
         Some(Guard::DeviceSupport { .. }) => " [older]",
         Some(Guard::Archive(_)) => " [archive]",
+        Some(Guard::ContainerEngine(ref e)) => match e.state {
+            EngineState::Ok => "",
+            EngineState::Remote => " [remote]",
+            EngineState::Unavailable => " [stopped]",
+            EngineState::Timeout => " [timeout]",
+            EngineState::Unsupported => " [unreadable]",
+        },
         Some(Guard::Clear) | None => "",
     }
 }

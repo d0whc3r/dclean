@@ -281,6 +281,7 @@ mod tests {
             ..Roots::default()
         };
         let app = App::with_roots(Config::default(), dir.join("config"), emit, roots);
+        app.lock().engine_clis = Some(dclean_core::EngineClis::default());
         (dir, app)
     }
 

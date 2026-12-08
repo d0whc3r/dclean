@@ -46,7 +46,6 @@ export const commands = {
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
 	checkAlerts: (root: string | null, options?: InvokeOptions) => typedError<AlertCheck, AppError>(__TAURI_INVOKE("check_alerts", { root }, options)),
-	dockerStorage: (options?: InvokeOptions) => typedError<DockerStorage, AppError>(__TAURI_INVOKE("docker_storage", undefined, options)),
 	mcpStatus: (options?: InvokeOptions) => typedError<McpStatus, AppError>(__TAURI_INVOKE("mcp_status", undefined, options)),
 	setMcpConfig: (mcp: McpConfig, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_mcp_config", { mcp }, options)),
 	mcpStats: (options?: InvokeOptions) => typedError<McpStats, AppError>(__TAURI_INVOKE("mcp_stats", undefined, options)),
@@ -292,6 +291,25 @@ export type ConfigView = {
 	config: Config,
 };
 
+/**  A container engine that a Docker context or a Podman connection reaches. */
+export type ContainerEngine = {
+	/**  `docker` or `podman`. */
+	cli: string,
+	/**  The Docker context or the Podman connection; null for the engine of a CLI without one. */
+	name: string | null,
+	/**  For example `unix:///var/run/docker.sock`. */
+	endpoint: string | null,
+	state: EngineState,
+	/**  Empty unless `state` is `ok`. */
+	categories: StorageCategory[],
+	/**
+	 *  The prune of this engine only, as the program and its arguments: the full path of the CLI,
+	 *  the endpoint (`-H`) or connection (`--connection`) of the list, and `system prune --force`.
+	 *  Null unless `state` is `ok` and the rule has a clean command.
+	 */
+	clean_args: string[] | null,
+};
+
 /**  The bytes freed on one day (UTC). */
 export type DayFreed = {
 	/**  "YYYY-MM-DD". */
@@ -328,43 +346,6 @@ export type DiskUsage = {
 	mount: string,
 	/**  The local snapshots of the volume; `None` when the filesystem has no snapshot analysis. */
 	local_snapshots: number | null,
-};
-
-/**  One row of `docker system df`, as the engine reports it. */
-export type DockerCategory = {
-	kind: DockerKind,
-	count: number,
-	active: number,
-	size_bytes: number,
-	/**  The engine estimate. For images it leaves out layers shared with images in use. */
-	reclaimable_bytes: number,
-};
-
-export type DockerKind = "images" | "containers" | 
-/**  Possible user data: never in `DockerStorage::reclaimable_bytes`. */
-"volumes" | "build_cache";
-
-/**  What dclean could read from Docker. */
-export type DockerState = "ok" | 
-/**  No `docker` on PATH or in the usual install folders. */
-"missing_cli" | 
-/**  `docker system df` failed: the engine is stopped or refuses access. */
-"engine_unavailable" | 
-/**  `docker system df` ran past the time limit. */
-"timeout" | 
-/**  `docker system df` printed something that is not its JSON lines. */
-"unsupported" | 
-/**  The current context is not a local unix socket: dclean does not query it. */
-"remote";
-
-export type DockerStorage = {
-	state: DockerState,
-	/**  The endpoint of the current context, for example `unix:///var/run/docker.sock`. */
-	endpoint: string | null,
-	/**  Empty unless `state` is `ok`. */
-	categories: DockerCategory[],
-	/**  The engine estimate without volumes; 0 unless `state` is `ok`. */
-	reclaimable_bytes: number,
 };
 
 /**  One regular file, as the scan saw it. */
@@ -425,6 +406,17 @@ export type DuplicatesProgress = {
 	/**  The groups found so far. */
 	groups: number,
 };
+
+/**  What dclean could read from an engine. */
+export type EngineState = "ok" | 
+/**  `system df` failed: the engine is stopped or refuses access. */
+"unavailable" | 
+/**  `system df` ran past the time limit. */
+"timeout" | 
+/**  `system df` printed something that is not its JSON. */
+"unsupported" | 
+/**  The endpoint is not on this machine: dclean never reads it. */
+"remote";
 
 /**
  *  A push from the app to the UI. Both transports send its JSON as is:
@@ -559,7 +551,11 @@ export type Guard =
 /**  An Xcode archive, which dclean only lists. */
 {
 	kind: "archive",
-} & XcodeArchive;
+} & XcodeArchive | 
+/**  A container engine: the row holds what its `system df` reported. */
+{
+	kind: "container_engine",
+} & ContainerEngine;
 
 export type GuiRequest = { cmd: "state" } | 
 /**  `section` is the id of a section of the UI, one of [`GuiState::sections`]. */
@@ -1129,6 +1125,20 @@ export type StaleProject = {
 	cleanable_bytes: number,
 	days_unchanged: number,
 };
+
+/**  One row of `system df`, as the engine reports it. */
+export type StorageCategory = {
+	kind: StorageKind,
+	count: number,
+	active: number,
+	size_bytes: number,
+	/**  The engine estimate. For images it leaves out layers shared with images in use. */
+	reclaimable_bytes: number,
+};
+
+export type StorageKind = "images" | "containers" | 
+/**  Possible user data: never in the reclaimable bytes of the engine. */
+"volumes" | "build_cache";
 
 /**  The measure of the Trash folders. */
 export type TrashStatus = {

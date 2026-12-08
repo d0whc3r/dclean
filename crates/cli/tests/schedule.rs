@@ -1,6 +1,8 @@
 //! `dclean schedule` in a temporary HOME, with fake `launchctl` and `systemctl` first on PATH
 //! that only log their arguments.
 
+mod common;
+
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ fn dclean(dir: &Path, args: &[&str]) -> Output {
     let path = format!("{}:/usr/bin:/bin", dir.join("bin").display());
     Command::new(env!("CARGO_BIN_EXE_dclean"))
         .env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .env("PATH", path)
         .env("DCLEAN_FAKE_LOG", dir.join("fake.log"))
         .args(args)

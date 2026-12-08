@@ -1,5 +1,7 @@
 //! `dclean clean --jobs` on projects under a temporary HOME, with a rule of the test.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -34,7 +36,7 @@ fn setup(dir: &Path, projects: usize, cmd: &str) -> Vec<PathBuf> {
 fn clean(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_dclean"));
     cmd.env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .arg("clean")
         .args(args)
         .stdin(Stdio::null())
@@ -199,7 +201,7 @@ fn caches_reports_reclaimable_bytes_in_json_and_text() {
     let run = |extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_dclean"))
             .env("HOME", dir.join("home"))
-            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
             .arg("caches")
             .args(extra)
             .output()

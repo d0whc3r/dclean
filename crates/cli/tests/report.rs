@@ -1,5 +1,7 @@
 //! `dclean report` on a temporary HOME: the document, a partial scan, and an output failure.
 
+mod common;
+
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -8,7 +10,7 @@ use std::process::{Command, Output, Stdio};
 fn dclean(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_dclean"))
         .env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .args(args)
         .stdin(Stdio::null())
         .output()

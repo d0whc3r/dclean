@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{Candidate, RunError, run_with_timeout};
+use crate::{Candidate, ContainerEngine, EngineState, RunError, run_with_timeout};
 
 /// What the guard of a project artifact or of an Xcode entry found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -37,6 +37,9 @@ pub enum Guard {
     },
     /// An Xcode archive, which dclean only lists.
     Archive(Box<XcodeArchive>),
+    /// A container engine: the row holds what its `system df` reported.
+    #[serde(rename = "container_engine")]
+    ContainerEngine(Box<ContainerEngine>),
 }
 
 /// What the `Info.plist` or the date folder of an Xcode archive tells.
@@ -77,6 +80,22 @@ impl Guard {
                  that build, so dclean only lists it"
                     .into(),
             ),
+            Self::ContainerEngine(engine) => match engine.state {
+                EngineState::Ok => None,
+                EngineState::Remote => Some(
+                    "the engine is not on this machine, so dclean never reads it or runs a command on it"
+                        .into(),
+                ),
+                EngineState::Unavailable => {
+                    Some("the engine is stopped or refuses access".into())
+                }
+                EngineState::Timeout => {
+                    Some("the engine did not answer within the time limit".into())
+                }
+                EngineState::Unsupported => {
+                    Some("dclean cannot read the output of system df".into())
+                }
+            },
             Self::Clear | Self::Unknown { .. } | Self::DeviceSupport { .. } => None,
         }
     }
@@ -119,8 +138,11 @@ pub fn set_guards(candidates: &mut [Candidate]) {
 }
 
 /// The guard of `candidate` now, for the start of a cleanup: an Xcode entry is read again, and a
-/// project artifact is checked again.
+/// project artifact is checked again. A container engine keeps the state of its cache list.
 pub fn artifact_guard(candidate: &Candidate) -> Guard {
+    if let Some(engine @ Guard::ContainerEngine(_)) = &candidate.guard {
+        return engine.clone();
+    }
     if let Some(guard) = crate::xcode::guard(&candidate.path) {
         return guard;
     }

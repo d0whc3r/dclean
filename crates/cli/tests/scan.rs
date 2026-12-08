@@ -1,5 +1,7 @@
 //! `dclean scan --json` on a temporary tree with a Node.js and a Rust project.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -23,7 +25,7 @@ fn setup(dir: &Path) -> PathBuf {
 fn dclean(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_dclean"))
         .env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -284,7 +286,7 @@ fn scan_stream_ctrl_c_ends_with_cancelled() {
     for _ in 0..5 {
         let mut child = Command::new(env!("CARGO_BIN_EXE_dclean"))
             .env("HOME", dir.join("home"))
-            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
             .args(["scan", &root.display().to_string(), "--stream"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

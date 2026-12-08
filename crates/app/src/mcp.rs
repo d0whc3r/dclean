@@ -66,7 +66,7 @@ mod tests {
     }
 
     fn app(dir: &std::path::Path, config: Config) -> App {
-        App::new(config, dir.to_path_buf(), Arc::new(|_| {}))
+        crate::test_app(config, dir.to_path_buf(), Arc::new(|_| {}))
     }
 
     #[test]

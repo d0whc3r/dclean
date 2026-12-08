@@ -454,7 +454,6 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "scan_diff" => reply(app.scan_diff(args::<RootArgs>(value)?.root.as_deref())?),
         "check_alerts" => reply(app.check_alerts(args::<RootArgs>(value)?.root.as_deref())?),
-        "docker_storage" => reply(dclean_app::docker_storage()),
         "mcp_status" => reply(app.mcp_status()),
         "set_mcp_config" => reply(app.set_mcp_config(args::<McpArgs>(value)?.mcp)?),
         "mcp_stats" => reply(app.mcp_stats()?),

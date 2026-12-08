@@ -2,7 +2,6 @@
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
 mod apps;
-mod docker;
 mod duplicates;
 mod editor;
 mod exclusions;
@@ -27,19 +26,19 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, Method, Rule, RuleOrigin, SourcedRule, Tree, artifact_guard,
-    cache_candidates, candidate_at, clean, config_dir, expand_home, match_candidates, measure,
-    measure_candidates, measure_paths, run_clean_cmd, scan_with, sourced_rules,
+    Candidate as Found, Config, EngineClis, Method, Rule, RuleOrigin, SourcedRule, Tree,
+    artifact_guard, cache_candidates, candidate_at, clean, clean_cmd_command, config_dir,
+    engine_candidates, expand_home, match_candidates, measure, measure_candidates, measure_paths,
+    scan_with, sourced_rules,
 };
 
 pub use dclean_apps::{
     Confidence, InstalledApp, OrphanLeftover, OrphanReport, Plan, PlanItem, Source,
 };
 pub use dclean_core::{
-    DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress, Guard,
-    HardLinkSet,
+    ContainerEngine, DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,
+    EngineState, Guard, HardLinkSet, StorageCategory, StorageKind,
 };
-pub use docker::{DockerCategory, DockerKind, DockerState, DockerStorage, docker_storage};
 pub use editor::edit_in_editor;
 pub use exclusions::{Exclusion, ExclusionEntry, ExclusionList, PathState};
 pub use folders::{Folder, FolderList, list_folders};
@@ -98,6 +97,7 @@ struct ScanJob {
     generation: u64,
     /// The `cache_epoch` of the rules and config above.
     cache_epoch: u64,
+    engine_clis: Option<EngineClis>,
 }
 
 struct State {
@@ -128,6 +128,9 @@ struct State {
     cache_epoch: u64,
     /// The `cache_epoch` at which `caches` was measured.
     caches_measured: Option<u64>,
+    /// The container CLIs that the cache list reads; `None` finds them at each read. Unit tests
+    /// set fake ones, or none.
+    engine_clis: Option<EngineClis>,
     /// Goes up at each change of `protected` or `ignored`, so an undo of an older change is refused.
     exclusions_epoch: u64,
     /// `protected` and `ignored` before the change of `exclusions_epoch`, for `undo_exclusions`;
@@ -364,6 +367,7 @@ impl App {
                 caches: Vec::new(),
                 cache_epoch: 0,
                 caches_measured: None,
+                engine_clis: None,
                 exclusions_epoch: 0,
                 exclusions_before: None,
                 ui: None,
@@ -505,6 +509,7 @@ impl App {
             cancel: Arc::clone(&st.cancel),
             generation: st.generation,
             cache_epoch: st.cache_epoch,
+            engine_clis: st.engine_clis.clone(),
         })
     }
 
@@ -517,6 +522,7 @@ impl App {
             cancel,
             generation,
             cache_epoch,
+            engine_clis,
         } = job;
         let started = Instant::now();
         let emit = &self.0.emit;
@@ -590,7 +596,7 @@ impl App {
             cancelled()?;
             let projects = project_times(&found);
             phase(ScanPhase::Caches);
-            let caches = cache_candidates(&rules, &config);
+            let caches = caches_of(&rules, &config, engine_clis);
             cancelled()?;
             Ok((tree, found, projects, caches))
         });
@@ -838,20 +844,21 @@ impl App {
         Ok(pending)
     }
 
-    /// The global caches that exist, largest first. Measured once per scan, and again after a
-    /// rule or config change.
+    /// The global caches that exist and the local container engines, largest first. Measured once
+    /// per scan, and again after a rule or config change.
     pub fn list_caches(&self) -> Result<Vec<Candidate>, AppError> {
         let rules = self.rule_book()?;
         loop {
-            let (config, enabled, epoch) = {
+            let (config, enabled, epoch, clis) = {
                 let mut st = self.lock();
                 if st.caches_measured == Some(st.cache_epoch) {
                     return Ok(st.caches.iter().map(|c| view(c, &rules)).collect());
                 }
                 let enabled = st.enabled_rules(&self.0.dir)?;
-                (st.config.clone(), enabled, st.cache_epoch)
+                let clis = st.engine_clis.clone();
+                (st.config.clone(), enabled, st.cache_epoch, clis)
             };
-            let caches = cache_candidates(&enabled, &config);
+            let caches = caches_of(&enabled, &config, clis);
             let mut st = self.lock();
             // A change during the measure makes it stale, so the loop measures again.
             if st.cache_epoch == epoch {
@@ -971,17 +978,13 @@ impl App {
     /// Runs the official clean command of the rule of the candidate at `path`.
     pub fn run_clean_command(&self, path: &str) -> Result<CommandOutput, AppError> {
         let (candidate, rule) = self.command_target(&expand_home(path))?;
-        let output = run_clean_cmd(&candidate, &rule)?;
-        let error = (!output.status.success()).then(|| {
-            format!(
-                "{} failed: {}",
-                rule.clean_cmd.as_deref().unwrap_or_default(),
-                output.status
-            )
-        });
+        let (mut cmd, command) = clean_cmd_command(&candidate, &rule)?;
+        let output = cmd.output()?;
+        let error =
+            (!output.status.success()).then(|| format!("{command} failed: {}", output.status));
         self.finish_command(&candidate, error.as_deref());
         Ok(CommandOutput {
-            command: rule.clean_cmd.unwrap_or_default(),
+            command,
             status: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -1002,6 +1005,9 @@ impl App {
     /// After a clean command: measures what is left, updates or forgets the candidate, shrinks
     /// the in-memory tree, emits a state update, and records the history. Returns the freed bytes.
     fn finish_command(&self, candidate: &Found, error: Option<&str>) -> u64 {
+        if matches!(candidate.guard, Some(Guard::ContainerEngine(_))) {
+            return self.finish_engine_prune(candidate, error);
+        }
         let path = &candidate.path;
         let exists = path.exists();
         let left = if exists {
@@ -1017,6 +1023,27 @@ impl App {
                 st.forget(path);
             } else {
                 st.resize(path, &left);
+            }
+            st.app_state()
+        };
+        (self.0.emit)(Event::StateUpdated(state));
+        self.record(candidate, HistoryMethod::Command, freed_bytes, error);
+        freed_bytes
+    }
+
+    /// After the prune of a container engine, whose row is no file: a prune that worked makes the
+    /// next cache list read the engines again; a failed or cancelled one frees nothing.
+    fn finish_engine_prune(&self, candidate: &Found, error: Option<&str>) -> u64 {
+        // ponytail: a prune frees the engine estimate; read its system df again if this must be exact.
+        let freed_bytes = if error.is_none() {
+            candidate.reclaimable_bytes
+        } else {
+            0
+        };
+        let state = {
+            let mut st = self.lock();
+            if error.is_none() {
+                st.cache_epoch += 1;
             }
             st.app_state()
         };
@@ -1365,7 +1392,7 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
         ecosystem: rule.map(|r| r.ecosystem.clone()).unwrap_or_default(),
         safety: c.safety,
         marker: c.marker.clone(),
-        clean_cmd: rule.and_then(|r| r.clean_cmd.clone()),
+        clean_cmd: c.clean_cmd(rule),
         docs_url: rule.and_then(|r| r.docs_url.clone()),
         restore: rule.map(|r| r.restore.clone()).unwrap_or_default(),
         project: c
@@ -1375,6 +1402,27 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
             .map(|p| p.display().to_string()),
         guard: c.guard.clone(),
     }
+}
+
+/// An app for a unit test, which reads no container engine.
+#[cfg(test)]
+pub(crate) fn test_app(config: Config, dir: PathBuf, emit: Emit) -> App {
+    let app = App::new(config, dir, emit);
+    app.lock().engine_clis = Some(EngineClis::default());
+    app
+}
+
+/// The cache folders and the container engines, read at the same time, largest first. `clis`
+/// `None` finds the container CLIs.
+fn caches_of(rules: &[Rule], config: &Config, clis: Option<EngineClis>) -> Vec<Found> {
+    let (mut caches, engines) = std::thread::scope(|s| {
+        let engines =
+            s.spawn(|| engine_candidates(rules, config, &clis.unwrap_or_else(EngineClis::find)));
+        (cache_candidates(rules, config), engines.join().unwrap())
+    });
+    caches.extend(engines);
+    caches.sort_by_key(|c| std::cmp::Reverse(c.size));
+    caches
 }
 
 /// Formats a time as RFC 3339 in UTC, for example "2026-12-07T10:00:00Z".
@@ -1432,7 +1480,7 @@ mod tests {
         std::fs::write(dir.join("root/gone"), "x").unwrap();
         std::fs::write(dir.join("outside"), "x").unwrap();
         std::os::unix::fs::symlink(dir.join("outside"), dir.join("root/link")).unwrap();
-        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
         let root = dir.join("root").canonicalize().unwrap();
         app.scan(Some(root.display().to_string())).unwrap();
         std::fs::remove_file(root.join("gone")).unwrap();
@@ -1471,7 +1519,7 @@ mod tests {
     fn rules_are_cached_until_reload() {
         let dir = std::env::temp_dir().join(format!("dclean-rules-cache-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("rules.d")).unwrap();
-        let app = App::new(Config::default(), dir.clone(), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.clone(), Arc::new(|_| {}));
         let has_extra = |app: &App| app.list_rules().unwrap().iter().any(|r| r.id == "extra");
 
         let before = has_extra(&app);
@@ -1495,7 +1543,7 @@ mod tests {
     #[test]
     fn concurrent_config_changes_are_all_saved() {
         let dir = std::env::temp_dir().join(format!("dclean-config-race-{}", std::process::id()));
-        let app = App::new(Config::default(), dir.clone(), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.clone(), Arc::new(|_| {}));
         let ids: Vec<String> = app
             .list_rules()
             .unwrap()
@@ -1553,7 +1601,7 @@ mod tests {
                 tx.lock().unwrap().send(()).unwrap();
             }
         });
-        let app = App::new(config, dir.join("config"), emit);
+        let app = crate::test_app(config, dir.join("config"), emit);
         let size = |app: &App| {
             app.list_caches()
                 .unwrap()
@@ -1606,7 +1654,7 @@ mod tests {
             protected: vec!["~".into()],
             ..Config::default()
         };
-        let app = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(config, dir.join("config"), Arc::new(|_| {}));
         assert_eq!(app.list_caches().unwrap().len(), 3);
         let select = |paths: &[&Path]| {
             app.measure_selection(
@@ -1648,7 +1696,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
         std::fs::write(dir.join("web/package.json"), "{}").unwrap();
-        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
 
         let refused = app.add_candidate(&dir.join("web").display().to_string());
         let added = app
@@ -1701,7 +1749,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let target = dir.join("vol");
         std::fs::create_dir_all(&target).unwrap();
-        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
         let path_str = target.display().to_string();
 
         let first = app.disk_usage(Some(&path_str)).unwrap();
@@ -1735,7 +1783,7 @@ mod tests {
                 tx.lock().unwrap().send(state).unwrap();
             }
         });
-        let app = App::new(no_home(), dir.join("config"), emit);
+        let app = crate::test_app(no_home(), dir.join("config"), emit);
         app.start_scan(Some(dir.display().to_string())).unwrap();
         let state = rx.recv_timeout(Duration::from_secs(10)).unwrap();
 
@@ -1793,7 +1841,7 @@ mod tests {
                 let _ = tx.lock().unwrap().send(state);
             }
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = crate::test_app(Config::default(), dir.join("config"), emit);
         let initial = app
             .scan(Some(dir.join("proj").display().to_string()))
             .unwrap();
@@ -1859,7 +1907,7 @@ mod tests {
         .unwrap();
         // Reload rule book by toggling an unrelated rule off/on isn't needed if we re-scan or
         // directly clear `rules` via set_rule_enabled; use a fresh rule file with scan.
-        let app2 = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let app2 = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
         app2.scan(Some(dir.join("proj").display().to_string()))
             .unwrap();
         app2.run_clean_command(&art_path.display().to_string())
@@ -1889,7 +1937,7 @@ mod tests {
                 let _ = tx.lock().unwrap().send(state);
             }
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = crate::test_app(Config::default(), dir.join("config"), emit);
         let scanned = app.scan(Some(dir.display().to_string())).unwrap();
         let root_before = scanned.summary.as_ref().unwrap().total_bytes;
         let web_before = app
@@ -1938,7 +1986,7 @@ mod tests {
                 let _ = tx.lock().unwrap().send(state);
             }
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = crate::test_app(Config::default(), dir.join("config"), emit);
         let initial = app.scan(Some(dir.display().to_string())).unwrap();
         let initial_summary = initial.summary.unwrap();
         assert_eq!(initial_summary.candidates, 2);
@@ -1984,7 +2032,7 @@ mod tests {
         let emit: Emit = Arc::new(move |e: Event| {
             let _ = tx.lock().unwrap().send(e);
         });
-        let app = App::new(no_home(), dir.join("config"), emit);
+        let app = crate::test_app(no_home(), dir.join("config"), emit);
         (dir, app, rx)
     }
 
@@ -2064,7 +2112,7 @@ mod tests {
             }
             let _ = tx.lock().unwrap().send(e);
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = crate::test_app(Config::default(), dir.join("config"), emit);
         let job = app
             .prepare_scan(Some(dir.join("projects").display().to_string()))
             .unwrap();
@@ -2146,7 +2194,10 @@ mod tests {
             let _ = tx.lock().unwrap().send(e);
         });
         drop(rx);
-        let (app, rx) = (App::new(no_home(), dir.join("config"), emit), slow_rx);
+        let (app, rx) = (
+            crate::test_app(no_home(), dir.join("config"), emit),
+            slow_rx,
+        );
         app.start_scan(Some(dir.join("projects").display().to_string()))
             .unwrap();
         let events = events_until_ended(&rx);
@@ -2202,7 +2253,7 @@ mod tests {
                 on_matching.get().unwrap().store(true, Ordering::Relaxed);
             }
         });
-        let app = App::new(no_home(), dir.join("config"), emit);
+        let app = crate::test_app(no_home(), dir.join("config"), emit);
         let job = app
             .prepare_scan(Some(dir.join("projects").display().to_string()))
             .unwrap();
@@ -2234,7 +2285,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let app = App::new(no_home(), dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(no_home(), dir.join("config"), Arc::new(|_| {}));
         (dir, cache, app)
     }
 
@@ -2405,7 +2456,7 @@ mod tests {
             ignored: vec!["/other".into()],
             ..Config::default()
         };
-        (dir.clone(), App::new(config, dir, Arc::new(|_| {})))
+        (dir.clone(), crate::test_app(config, dir, Arc::new(|_| {})))
     }
 
     /// The `protected` list in memory and in config.toml, which must agree.
@@ -2545,7 +2596,7 @@ mod tests {
             protected: vec!["~".into()],
             ..Config::default()
         };
-        let app = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        let app = crate::test_app(config, dir.join("config"), Arc::new(|_| {}));
         let at = |name: &str| ios.join(name).display().to_string();
         let listed = app.list_caches().unwrap();
         let parent = app.add_candidate(&ios.display().to_string());
@@ -2567,5 +2618,138 @@ mod tests {
         assert!(newest[0].error.as_deref().unwrap().contains("newest"));
         assert!(older[0].ok && older_gone, "{:?}", older[0].error);
         assert!(!became_newest[0].ok && kept, "{:?}", became_newest[0].error);
+    }
+
+    /// An app of `cache_setup` whose fake `docker` lists the contexts `colima` and `stopped`.
+    /// `colima` answers `system df` with the fixture and `system prune` with `prune`; `stopped`
+    /// fails. Returns the folder, the app, the fake, and the endpoint of `colima`.
+    fn engine_setup(name: &str, prune: &str) -> (PathBuf, App, PathBuf, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, _, app) = cache_setup(name);
+        let df = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/fixtures/docker/df.jsonl"
+        );
+        let endpoint =
+            |name: &str| format!("unix://{}", dir.join(format!("{name}.sock")).display());
+        let contexts = ["colima", "stopped"]
+            .map(|name| {
+                std::fs::write(dir.join(format!("{name}.sock")), "").unwrap();
+                format!(
+                    r#"{{"DockerEndpoint":"{}","Name":"{name}"}}"#,
+                    endpoint(name)
+                )
+            })
+            .join("\n");
+        let docker = dir.join("docker");
+        std::fs::write(
+            &docker,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{calls}'\n\
+                 if [ \"$1\" = context ]; then echo '{contexts}'; exit 0; fi\n\
+                 case \"$2 $3 $4\" in\n*colima.sock\\ system\\ df) cat '{df}';;\n\
+                 *colima.sock\\ system\\ prune) {prune};;\n*) exit 1;;\nesac\n",
+                calls = dir.join("calls").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        app.lock().engine_clis = Some(EngineClis {
+            docker: Some(docker.clone()),
+            podman: None,
+        });
+        let colima = endpoint("colima");
+        (dir, app, docker, colima)
+    }
+
+    #[test]
+    fn container_engine_caches_lists_each_engine_once_with_its_rule_and_runs_its_prune() {
+        let (dir, app, docker, endpoint) = engine_setup("engine-caches", "echo pruned");
+
+        let caches = app.list_caches().unwrap();
+        let ran = app.run_clean_command("docker:colima");
+        let refused = app.run_clean_command("docker:stopped");
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(caches.iter().any(|c| c.rule_id == "tmp-cache"));
+        // One row for each engine: the engine rules have no paths, and no rule reports a VM disk.
+        let engines: Vec<_> = caches
+            .iter()
+            .filter(|c| c.rule_id == "docker-system-prune")
+            .map(|c| c.path.as_str())
+            .collect();
+        assert_eq!(engines, ["docker:colima", "docker:stopped"]);
+        let rules = dclean_core::all_rules(Path::new("/nonexistent"), &Default::default()).unwrap();
+        for id in ["docker-system-prune", "podman"] {
+            assert!(
+                rules.iter().any(|r| r.id == id && r.paths.is_empty()),
+                "{id}"
+            );
+        }
+        // The engine rows cover what these rules named: a VM disk, or build cache, with a prune
+        // of the current context.
+        for id in [
+            "colima",
+            "docker-buildx-prune",
+            "docker-desktop",
+            "orbstack",
+        ] {
+            assert!(!rules.iter().any(|r| r.id == id), "{id}");
+        }
+        let colima = caches.iter().find(|c| c.path == "docker:colima").unwrap();
+        let command = format!("{} -H {endpoint} system prune --force", docker.display());
+        assert_eq!(colima.clean_cmd.as_deref(), Some(command.as_str()));
+        // What the engine reports, and nothing of the VM disk.
+        assert_eq!(
+            colima.size,
+            3_341_000_000 + 24_580 + 503_300_000 + 1_070_000_000
+        );
+        assert_eq!(
+            colima.reclaimable_bytes,
+            1_214_000_000 + 12_290 + 1_070_000_000
+        );
+        let stopped = caches.iter().find(|c| c.path == "docker:stopped").unwrap();
+        assert!(
+            matches!(&stopped.guard, Some(Guard::ContainerEngine(e)) if e.state == EngineState::Unavailable)
+        );
+        assert_eq!((stopped.size, stopped.clean_cmd.as_deref()), (0, None));
+
+        let ran = ran.unwrap();
+        assert_eq!(
+            (ran.command.as_str(), ran.status),
+            (command.as_str(), Some(0))
+        );
+        assert!(
+            calls.contains(&format!("-H {endpoint} system prune --force")),
+            "{calls}"
+        );
+        assert!(refused.unwrap_err().message.contains("stopped"));
+        assert!(!calls.contains("stopped.sock system prune"), "{calls}");
+    }
+
+    #[test]
+    fn container_engine_failed_prune_frees_nothing_and_keeps_the_row() {
+        let (dir, app, _, _) = engine_setup("engine-failed", "exit 3");
+
+        app.list_caches().unwrap();
+        let ran = app.run_clean_command("docker:colima").unwrap();
+        let colima = app.lock().find(Path::new("docker:colima"));
+        let cancelled = app.finish_command(colima.as_ref().unwrap(), Some("cancelled"));
+        let listed = app.list_caches().unwrap();
+        let history = app.history(&HistoryFilter::default()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(ran.status, Some(3));
+        assert_eq!(cancelled, 0);
+        assert!(listed.iter().any(|c| c.path == "docker:colima"));
+        let freed: Vec<_> = history
+            .iter()
+            .map(|h| (h.path.as_str(), h.freed_bytes, h.ok))
+            .collect();
+        assert_eq!(
+            freed,
+            [("docker:colima", 0, false), ("docker:colima", 0, false)]
+        );
     }
 }

@@ -4,10 +4,10 @@ import { SafetyBadge } from '@dclean/ui/patterns/safety'
 import { PathText, RuleCell } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { RowJobCell } from '@/components/JobStatus'
-import { formatBytes } from '@/lib/format'
 import { sortBySafety } from '@/lib/safety'
 
 import { CacheAction } from './CacheAction'
+import { CacheDetails, CacheSize } from './ContainerEngines'
 
 export interface CacheActions {
   busy: boolean
@@ -30,7 +30,7 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       cell: ({ row }) => (
         <>
           <RuleCell ecosystem={row.original.ecosystem}>{row.original.rule_name}</RuleCell>
-          <span className="block text-xs text-muted-foreground">{row.original.restore}</span>
+          <CacheDetails cache={row.original} />
         </>
       ),
     },
@@ -44,7 +44,7 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       accessorFn: (cache) => cache.size,
       sortFn: 'basic',
       sortDescFirst: true,
-      cell: ({ row }) => formatBytes(row.original.size),
+      cell: ({ row }) => <CacheSize cache={row.original} />,
     },
     {
       id: 'safety',
@@ -80,7 +80,9 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       enableGlobalFilter: true,
       cell: ({ row }) =>
         row.original.clean_cmd === null ? (
-          <span className="text-muted-foreground">Move to Trash</span>
+          <span className="text-muted-foreground">
+            {row.original.guard?.kind === 'container_engine' ? 'Nothing' : 'Move to Trash'}
+          </span>
         ) : (
           <span className="measured wrap-anywhere">{row.original.clean_cmd}</span>
         ),

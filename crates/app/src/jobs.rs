@@ -349,7 +349,7 @@ impl App {
     /// Runs the clean command in its own process group and streams its output into the job.
     fn command_job(&self, id: u32, path: &str) -> Result<Outcome, AppError> {
         let (candidate, rule) = self.command_target(&expand_home(path))?;
-        let mut command = clean_cmd_command(&candidate, &rule)?;
+        let (mut command, _) = clean_cmd_command(&candidate, &rule)?;
         let (reader, writer) = std::io::pipe()?;
         command
             .stdin(Stdio::null())
@@ -458,7 +458,7 @@ mod tests {
                 let _ = tx.lock().unwrap().send(job);
             }
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = crate::test_app(Config::default(), dir.join("config"), emit);
         let paths = (0..projects)
             .map(|i| {
                 let project = dir.join(format!("p{i}"));

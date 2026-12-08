@@ -22,6 +22,19 @@ dirs = ["out"]
 clean_cmd = "test -f ok || exit 3; rm -rf out"
 command_only = true
 `,
+  // The journeys never run the real docker or podman.
+  'no-engines.toml': `[[rule]]
+id = "docker-system-prune"
+name = "Docker unused objects"
+safety = "safe"
+enabled = false
+
+[[rule]]
+id = "podman"
+name = "Podman unused objects"
+safety = "safe"
+enabled = false
+`,
   'slow.toml': `[[rule]]
 id = "slow"
 name = "Slow tool"

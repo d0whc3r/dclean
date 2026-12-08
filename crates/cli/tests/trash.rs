@@ -1,5 +1,7 @@
 //! `dclean trash` on the Trash of a temporary HOME.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -22,7 +24,7 @@ fn setup(dir: &Path) -> PathBuf {
 fn trash(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_dclean"))
         .env("HOME", dir.join("home"))
-        .env("XDG_CONFIG_HOME", dir.join("config"))
+        .env("XDG_CONFIG_HOME", common::no_engines(dir.join("config")))
         .env("XDG_DATA_HOME", dir.join("home/.local/share"))
         .arg("trash")
         .args(args)

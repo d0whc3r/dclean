@@ -1000,6 +1000,7 @@ dependencies = [
  "rayon",
  "rustix",
  "serde",
+ "serde_json",
  "sha2 0.11.3",
  "specta",
  "thiserror 2.0.21",

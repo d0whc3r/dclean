@@ -82,6 +82,15 @@ impl Candidate {
         })
     }
 
+    /// The clean command of this candidate: the one of its container engine, else the one of
+    /// `rule`.
+    pub fn clean_cmd(&self, rule: Option<&Rule>) -> Option<String> {
+        match &self.guard {
+            Some(Guard::ContainerEngine(engine)) => engine.clean_cmd(),
+            _ => rule?.clean_cmd.clone(),
+        }
+    }
+
     pub fn set_measure(&mut self, m: Measure) {
         self.size = m.disk_bytes;
         self.logical_bytes = m.logical_bytes;
@@ -245,26 +254,29 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
 /// Runs the rule's own clean command. A project rule runs it in the project folder
 /// (the parent of the artifact), a global rule in the home folder.
 pub fn run_clean_cmd(candidate: &Candidate, rule: &Rule) -> Result<std::process::Output, Error> {
-    let mut command = clean_cmd_command(candidate, rule)?;
+    let (mut command, _) = clean_cmd_command(candidate, rule)?;
     command
         .output()
         .map_err(|e| Error::io(command.get_current_dir().unwrap_or(Path::new(".")), e))
 }
 
-/// The command of [`run_clean_cmd`], not started yet, after the check of `dev` and `ino`.
-pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<Command, Error> {
-    let cmd = rule
-        .clean_cmd
-        .as_deref()
+/// The command of [`run_clean_cmd`], not started yet, after the check of `dev` and `ino`, and
+/// its text for a person. A container engine is no file: its own check runs instead.
+pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<(Command, String), Error> {
+    let cmd = candidate
+        .clean_cmd(Some(rule))
         .ok_or_else(|| Error::Other(format!("rule {} has no clean command", rule.id)))?;
+    if let Some(Guard::ContainerEngine(engine)) = &candidate.guard {
+        return Ok((engine.prune_command()?, cmd));
+    }
     verify(candidate)?;
     let cwd = match candidate.path.parent() {
         Some(project) if rule.is_project_rule() => project.to_path_buf(),
         _ => crate::expand_home("~"),
     };
     let mut command = Command::new("sh");
-    command.arg("-c").arg(cmd).current_dir(cwd);
-    Ok(command)
+    command.arg("-c").arg(&cmd).current_dir(cwd);
+    Ok((command, cmd))
 }
 
 #[cfg(test)]
@@ -405,7 +417,6 @@ mod tests {
     fn official_command_rules_clean_only_with_their_command() {
         for (id, cmd) in [
             ("docker-system-prune", "docker system prune --force"),
-            ("docker-buildx-prune", "docker buildx prune --force"),
             ("git-lfs-prune", "git lfs prune"),
             ("git-maintenance", "git maintenance run --task=gc"),
         ] {

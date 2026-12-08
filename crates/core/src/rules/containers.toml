@@ -1,46 +1,23 @@
 # Built-in rules of the ecosystem "containers". README.md in this folder describes the format.
 
+# The rules docker-system-prune and podman have no paths: each local engine is a row of its own,
+# read with system df and pruned for that engine only (crates/core/src/containers.rs). The rule
+# decides only whether dclean reads and prunes the engines.
 [[rule]]
 id = "docker-system-prune"
 name = "Docker unused objects"
 ecosystem = "containers"
 safety = "safe"
-paths = ["~/.local/share/docker"]
 clean_cmd = "docker system prune --force"
 docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
 command_only = true
 restore = "docker system prune removes stopped containers, unused networks, dangling images, and unused build cache. Images download again when you pull them. Volumes stay. The Docker daemon must run."
 
 [[rule]]
-id = "docker-buildx-prune"
-name = "Docker build cache"
-ecosystem = "containers"
-safety = "safe"
-paths = ["~/.local/share/docker/buildkit"]
-clean_cmd = "docker buildx prune --force"
-docs_url = "https://docs.docker.com/reference/cli/docker/buildx/prune/"
-command_only = true
-restore = "The next docker build runs every step again. The Docker daemon must run."
-
-# unconfirmed: https://docs.docker.com/desktop/settings-and-maintenance/settings/
-[[rule]]
-id = "docker-desktop"
-name = "Docker Desktop disk image"
-ecosystem = "containers"
-safety = "dangerous"
-paths = ["~/Library/Containers/com.docker.docker/Data/vms/0/data", "~/.docker/desktop/vms/0/data"]
-clean_cmd = "docker system prune --force"
-docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
-command_only = true
-enabled = false
-restore = "The disk image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path. Docker Desktop must run."
-
-[[rule]]
 id = "podman"
 name = "Podman unused objects"
 ecosystem = "containers"
 safety = "safe"
-paths = ["~/.local/share/containers/storage"]
 clean_cmd = "podman system prune --force"
 docs_url = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html"
 command_only = true
@@ -58,30 +35,6 @@ docs_url = "https://docs.podman.io/en/latest/markdown/podman-machine-reset.1.htm
 command_only = true
 enabled = false
 restore = "Every Podman machine, with its images, containers, and volumes, is lost. You must run podman machine init again."
-
-[[rule]]
-id = "colima"
-name = "Colima VM"
-ecosystem = "containers"
-safety = "safe"
-paths = ["~/.colima"]
-clean_cmd = "docker system prune --force && colima ssh -- sudo fstrim -a"
-docs_url = "https://colima.run/docs/faq/"
-command_only = true
-restore = "docker system prune removes unused objects in the VM, and fstrim gives the free space back to the host. Volumes stay. Colima must run."
-
-# unconfirmed: https://docs.orbstack.dev/faq
-[[rule]]
-id = "orbstack"
-name = "OrbStack data"
-ecosystem = "containers"
-safety = "dangerous"
-paths = ["~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"]
-clean_cmd = "docker system prune --force"
-docs_url = "https://docs.orbstack.dev/docker/"
-command_only = true
-enabled = false
-restore = "The data image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path."
 
 [[rule]]
 id = "lima-cache"
