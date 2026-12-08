@@ -8,7 +8,7 @@ use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, FolderList,
     GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest,
-    RuleView, ScanDiff, SelectionSize, TreeEntry,
+    RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_apps::AppSize;
 use dclean_core::{Method, Rule, TrashStatus};
@@ -296,6 +296,24 @@ async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<Folde
 
 #[tauri::command]
 #[specta::specta]
+async fn scan_roots(app: State<'_, App>) -> Result<Vec<ScanRoot>, AppError> {
+    blocking(&app, |a| Ok(a.scan_roots())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn add_scan_root(app: State<'_, App>, path: String) -> Result<Vec<ScanRoot>, AppError> {
+    blocking(&app, move |a| a.add_scan_root(&path)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn remove_scan_root(app: State<'_, App>, path: String) -> Result<Vec<ScanRoot>, AppError> {
+    blocking(&app, move |a| a.remove_scan_root(&path)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn report_ui_state(app: State<'_, App>, state: GuiState) -> Result<(), AppError> {
     blocking(&app, move |a| {
         a.report_ui_state(state);
@@ -345,6 +363,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             reveal_path,
             open_rule_docs,
             list_folders,
+            scan_roots,
+            add_scan_root,
+            remove_scan_root,
             report_ui_state,
         ])
         .events(tauri_specta::collect_events![AppEvent])

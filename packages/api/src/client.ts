@@ -36,6 +36,7 @@ import type {
   RuleView,
   ScanDiff,
   ScanProgress,
+  ScanRoot,
   SelectionSize,
   TrashStatus,
   TreeEntry,
@@ -333,6 +334,9 @@ export const api = {
   scanDiff: (root: string | null = null) => call<ScanDiff>('scan_diff', { root }),
   checkAlerts: (root: string | null = null) => call<AlertCheck>('check_alerts', { root }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
+  scanRoots: () => call<ScanRoot[]>('scan_roots'),
+  addScanRoot: (path: string) => call<ScanRoot[]>('add_scan_root', { path }),
+  removeScanRoot: (path: string) => call<ScanRoot[]>('remove_scan_root', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
   pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),
   reportUiState: (state: GuiState) => call<null>('report_ui_state', { state }),

@@ -16,6 +16,7 @@ import { Folder } from 'lucide-react'
 import { useState } from 'react'
 
 import { FolderBrowser } from './FolderBrowser'
+import { SavedRoots } from './SavedRoots'
 
 /** The scan root in the top bar. It opens a form to scan another folder. */
 export function ScopeDialog({
@@ -30,6 +31,11 @@ export function ScopeDialog({
   const [browsing, setBrowsing] = useState(false)
   // An empty field scans the config root.
   const typed = value.trim() === '' ? null : value.trim()
+
+  function scan(next: string | null) {
+    onScan(next)
+    setOpen(false)
+  }
 
   async function browse() {
     if (!hasFolderDialog()) {
@@ -70,8 +76,7 @@ export function ScopeDialog({
           className="grid min-w-0 gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            onScan(typed)
-            setOpen(false)
+            scan(typed)
           }}
         >
           <DialogHeader>
@@ -107,6 +112,7 @@ export function ScopeDialog({
               }}
             />
           )}
+          <SavedRoots typed={typed} onScan={scan} />
           <DialogFooter>
             <DialogClose render={<Button variant="outline">Cancel</Button>} />
             <Button type="submit">Scan</Button>

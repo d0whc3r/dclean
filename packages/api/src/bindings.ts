@@ -44,6 +44,9 @@ export const commands = {
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
 	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
+	scanRoots: (options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("scan_roots", undefined, options)),
+	addScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("add_scan_root", { path }, options)),
+	removeScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("remove_scan_root", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };
 
@@ -705,6 +708,14 @@ export type ScanProgress = {
 	candidates: number,
 	/**  The tree size of the previews found so far. */
 	cleanable_bytes: number,
+};
+
+/**  A folder of `[scan] roots`. */
+export type ScanRoot = {
+	/**  The path as config.toml writes it, `~` included. */
+	path: string,
+	/**  False when the folder is missing now, for example on a disconnected volume. */
+	exists: boolean,
 };
 
 export type ScanSummary = {

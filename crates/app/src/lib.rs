@@ -10,6 +10,7 @@ mod history;
 pub mod ipc;
 mod jobs;
 mod rules;
+mod scan_roots;
 mod trash;
 mod types;
 
@@ -33,6 +34,7 @@ pub use editor::edit_in_editor;
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
+pub use scan_roots::ScanRoot;
 pub use types::*;
 
 /// Receives the events of the app. Called from the scan thread.
