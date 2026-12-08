@@ -1,11 +1,13 @@
-import type { Candidate } from '@dclean/api'
+import { api, type Candidate, type SelectionSize } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import type { Safety } from '@dclean/ui/patterns/safety'
+import { type UseQueryResult, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, EyeOff, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
 import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 import { SafetySummary } from './CandidateCells'
+import { SIZE_NOTE_TEXT, estimateNotes } from './size-notes'
 
 export interface SelectionBarProps {
   /** The selected candidates; the bar shows their count, total size, safety summary, and bulk actions. */
@@ -18,6 +20,50 @@ export interface SelectionBarProps {
   onPreferCommands: () => void
   onIgnore: () => void
   onProtect: (projects: string[]) => void
+}
+
+/** The reclaimable bytes of the selection, or why they are not there yet. */
+function Reclaimable({ query }: { query: UseQueryResult<SelectionSize> }) {
+  if (query.data !== undefined) {
+    return (
+      <>
+        <span className="measured">
+          {query.data.estimated ? '~' : ''}
+          {formatBytes(query.data.reclaimable_bytes)}
+        </span>{' '}
+        reclaimable
+      </>
+    )
+  }
+  if (query.isError) {
+    return <span title={query.error.message}>reclaimable not measured</span>
+  }
+  return <span className="text-muted-foreground">measuring…</span>
+}
+
+/** The count, disk usage, and reclaimable bytes of the selection, measured together. */
+function SelectionSizes({ items }: { items: readonly Candidate[] }) {
+  const paths = items.map((item) => item.path).toSorted()
+  const query = useQuery({
+    queryKey: ['measure-selection', paths],
+    queryFn: () => api.measureSelection(paths),
+  })
+  const estimates = estimateNotes(query.data?.size_notes ?? [])
+  return (
+    <>
+      <p role="status" className="text-sm">
+        <span className="measured">{formatCount(items.length)}</span> selected,{' '}
+        <span className="measured">{formatBytes(query.data?.size ?? sumSizes(items))}</span> on
+        disk, <Reclaimable query={query} />
+      </p>
+      {estimates.length > 0 && (
+        <p role="note" aria-label="Estimate" className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Estimate:</span>{' '}
+          {estimates.map((note) => SIZE_NOTE_TEXT[note]).join(' ')}
+        </p>
+      )}
+    </>
+  )
 }
 
 /** The bar under the list while items are selected, with the actions for all of them. */
@@ -51,10 +97,7 @@ export function SelectionBar({
   return (
     <div className="sticky bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-input bg-muted py-3 ps-4 pe-3">
       <div className="flex flex-wrap items-center gap-3">
-        <p role="status" className="text-sm">
-          <span className="measured">{formatCount(items.length)}</span> selected,{' '}
-          <span className="measured">{formatBytes(sumSizes(items))}</span>
-        </p>
+        <SelectionSizes items={items} />
         {hasRisk && (
           <div
             role="note"

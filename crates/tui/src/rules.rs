@@ -125,6 +125,7 @@ impl Model {
             },
             bytes: 0,
             typed: String::new(),
+            size: None,
         });
     }
 }

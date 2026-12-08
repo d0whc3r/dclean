@@ -1,12 +1,13 @@
 ---
 source: crates/tui/src/ui.rs
-expression: "draw(&mut m, 110, 24)"
+assertion_line: 1438
+expression: "on_tab(tab, width, height)"
 ---
 " dclean  1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps                              "
 "+ Cleanup candidates  sort: size ------------------------------------------++ Details -----------------------+"
-"|    size       safety  rule           path                                ||rule: Cargo                     |"
-"|[x]    8.0 GiB safe    Cargo          /home/u/code/dclean/target          ||safety: safe                    |"
-"|[ ]    2.0 GiB safe    Node.js        /home/u/code/web/node_modules       ||action: move to Trash           |"
+"|    disk       reclaim     safety  rule           path                    ||rule: Cargo                     |"
+"|[x]    8.0 GiB     8.0 GiB safe    Cargo          /home/u/code/dclean/targ||safety: safe                    |"
+"|[ ]    2.0 GiB     2.0 GiB safe    Node.js        /home/u/code/web/node_mo||action: move to Trash           |"
 "|                                                                          ||command: cargo clean            |"
 "|                                                                          ||restore: npm install            |"
 "|                                                                          ||path: /home/u/code/dclean/target|"

@@ -13,6 +13,7 @@ toml.workspace = true
 thiserror.workspace = true
 trash.workspace = true
 specta.workspace = true
+rustix.workspace = true
 
 [lints]
 workspace = true

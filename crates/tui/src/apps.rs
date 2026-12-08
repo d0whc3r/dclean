@@ -86,6 +86,7 @@ impl Model {
                 items.iter().map(|i| i.path.display().to_string()).collect(),
             ),
             typed: String::new(),
+            size: None,
         });
         self.message = running;
     }

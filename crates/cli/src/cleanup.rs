@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use clap::{Args, ValueEnum};
 use dclean_app::Candidate;
-use dclean_core::{Safety, format_size};
+use dclean_core::{Safety, SizeNote, format_size};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -218,6 +218,38 @@ pub fn group_candidates(candidates: &[Candidate], mode: GroupBy) -> Vec<Candidat
     groups
 }
 
+/// `bytes` with a `~` before it when it is an estimate.
+pub fn approx_size(bytes: u64, estimated: bool) -> String {
+    format!("{}{}", if estimated { "~" } else { "" }, format_size(bytes))
+}
+
+/// The header of [`size_columns`].
+pub fn size_header() -> String {
+    format!("{:>10} {:>10} {:>11}", "disk", "logical", "reclaim")
+}
+
+/// The disk usage, logical size, and reclaimable bytes of `c`.
+pub fn size_columns(c: &Candidate) -> String {
+    format!(
+        "{:>10} {:>10} {:>11}",
+        format_size(c.size),
+        format_size(c.logical_bytes),
+        approx_size(c.reclaimable_bytes, c.estimated)
+    )
+}
+
+/// Prints one line per note: `~ estimate: <reason>` for a note that makes the sizes an estimate.
+pub fn print_size_notes(notes: &[SizeNote]) {
+    for &note in notes {
+        let label = if note.is_estimate() {
+            "~ estimate"
+        } else {
+            "note"
+        };
+        println!("{label}: {}", note.reason());
+    }
+}
+
 /// Prints grouped candidates in human-readable text format.
 pub fn print_groups(groups: &[CandidateGroup]) {
     for group in groups {
@@ -259,6 +291,10 @@ mod tests {
         Candidate {
             path: path.into(),
             size,
+            logical_bytes: size,
+            reclaimable_bytes: size,
+            estimated: false,
+            size_notes: Vec::new(),
             rule_id: rule_id.into(),
             rule_name: rule_id.into(),
             ecosystem: ecosystem.into(),

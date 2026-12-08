@@ -101,8 +101,8 @@ export function candidateColumns(
     },
     {
       id: 'size',
-      header: 'Size',
-      meta: { label: 'Size', className: 'flex justify-end' },
+      header: 'Disk',
+      meta: { label: 'Disk', className: 'flex justify-end' },
       size: 112,
       minSize: 96,
       maxSize: 240,

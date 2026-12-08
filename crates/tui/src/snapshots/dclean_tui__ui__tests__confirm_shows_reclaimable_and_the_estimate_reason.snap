@@ -1,0 +1,29 @@
+---
+source: crates/tui/src/ui.rs
+assertion_line: 1578
+expression: text
+---
+" 1 Overview  2 Explorer [3 Cleanup] 4 Caches  5 Rules  6 History  7 Apps        "
+"+ Cleanup candidates  sort: size ----------------------------------------------+"
+"|    disk       reclaim     safety  rule           path                        |"
+"|[x]    8.0 GiB     8.0 GiB safe    Cargo          /home/u/code/dclean/target  |"
+"|[ ]    2.0 GiB     2.0 GiB safe    Node.js        /home/u/code/web/node_module|"
+"|                                                                              |"
+"|                                                                              |"
+"|                                                                              |"
+"|                + Move to Trash -----------------------------+                |"
+"|                |Move 1 item to the Trash?                   |                |"
+"|                |Disk 8.0 GiB, logical 9.0 GiB.              |                |"
+"|                |Reclaimable: ~6.0 GiB.                      |                |"
+"|                |estimate: the filesystem can share blocks   |                |"
+"|                |                                            |                |"
+"|                |[y] yes   [n] no                            |                |"
+"|                +--------------------------------------------+                |"
+"|                                                                              |"
+"|                                                                              |"
+"+------------------------------------------------------------------------------+"
+"+ Jobs (J) --------------------------------------------------------------------+"
+"|trash   /home/u/code/web/node_modules  ok, 2.1 GiB freed                      |"
+"|trash   /home/u/code/web/node_modules  queued                                 |"
+"+------------------------------------------------------------------------------+"
+" space mark  a all  d trash  D delete  x command  / filter  ? he 412.0 GiB free "

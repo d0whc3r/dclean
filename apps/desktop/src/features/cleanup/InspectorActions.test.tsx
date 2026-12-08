@@ -12,6 +12,10 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const CANDIDATE: Candidate = {
   path: '/p/web/node_modules',
   size: 1024 ** 2,
+  logical_bytes: 0,
+  reclaimable_bytes: 0,
+  estimated: false,
+  size_notes: [],
   rule_id: 'node',
   rule_name: 'Node.js',
   ecosystem: 'js',

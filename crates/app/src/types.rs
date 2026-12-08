@@ -1,6 +1,6 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::{Config, RuleOrigin, Safety};
+use dclean_core::{Config, RuleOrigin, Safety, SizeNote};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -78,7 +78,15 @@ pub struct PathCrumb {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Candidate {
     pub path: String,
+    /// Disk usage in bytes, each hard-linked file once.
     pub size: u64,
+    /// The sum of the file sizes in bytes.
+    pub logical_bytes: u64,
+    /// The disk bytes that a cleanup of this candidate alone frees.
+    pub reclaimable_bytes: u64,
+    /// A note of `size_notes` makes `reclaimable_bytes` an estimate.
+    pub estimated: bool,
+    pub size_notes: Vec<SizeNote>,
     pub rule_id: String,
     pub rule_name: String,
     pub ecosystem: String,
@@ -90,6 +98,20 @@ pub struct Candidate {
     pub restore: String,
     /// The project folder of a project candidate; null for a global cache.
     pub project: Option<String>,
+}
+
+/// The sizes of a selection of candidates, measured together: a repeated or nested path counts
+/// once, and a hard-linked file is reclaimable only when all its links are selected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SelectionSize {
+    /// The selected candidates, each once.
+    pub count: u64,
+    /// Disk usage in bytes.
+    pub size: u64,
+    pub logical_bytes: u64,
+    pub reclaimable_bytes: u64,
+    pub estimated: bool,
+    pub size_notes: Vec<SizeNote>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -495,6 +517,8 @@ pub enum PlanAction {
 pub struct CleanPlanItem {
     pub path: String,
     pub size: u64,
+    pub logical_bytes: u64,
+    pub reclaimable_bytes: u64,
     pub rule_id: String,
     pub safety: Safety,
     pub action: PlanAction,
@@ -505,15 +529,25 @@ pub struct CleanPlanItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanPlan {
     pub schema_version: u32,
+    /// The disk usage of all the items together, each shared byte once.
     pub total_bytes: u64,
+    pub logical_bytes: u64,
+    pub reclaimable_bytes: u64,
+    pub estimated: bool,
+    pub size_notes: Vec<SizeNote>,
     pub items: Vec<CleanPlanItem>,
 }
 
 impl CleanPlan {
-    pub fn new(items: Vec<CleanPlanItem>) -> Self {
+    /// The plan of `items`, with the totals of `selection`, their measure together.
+    pub fn new(items: Vec<CleanPlanItem>, selection: SelectionSize) -> Self {
         Self {
             schema_version: JSON_SCHEMA_VERSION,
-            total_bytes: items.iter().map(|i| i.size).sum(),
+            total_bytes: selection.size,
+            logical_bytes: selection.logical_bytes,
+            reclaimable_bytes: selection.reclaimable_bytes,
+            estimated: selection.estimated,
+            size_notes: selection.size_notes,
             items,
         }
     }

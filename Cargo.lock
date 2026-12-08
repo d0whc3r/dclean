@@ -997,6 +997,7 @@ name = "dclean-core"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "rustix",
  "serde",
  "sha2 0.11.3",
  "specta",

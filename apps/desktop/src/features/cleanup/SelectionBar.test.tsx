@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import type { Candidate } from '@dclean/api'
-import { act } from 'react'
+import type { Candidate, SelectionSize } from '@dclean/api'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { SelectionBar } from './SelectionBar'
+import { SelectionBar, type SelectionBarProps } from './SelectionBar'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -12,6 +13,10 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
   return {
     path,
     size: 1024 ** 2,
+    logical_bytes: 1024 ** 2,
+    reclaimable_bytes: 1024 ** 2,
+    estimated: false,
+    size_notes: [],
     rule_id: 'node',
     rule_name: 'Node.js',
     ecosystem: 'js',
@@ -24,6 +29,105 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     ...extra,
   }
 }
+
+/** Answers `measure_selection` with `size`, or never when it is undefined; records the bodies. */
+function stubMeasure(size?: SelectionSize): string[] {
+  const bodies: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((url, init) => {
+      if (url === '/api/measure_selection') {
+        bodies.push(typeof init?.body === 'string' ? init.body : '')
+        if (size === undefined) {
+          return new Promise<Response>(() => {})
+        }
+        return Promise.resolve(new Response(JSON.stringify(size)))
+      }
+      return Promise.resolve(new Response('[]'))
+    }),
+  )
+  return bodies
+}
+
+function withQueries(node: ReactNode) {
+  return <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+function mount(items: Candidate[]) {
+  const noop = vi.fn<() => void>()
+  const props: SelectionBarProps = {
+    items,
+    busy: false,
+    onClear: noop,
+    onDelete: noop,
+    onTrash: noop,
+    onRunCommands: noop,
+    onPreferCommands: noop,
+    onIgnore: noop,
+    onProtect: vi.fn<(projects: string[]) => void>(),
+  }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  act(() => {
+    root.render(withQueries(<SelectionBar {...props} />))
+  })
+  return { host, root }
+}
+
+describe('SelectionBar sizes', () => {
+  it('shows the reclaimable bytes of the selection from measureSelection with the estimate reason', async () => {
+    const bodies = stubMeasure({
+      count: 2,
+      size: 3 * 1024 ** 2,
+      logical_bytes: 4 * 1024 ** 2,
+      reclaimable_bytes: 2 * 1024 ** 2,
+      estimated: true,
+      size_notes: ['hard_links', 'clones'],
+    })
+    const { host, root } = mount([candidate('/p/web/node_modules'), candidate('/p/api/target')])
+    expect(host.textContent).toContain('measuring…')
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20)
+      })
+    })
+
+    expect(bodies).toEqual([JSON.stringify({ paths: ['/p/api/target', '/p/web/node_modules'] })])
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(
+      '2 selected, 3.0 MiB on disk, ~2.0 MiB reclaimable',
+    )
+    const estimate = host.querySelector('[aria-label="Estimate"]')
+    expect(estimate?.textContent).toBe(
+      'Estimate: The filesystem can share blocks between files (clones, reflinks, snapshots), so a cleanup can free less.',
+    )
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  it('shows no estimate label for an exact measure', async () => {
+    stubMeasure({
+      count: 1,
+      size: 1024 ** 2,
+      logical_bytes: 1024 ** 2,
+      reclaimable_bytes: 1024 ** 2,
+      estimated: false,
+      size_notes: [],
+    })
+    const { host, root } = mount([candidate('/p/web/node_modules')])
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20)
+      })
+    })
+    expect(host.textContent).toContain('1.0 MiB reclaimable')
+    expect(host.querySelector('[aria-label="Estimate"]')).toBeNull()
+    act(() => root.unmount())
+    host.remove()
+  })
+})
 
 describe('SelectionBar', () => {
   it('shows safety warning for caution/dangerous items and bulk actions for mixed commands', () => {
@@ -42,6 +146,7 @@ describe('SelectionBar', () => {
         safety: 'caution',
       }),
     ]
+    stubMeasure()
     const noop = vi.fn<() => void>()
     const onRunCommands = vi.fn<() => void>()
     const onPreferCommands = vi.fn<() => void>()
@@ -53,17 +158,19 @@ describe('SelectionBar', () => {
     const root = createRoot(host)
     act(() => {
       root.render(
-        <SelectionBar
-          items={items}
-          busy={false}
-          onClear={noop}
-          onDelete={noop}
-          onTrash={noop}
-          onRunCommands={onRunCommands}
-          onPreferCommands={onPreferCommands}
-          onIgnore={onIgnore}
-          onProtect={onProtect}
-        />,
+        withQueries(
+          <SelectionBar
+            items={items}
+            busy={false}
+            onClear={noop}
+            onDelete={noop}
+            onTrash={noop}
+            onRunCommands={onRunCommands}
+            onPreferCommands={onPreferCommands}
+            onIgnore={onIgnore}
+            onProtect={onProtect}
+          />,
+        ),
       )
     })
 
@@ -100,6 +207,7 @@ describe('SelectionBar', () => {
   })
 
   it('omits safety warning when only safe items are selected', () => {
+    stubMeasure()
     const items = [candidate('/p/web/node_modules', { safety: 'safe' })]
     const noop = vi.fn<() => void>()
     const noopProtect = vi.fn<(projects: string[]) => void>()
@@ -108,17 +216,19 @@ describe('SelectionBar', () => {
     const root = createRoot(host)
     act(() => {
       root.render(
-        <SelectionBar
-          items={items}
-          busy={false}
-          onClear={noop}
-          onDelete={noop}
-          onTrash={noop}
-          onRunCommands={noop}
-          onPreferCommands={noop}
-          onIgnore={noop}
-          onProtect={noopProtect}
-        />,
+        withQueries(
+          <SelectionBar
+            items={items}
+            busy={false}
+            onClear={noop}
+            onDelete={noop}
+            onTrash={noop}
+            onRunCommands={noop}
+            onPreferCommands={noop}
+            onIgnore={noop}
+            onProtect={noopProtect}
+          />,
+        ),
       )
     })
 

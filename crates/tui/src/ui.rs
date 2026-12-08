@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::apps::{scope_word, size_text};
-use crate::model::{CleanupRow, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
+use crate::model::{CleanupRow, Confirm, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
 use crate::overview::{OverviewRow, sparkline};
 use crate::rules::origin_word;
 
@@ -601,6 +601,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                     ),
                                 ];
                                 if !narrow {
+                                    cells.push(Cell::from(""));
                                     cells.push(Cell::from(Span::from(breakdown.join(" ")).dim()));
                                     cells.push(Cell::from(
                                         Span::from(format!(
@@ -629,6 +630,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                     Cell::from(format!("{:>10}", format_size(c.size))),
                                 ];
                                 if !narrow {
+                                    cells.push(Cell::from(reclaim(c)));
                                     cells.push(Cell::from(Span::from(word).fg(color)));
                                     cells.push(Cell::from(clean(&c.rule_name)));
                                 }
@@ -653,6 +655,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                 Cell::from(format!("{:>10}", format_size(c.size))),
                             ];
                             if !narrow {
+                                cells.push(Cell::from(reclaim(c)));
                                 cells.push(Cell::from(Span::from(word).fg(color)));
                                 cells.push(Cell::from(clean(&c.rule_name)));
                             }
@@ -680,7 +683,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                 let title = format!(" {name}{note}{group_tag}  sort: {sort}{filter} ");
                 let (header, widths) = if narrow {
                     (
-                        vec!["", "size", "path"],
+                        vec!["", "disk", "path"],
                         vec![
                             Constraint::Length(3),
                             Constraint::Length(10),
@@ -689,10 +692,11 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                     )
                 } else {
                     (
-                        vec!["", "size", "safety", "rule", "path"],
+                        vec!["", "disk", "reclaim", "safety", "rule", "path"],
                         vec![
                             Constraint::Length(3),
                             Constraint::Length(10),
+                            Constraint::Length(11),
                             Constraint::Length(7),
                             Constraint::Length(14),
                             Constraint::Fill(1),
@@ -1160,21 +1164,25 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
         // The TUI asks no uninstall; it goes to the Trash too.
         Pending::Jobs(JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate, paths) => (
             " Move to Trash ",
-            vec![
-                Line::from(format!("Move {} to the Trash?", items(paths.len()))),
-                Line::from(format!("This frees {size}.")),
-                Line::from(""),
-                Line::from("[y] yes   [n] no").bold(),
-            ],
+            vec![Line::from(format!(
+                "Move {} to the Trash?",
+                items(paths.len())
+            ))]
+            .into_iter()
+            .chain(size_lines(c))
+            .chain([Line::from(""), Line::from("[y] yes   [n] no").bold()])
+            .collect(),
         ),
         Pending::Jobs(JobAction::Command, paths) => (
             " Run clean command ",
-            vec![
-                Line::from(format!("Run the clean command of {}?", items(paths.len()))),
-                Line::from(format!("This frees up to {size}.")),
-                Line::from(""),
-                Line::from("[y] yes   [n] no").bold(),
-            ],
+            vec![Line::from(format!(
+                "Run the clean command of {}?",
+                items(paths.len())
+            ))]
+            .into_iter()
+            .chain(size_lines(c))
+            .chain([Line::from(""), Line::from("[y] yes   [n] no").bold()])
+            .collect(),
         ),
         Pending::MixedJobs(requests) => {
             let cmds = requests
@@ -1184,14 +1192,13 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
             let trashed = requests.len() - cmds;
             (
                 " Clean selection ",
-                vec![
-                    Line::from(format!(
-                        "Run {cmds} clean command(s) and move {trashed} to Trash?"
-                    )),
-                    Line::from(format!("This frees up to {size}.")),
-                    Line::from(""),
-                    Line::from("[y] yes   [n] no").bold(),
-                ],
+                vec![Line::from(format!(
+                    "Run {cmds} clean command(s) and move {trashed} to Trash?"
+                ))]
+                .into_iter()
+                .chain(size_lines(c))
+                .chain([Line::from(""), Line::from("[y] yes   [n] no").bold()])
+                .collect(),
             )
         }
         Pending::EmptyTrash { items: count } => (
@@ -1225,13 +1232,16 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
         ),
         Pending::Jobs(JobAction::Delete | JobAction::EmptyTrash, paths) => (
             " ! Delete permanently ",
-            vec![
-                Line::from(format!("Delete {} permanently?", items(paths.len()))).bold(),
-                Line::from(format!("This frees {size}. You cannot undo it.")),
-                Line::from(format!("Type {DELETE_WORD} and press Enter:")),
-                Line::from(format!("> {}_", clean(&c.typed))).bold(),
-                Line::from("Esc cancels.").dim(),
-            ],
+            vec![Line::from(format!("Delete {} permanently?", items(paths.len()))).bold()]
+                .into_iter()
+                .chain(size_lines(c))
+                .chain([
+                    Line::from("You cannot undo it."),
+                    Line::from(format!("Type {DELETE_WORD} and press Enter:")),
+                    Line::from(format!("> {}_", clean(&c.typed))).bold(),
+                    Line::from("Esc cancels.").dim(),
+                ])
+                .collect(),
         ),
     };
     let rect = popup(area, 46, lines.len() as u16 + 2);
@@ -1243,6 +1253,42 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
             .block(block),
         rect,
     );
+}
+
+/// The reclaimable bytes of `c`, with `~` when they are an estimate.
+fn reclaim(c: &Candidate) -> String {
+    let tilde = if c.estimated { "~" } else { "" };
+    format!(
+        "{:>11}",
+        format!("{tilde}{}", format_size(c.reclaimable_bytes))
+    )
+}
+
+/// The disk, logical, and reclaimable bytes of a cleanup confirmation, with the reason of each
+/// estimate.
+fn size_lines(c: &Confirm) -> Vec<Line<'static>> {
+    let Some(s) = &c.size else {
+        return vec![Line::from(format!("Disk {}; measuring...", format_size(c.bytes))).dim()];
+    };
+    let tilde = if s.estimated { "~" } else { "" };
+    let mut lines = vec![
+        Line::from(format!(
+            "Disk {}, logical {}.",
+            format_size(s.size),
+            format_size(s.logical_bytes)
+        )),
+        Line::from(format!(
+            "Reclaimable: {tilde}{}.",
+            format_size(s.reclaimable_bytes)
+        )),
+    ];
+    lines.extend(
+        s.size_notes
+            .iter()
+            .filter(|n| n.is_estimate())
+            .map(|n| Line::from(format!("estimate: {}", n.reason())).dim()),
+    );
+    lines
 }
 
 const HELP: [(&str, &str); 22] = [
@@ -1503,7 +1549,45 @@ mod tests {
             text.contains("Run 1 clean command(s) and move 1 to Trash?"),
             "{text}"
         );
-        assert!(text.contains("This frees up to 10.0 GiB."), "{text}");
+        assert!(text.contains("Disk 10.0 GiB; measuring..."), "{text}");
+    }
+
+    #[test]
+    fn confirm_shows_reclaimable_and_the_estimate_reason() {
+        let mut m = full();
+        m.update(Action::Tab(Tab::Cleanup));
+        let effects = m.update(Action::Trash);
+        let paths = vec!["/home/u/code/dclean/target".to_string()];
+        assert_eq!(
+            effects,
+            [crate::model::Effect::MeasureSelection(paths.clone())]
+        );
+        let size = dclean_app::SelectionSize {
+            count: 1,
+            size: 8 << 30,
+            logical_bytes: 9 << 30,
+            reclaimable_bytes: 6 << 30,
+            estimated: true,
+            size_notes: vec![
+                dclean_core::SizeNote::HardLinks,
+                dclean_core::SizeNote::Clones,
+            ],
+        };
+        // An answer for another selection is dropped.
+        m.update(Action::Loaded(Loaded::Selection(
+            vec!["/x".into()],
+            size.clone(),
+        )));
+        assert!(m.confirm.as_ref().is_some_and(|c| c.size.is_none()));
+        m.update(Action::Loaded(Loaded::Selection(paths, size)));
+        let text = draw(&mut m, 80, 24);
+        assert!(text.contains("Disk 8.0 GiB, logical 9.0 GiB."), "{text}");
+        assert!(text.contains("Reclaimable: ~6.0 GiB."), "{text}");
+        assert!(
+            text.contains("estimate: the filesystem can share blocks"),
+            "{text}"
+        );
+        insta::assert_snapshot!(text);
     }
 
     #[test]

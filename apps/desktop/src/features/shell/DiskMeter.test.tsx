@@ -40,6 +40,10 @@ function disk(freeGib: number): DiskUsage {
 const CACHE: Candidate = {
   path: '/Users/dev/.cargo/registry',
   size: 2 * GIB,
+  logical_bytes: 0,
+  reclaimable_bytes: 0,
+  estimated: false,
+  size_notes: [],
   rule_id: 'cargo-cache',
   rule_name: 'Cargo cache',
   ecosystem: 'Rust',

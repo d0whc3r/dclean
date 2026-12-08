@@ -303,6 +303,10 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(plan) => send(Loaded::Plan(plan)),
                     Err(e) => error(e),
                 },
+                Effect::MeasureSelection(paths) => match app.measure_selection(&paths) {
+                    Ok(size) => send(Loaded::Selection(paths, size)),
+                    Err(e) => error(e),
+                },
                 Effect::Load(l) => send(load(&app, l)),
             }
         });

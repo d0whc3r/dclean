@@ -12,6 +12,10 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const CARGO: Candidate = {
   path: '/p/app/target',
   size: 1024 ** 2,
+  logical_bytes: 2 * 1024 ** 2,
+  reclaimable_bytes: 512 * 1024,
+  estimated: true,
+  size_notes: ['hard_links', 'clones'],
   rule_id: 'cargo',
   rule_name: 'Cargo',
   ecosystem: 'rust',
@@ -65,6 +69,30 @@ it('opens the documentation of the clean command and shows a refusal', async () 
 
   expect(bodies).toEqual([JSON.stringify({ id: 'cargo' })])
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('cannot start xdg-open')
+  act(() => root.unmount())
+})
+
+it('shows the disk, logical, and reclaimable bytes with one explanation per note', () => {
+  const { host, root } = render(CARGO)
+  const facts = Object.fromEntries(
+    [...host.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling]),
+  )
+  expect(facts.Disk?.textContent).toBe('1.0 MiB')
+  expect(facts.Logical?.textContent).toBe('2.0 MiB')
+  expect(facts.Reclaimable?.textContent).toBe('~512.0 KiB (estimate)')
+  const notes = [...(facts['Why the sizes differ']?.querySelectorAll('li') ?? [])]
+  expect(notes.map((li) => li.textContent)).toEqual([
+    'Some files have hard links outside, so their blocks stay after the cleanup.',
+    'The filesystem can share blocks between files (clones, reflinks, snapshots), so a cleanup can free less.',
+  ])
+  act(() => root.unmount())
+})
+
+it('shows no estimate and no notes for an exact measure', () => {
+  const exact = { ...CARGO, estimated: false, size_notes: [], reclaimable_bytes: 1024 ** 2 }
+  const { host, root } = render(exact)
+  expect(host.textContent).not.toContain('estimate')
+  expect(host.textContent).not.toContain('Why the sizes differ')
   act(() => root.unmount())
 })
 

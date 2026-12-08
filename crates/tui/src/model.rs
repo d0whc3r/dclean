@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use dclean_app::{
     Analysis, Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest,
-    RuleTest, RuleView, ScanProgress, ScanSummary, TreeEntry,
+    RuleTest, RuleView, ScanProgress, ScanSummary, SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, TrashStatus};
@@ -135,6 +135,8 @@ pub enum Effect {
     NewRule(String),
     /// The uninstall plan of the app with this id.
     PlanApp(String),
+    /// The sizes of the candidates of a cleanup confirmation.
+    MeasureSelection(Vec<String>),
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -167,6 +169,7 @@ pub enum Loaded {
     Apps(Vec<InstalledApp>),
     AppSizes(Vec<AppSize>),
     Plan(Plan),
+    Selection(Vec<String>, SelectionSize),
     /// A line for the status bar.
     Info(String),
     Error(String),
@@ -195,9 +198,21 @@ pub struct Confirm {
     pub bytes: u64,
     /// The text typed so far; a permanent delete needs [`DELETE_WORD`].
     pub typed: String,
+    /// The sizes of a cleanup, from `App::measure_selection`; `None` while it measures.
+    pub size: Option<SelectionSize>,
 }
 
 impl Confirm {
+    /// The candidates of a cleanup confirmation.
+    fn paths(&self) -> Option<Vec<String>> {
+        match &self.pending {
+            Pending::Jobs(JobAction::Uninstall | JobAction::EmptyTrash, _) => None,
+            Pending::Jobs(_, paths) => Some(paths.clone()),
+            Pending::MixedJobs(requests) => Some(requests.iter().map(|r| r.path.clone()).collect()),
+            _ => None,
+        }
+    }
+
     pub fn needs_word(&self) -> bool {
         matches!(
             self.pending,
@@ -789,6 +804,7 @@ impl Model {
                     pending: Pending::Quit,
                     bytes: 0,
                     typed: String::new(),
+                    size: None,
                 });
             }
             Action::Quit => self.quit = true,
@@ -883,8 +899,14 @@ impl Model {
                 self.set_sel(0);
             }
             Action::ToggleExpandAll => {}
-            Action::Trash => self.ask(JobAction::Trash),
-            Action::Delete => self.ask(JobAction::Delete),
+            Action::Trash => {
+                self.ask(JobAction::Trash);
+                return self.measure_confirm();
+            }
+            Action::Delete => {
+                self.ask(JobAction::Delete);
+                return self.measure_confirm();
+            }
             Action::EmptyTrash => self.ask_empty_trash(),
             Action::RuleOrigin => self.next_rule_origin(),
             Action::ApproveRule => return self.approve_rule(),
@@ -895,8 +917,14 @@ impl Model {
             Action::NewRule => return self.new_rule(),
             Action::ToggleSystem => self.toggle_system(),
             Action::Uninstall => self.ask_uninstall(),
-            Action::Command => self.ask(JobAction::Command),
-            Action::PreferCommand => self.ask_prefer_command(),
+            Action::Command => {
+                self.ask(JobAction::Command);
+                return self.measure_confirm();
+            }
+            Action::PreferCommand => {
+                self.ask_prefer_command();
+                return self.measure_confirm();
+            }
             Action::Ignore => return self.exclude_targets(ExcludeKind::Ignore),
             Action::Protect => return self.exclude_targets(ExcludeKind::Protect),
             Action::Filter if self.tab != Tab::Overview => self.filtering = true,
@@ -1094,6 +1122,16 @@ impl Model {
         )]
     }
 
+    /// Measures the candidates of an open cleanup confirmation.
+    fn measure_confirm(&self) -> Vec<Effect> {
+        self.confirm
+            .as_ref()
+            .and_then(Confirm::paths)
+            .map(Effect::MeasureSelection)
+            .into_iter()
+            .collect()
+    }
+
     /// Opens the confirmation of a cleanup, with the size to free.
     fn ask(&mut self, action: JobAction) {
         if !matches!(self.tab, Tab::Cleanup | Tab::Caches) {
@@ -1122,6 +1160,7 @@ impl Model {
             bytes: targets.iter().map(|c| c.size).sum(),
             pending: Pending::Jobs(action, targets.iter().map(|c| c.path.clone()).collect()),
             typed: String::new(),
+            size: None,
         });
     }
 
@@ -1160,6 +1199,7 @@ impl Model {
             bytes,
             pending: Pending::MixedJobs(requests),
             typed: String::new(),
+            size: None,
         });
     }
 
@@ -1197,6 +1237,7 @@ impl Model {
             bytes,
             pending: Pending::MixedJobs(requests),
             typed: String::new(),
+            size: None,
         });
     }
 
@@ -1278,6 +1319,7 @@ impl Model {
                     pending: Pending::EmptyTrash { items: t.items },
                     bytes: t.bytes,
                     typed: String::new(),
+                    size: None,
                 });
             }
         }
@@ -1423,6 +1465,15 @@ impl Model {
             Loaded::Apps(apps) => self.apps = Some(apps),
             Loaded::AppSizes(sizes) => self.app_sizes = Some(sizes),
             Loaded::Plan(plan) => self.plan = Some(plan),
+            // A late answer for a confirmation that is no longer open is dropped.
+            Loaded::Selection(paths, size) => {
+                if let Some(c) = &mut self.confirm
+                    && c.paths().as_ref() == Some(&paths)
+                {
+                    c.bytes = size.size;
+                    c.size = Some(size);
+                }
+            }
             Loaded::RuleTest(id, test) => {
                 self.message = Some(crate::rules::describe_test(&id, &test));
             }
@@ -1443,6 +1494,10 @@ pub(crate) mod tests {
         Candidate {
             path: path.into(),
             size,
+            logical_bytes: size,
+            reclaimable_bytes: size,
+            estimated: false,
+            size_notes: Vec::new(),
             rule_id: rule.to_lowercase(),
             rule_name: rule.into(),
             ecosystem: rule.into(),
@@ -1880,7 +1935,12 @@ pub(crate) mod tests {
         let mut m = scanned();
         m.update(Action::Tab(Tab::Cleanup));
         press(&mut m, " ");
-        assert!(press(&mut m, "d").is_empty());
+        assert_eq!(
+            press(&mut m, "d"),
+            [Effect::MeasureSelection(vec![
+                "/home/u/code/dclean/target".into()
+            ])]
+        );
         let confirm = m.confirm.clone().expect("a confirmation");
         assert_eq!(confirm.bytes, 8 << 30);
         assert_eq!(
@@ -2114,6 +2174,10 @@ pub(crate) mod tests {
         candidates.push(Candidate {
             path: "/home/u/code/dclean/.next".into(),
             size: 1 << 30,
+            logical_bytes: 1 << 30,
+            reclaimable_bytes: 1 << 30,
+            estimated: false,
+            size_notes: Vec::new(),
             rule_id: "nextjs".into(),
             rule_name: "Next.js".into(),
             ecosystem: "js".into(),

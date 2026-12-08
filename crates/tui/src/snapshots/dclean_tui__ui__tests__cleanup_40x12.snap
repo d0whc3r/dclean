@@ -1,10 +1,11 @@
 ---
 source: crates/tui/src/ui.rs
-expression: "draw(&mut m, width, height)"
+assertion_line: 1438
+expression: "on_tab(tab, width, height)"
 ---
 " 1  2 [3 Cleanup] 4  5  6  7            "
 "+ Cleanup candidates  sort: size ------+"
-"|    size       path                   |"
+"|    disk       path                   |"
 "|[x]    8.0 GiB /home/u/code/dclean/tar|"
 "|[ ]    2.0 GiB /home/u/code/web/node_m|"
 "|                                      |"

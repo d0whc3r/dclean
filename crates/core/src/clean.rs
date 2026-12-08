@@ -5,18 +5,24 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::rules::find_artifacts;
-use crate::{Config, Error, Method, Rule, Safety, Tree, scan};
+use crate::{Config, Error, Measure, Method, Rule, Safety, SizeNote, Tree, measure};
 
 /// A folder or file that a rule says can be cleaned. `dev` and `ino` identify it
 /// at scan time, so an action never removes a folder that was replaced since.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Candidate {
     pub path: PathBuf,
-    /// Allocated size on disk in bytes.
+    /// Allocated size on disk in bytes, each hard-linked file once.
     pub size: u64,
+    /// The sum of the file sizes in bytes.
+    pub logical_bytes: u64,
+    /// The disk bytes that a removal frees: without files that have a link outside.
+    pub reclaimable_bytes: u64,
+    pub size_notes: Vec<SizeNote>,
     pub rule_id: String,
     pub safety: Safety,
     pub dev: u64,
@@ -60,6 +66,9 @@ impl Candidate {
         Some(Self {
             path,
             size,
+            logical_bytes: size,
+            reclaimable_bytes: size,
+            size_notes: Vec::new(),
             rule_id: rule.id.clone(),
             safety: rule.safety,
             dev: meta.dev(),
@@ -68,6 +77,13 @@ impl Candidate {
             node: None,
             command_only: rule.command_only,
         })
+    }
+
+    pub fn set_measure(&mut self, m: Measure) {
+        self.size = m.disk_bytes;
+        self.logical_bytes = m.logical_bytes;
+        self.reclaimable_bytes = m.reclaimable_bytes;
+        self.size_notes = m.notes;
     }
 }
 
@@ -87,6 +103,10 @@ pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<C
         })
         .collect();
     found.extend(crate::worktree::worktree_candidates(tree, rules, config));
+    // The tree size decides min_size; the measure gives the three sizes of the survivors.
+    found
+        .par_iter_mut()
+        .for_each(|c| c.set_measure(measure(&c.path)));
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
     found
 }
@@ -98,8 +118,10 @@ pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
         .flat_map(|rule| rule.global_paths().map(move |path| (path, rule)))
         .filter(|(path, _)| !config.is_excluded(path))
         .filter_map(|(path, rule)| {
-            let size = scan(&path).map(|t| t.nodes[0].size).unwrap_or(0);
-            Candidate::new(path, size, rule, None)
+            let m = measure(&path);
+            let mut c = Candidate::new(path, m.disk_bytes, rule, None)?;
+            c.set_measure(m);
+            Some(c)
         })
         .collect();
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
@@ -147,10 +169,11 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
             Some((r, Some(marker.clone())))
         })
         .ok_or_else(|| refuse("no enabled rule matches it"))?;
-    let size = scan(&path).map_err(|e| Error::io(&path, e))?.nodes[0].size;
+    let m = measure(&path);
     let marker_path = marker.as_ref().map(|m| parent.join(m));
-    let mut candidate = Candidate::new(path.clone(), size, rule, marker_path.as_deref())
+    let mut candidate = Candidate::new(path.clone(), m.disk_bytes, rule, marker_path.as_deref())
         .ok_or_else(|| refuse("gone, or below the min_size or min_age_days of the rule"))?;
+    candidate.set_measure(m);
     candidate.marker = marker;
     Ok(candidate)
 }
@@ -221,6 +244,7 @@ pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<Command, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan;
     use std::fs;
 
     #[test]

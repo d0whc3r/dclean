@@ -154,7 +154,16 @@ fn clean_dry_run_prefer_command_and_ignore() {
     fields.sort();
     assert_eq!(
         fields,
-        ["action", "clean_cmd", "path", "rule_id", "safety", "size"],
+        [
+            "action",
+            "clean_cmd",
+            "logical_bytes",
+            "path",
+            "reclaimable_bytes",
+            "rule_id",
+            "safety",
+            "size"
+        ],
         "{dry_json}"
     );
     assert!(

@@ -1,6 +1,7 @@
 mod clean;
 mod config;
 mod duplicates;
+mod measure;
 mod rules;
 mod trash;
 mod tree;
@@ -19,6 +20,7 @@ pub use config::{
 pub use duplicates::{
     DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet, find_duplicates, verify_duplicate,
 };
+pub use measure::{Measure, SizeNote, measure, measure_paths};
 use rules::load_rules;
 pub use rules::{Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules};
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};

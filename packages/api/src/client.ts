@@ -35,6 +35,7 @@ import type {
   RuleView,
   ScanDiff,
   ScanProgress,
+  SelectionSize,
   TrashStatus,
   TreeEntry,
 } from './bindings.ts'
@@ -291,6 +292,7 @@ export const api = {
   revealPath: (path: string) => call<null>('reveal_path', { path }),
   listCandidates: () => call<Candidate[]>('list_candidates'),
   listCaches: () => call<Candidate[]>('list_caches'),
+  measureSelection: (paths: string[]) => call<SelectionSize>('measure_selection', { paths }),
   listRules: () => call<RuleView[]>('list_rules'),
   clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),
   runCleanCommand: (path: string) => call<CommandOutput>('run_clean_command', { path }),

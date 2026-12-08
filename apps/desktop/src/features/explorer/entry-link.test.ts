@@ -7,6 +7,10 @@ function candidate(path: string): Candidate {
   return {
     path,
     size: 1,
+    logical_bytes: 0,
+    reclaimable_bytes: 0,
+    estimated: false,
+    size_notes: [],
     rule_id: 'node',
     rule_name: 'node_modules',
     ecosystem: 'node',

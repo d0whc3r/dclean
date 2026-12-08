@@ -24,8 +24,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
     Candidate as Found, Config, Method, Rule, RuleOrigin, SourcedRule, Tree, cache_candidates,
-    candidate_at, clean, config_dir, expand_home, project_candidates, run_clean_cmd, scan,
-    scan_with, sourced_rules,
+    candidate_at, clean, config_dir, expand_home, measure, measure_paths, project_candidates,
+    run_clean_cmd, scan_with, sourced_rules,
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
@@ -140,10 +140,10 @@ impl State {
         self.update_summary();
     }
 
-    fn resize(&mut self, path: &Path, size: u64) {
+    fn resize(&mut self, path: &Path, left: &dclean_core::Measure) {
         for c in self.found.iter_mut().chain(&mut self.caches) {
             if c.path == path {
-                c.size = size;
+                c.set_measure(left.clone());
             }
         }
         self.update_summary();
@@ -662,6 +662,36 @@ impl App {
         Ok(shown)
     }
 
+    /// Measures the candidates at `paths` together. Only candidates of the last scan or cache
+    /// list are accepted, as in [`App::clean`].
+    pub fn measure_selection(&self, paths: &[String]) -> Result<SelectionSize, AppError> {
+        let mut found: Vec<PathBuf> = {
+            let st = self.lock();
+            paths
+                .iter()
+                .map(|p| {
+                    let path = expand_home(p);
+                    st.find(&path).map(|c| c.path).ok_or_else(|| {
+                        AppError::new(format!(
+                            "{p}: not a candidate of the last scan or cache list"
+                        ))
+                    })
+                })
+                .collect::<Result<_, _>>()?
+        };
+        found.sort();
+        found.dedup();
+        let m = measure_paths(&found);
+        Ok(SelectionSize {
+            count: found.len() as u64,
+            size: m.disk_bytes,
+            logical_bytes: m.logical_bytes,
+            reclaimable_bytes: m.reclaimable_bytes,
+            estimated: m.estimated(),
+            size_notes: m.notes,
+        })
+    }
+
     /// Cleans candidates of the last scan or of the last `list_caches`. Other paths are refused.
     pub fn clean(&self, paths: &[String], method: Method) -> Vec<CleanResult> {
         paths.iter().map(|p| self.clean_one(p, method)).collect()
@@ -747,18 +777,18 @@ impl App {
         let path = &candidate.path;
         let exists = path.exists();
         let left = if exists {
-            scan(path).map_or(0, |t| t.nodes[0].size)
+            measure(path)
         } else {
-            0
+            dclean_core::Measure::default()
         };
-        let freed_bytes = candidate.size.saturating_sub(left);
+        let freed_bytes = candidate.size.saturating_sub(left.disk_bytes);
         let state = {
             let mut st = self.lock();
             st.shrink_tree(candidate, freed_bytes);
-            if !exists || left == 0 {
+            if !exists || left.disk_bytes == 0 {
                 st.forget(path);
             } else {
-                st.resize(path, left);
+                st.resize(path, &left);
             }
             st.app_state()
         };
@@ -1053,6 +1083,10 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
     Candidate {
         path: c.path.display().to_string(),
         size: c.size,
+        logical_bytes: c.logical_bytes,
+        reclaimable_bytes: c.reclaimable_bytes,
+        estimated: c.size_notes.iter().any(|n| n.is_estimate()),
+        size_notes: c.size_notes.clone(),
         rule_id: c.rule_id.clone(),
         rule_name: rule.map(|r| r.name.clone()).unwrap_or_default(),
         ecosystem: rule.map(|r| r.ecosystem.clone()).unwrap_or_default(),
@@ -1265,6 +1299,70 @@ mod tests {
     }
 
     #[test]
+    fn measure_selection_counts_overlap_once_and_reclaims_split_hard_links() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-selection-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (cache, sub, other) = (dir.join("cache"), dir.join("cache/sub"), dir.join("other"));
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::write(sub.join("f"), vec![1u8; 64 * 1024]).unwrap();
+        std::fs::write(cache.join("x"), vec![1u8; 64 * 1024]).unwrap();
+        std::fs::hard_link(cache.join("x"), other.join("y")).unwrap();
+        std::fs::write(
+            dir.join("config/rules.d/tmp.toml"),
+            format!(
+                "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\", \"{}\", \"{}\"]\n",
+                cache.display(),
+                sub.display(),
+                other.display()
+            ),
+        )
+        .unwrap();
+        let config = Config {
+            protected: vec!["~".into()],
+            ..Config::default()
+        };
+        let app = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        assert_eq!(app.list_caches().unwrap().len(), 3);
+        let select = |paths: &[&Path]| {
+            app.measure_selection(
+                &paths
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+
+        let nested = select(&[&cache, &sub, &cache]).unwrap();
+        let alone = measure(&cache);
+        let split = select(&[&cache, &other]).unwrap();
+        let refused = select(&[&cache, &dir.join("config")]);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(nested.count, 2);
+        assert_eq!(nested.size, alone.disk_bytes, "the nested path counts once");
+        assert_eq!(nested.logical_bytes, 2 * 64 * 1024);
+        assert!(nested.reclaimable_bytes < nested.size, "{nested:?}");
+        assert!(
+            nested
+                .size_notes
+                .contains(&dclean_core::SizeNote::HardLinks)
+        );
+        assert_eq!(split.logical_bytes, 2 * 64 * 1024, "the link counts once");
+        assert_eq!(split.reclaimable_bytes, split.size, "{split:?}");
+        assert!(!split.size_notes.contains(&dclean_core::SizeNote::HardLinks));
+        assert_eq!(
+            split.estimated,
+            split.size_notes.iter().any(|n| n.is_estimate())
+        );
+        assert!(refused.unwrap_err().message.contains("not a candidate"));
+    }
+
+    #[test]
     fn a_candidate_added_by_path_is_cleaned_with_history() {
         let dir = std::env::temp_dir().join(format!("dclean-add-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1429,7 +1527,7 @@ mod tests {
 
         let after_partial_event = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let after_partial_candidates = app.list_candidates().unwrap();
-        let expected_left = scan(&art_path).unwrap().nodes[0].size;
+        let expected_left = measure(&art_path).disk_bytes;
         let expected_freed = initial_art - expected_left;
         let after_partial_proj_size = app
             .entry_at(

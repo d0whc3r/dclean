@@ -8,7 +8,7 @@ use dclean_app::{
     Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult, CommandOutput,
     ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
     HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, ScanDiff,
-    TreeEntry,
+    SelectionSize, TreeEntry,
 };
 use dclean_apps::AppSize;
 use dclean_core::{Method, Rule, TrashStatus};
@@ -99,6 +99,15 @@ async fn list_candidates(app: State<'_, App>) -> Result<Vec<Candidate>, AppError
 #[specta::specta]
 async fn list_caches(app: State<'_, App>) -> Result<Vec<Candidate>, AppError> {
     blocking(&app, App::list_caches).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn measure_selection(
+    app: State<'_, App>,
+    paths: Vec<String>,
+) -> Result<SelectionSize, AppError> {
+    blocking(&app, move |a| a.measure_selection(&paths)).await
 }
 
 #[tauri::command]
@@ -300,6 +309,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             entry_at,
             list_candidates,
             list_caches,
+            measure_selection,
             list_rules,
             clean,
             run_clean_command,

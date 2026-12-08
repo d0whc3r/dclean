@@ -71,9 +71,58 @@ fn clean_dry_run_prints_the_plan_and_changes_nothing() {
         stdout.contains(&format!("trash    node           {}", art.display())),
         "{stdout}"
     );
-    assert!(stdout.contains("dry-run: 1 folder (8.0 KiB)"), "{stdout}");
+    assert!(stdout.contains("dry-run: 1 folder, disk "), "{stdout}");
     assert!(kept);
     assert!(events.is_empty(), "{events:?}");
+}
+
+#[test]
+fn dry_run_shows_disk_logical_and_reclaimable_bytes() {
+    let dir = temp("sizes");
+    let home = setup(&dir);
+    let art = home.join("web/node_modules");
+    // A hard link outside the candidate keeps the blocks of `f` after the cleanup.
+    fs::hard_link(art.join("f"), home.join("web/kept")).unwrap();
+    let path = art.display().to_string();
+    let text_out = dclean(&dir, &["clean", "--dry-run", &path]);
+    let json_out = dclean(&dir, &["clean", "--dry-run", "--json", &path]);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(text_out.status.success(), "{}", text(&text_out.stderr));
+    let stdout = text(&text_out.stdout);
+    let header = stdout.lines().next().unwrap();
+    for column in ["disk", "logical", "reclaim"] {
+        assert!(header.contains(column), "{stdout}");
+    }
+    assert!(stdout.contains("logical 8.0 KiB, reclaimable "), "{stdout}");
+    assert!(
+        stdout.contains("note: hard links outside keep blocks"),
+        "{stdout}"
+    );
+
+    assert!(json_out.status.success(), "{}", text(&json_out.stderr));
+    let plan: serde_json::Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(plan["logical_bytes"], 8192, "{plan}");
+    assert!(plan["reclaimable_bytes"].as_u64().unwrap() < 8192, "{plan}");
+    let notes = plan["size_notes"].as_array().unwrap();
+    assert!(notes.contains(&"hard_links".into()), "{plan}");
+    let estimated = plan["estimated"].as_bool().unwrap();
+    assert_eq!(
+        estimated,
+        notes.iter().any(|n| n == "clones" || n == "unreadable"),
+        "{plan}"
+    );
+    // Each estimate note has its line, and an estimate has a `~`.
+    for note in notes
+        .iter()
+        .filter(|n| *n == "clones" || *n == "unreadable")
+    {
+        assert!(stdout.contains("~ estimate: "), "{note} {stdout}");
+    }
+    assert_eq!(estimated, stdout.contains("reclaimable ~"), "{stdout}");
+    let item = &plan["items"][0];
+    assert_eq!(item["logical_bytes"], 8192, "{plan}");
+    assert!(item["reclaimable_bytes"].is_u64(), "{plan}");
 }
 
 #[test]

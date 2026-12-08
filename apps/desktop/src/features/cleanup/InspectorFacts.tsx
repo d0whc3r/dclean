@@ -7,7 +7,9 @@ import { BookOpen, Copy } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 
-import { splitPath } from '@/lib/format'
+import { formatBytes, splitPath } from '@/lib/format'
+
+import { SIZE_NOTE_TEXT } from './size-notes'
 
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -83,6 +85,28 @@ export function InspectorFacts({ candidate }: { candidate: Candidate }) {
         )}
         .
       </Fact>
+      <Fact term="Disk">
+        <span className="measured">{formatBytes(candidate.size)}</span>
+      </Fact>
+      <Fact term="Logical">
+        <span className="measured">{formatBytes(candidate.logical_bytes)}</span>
+      </Fact>
+      <Fact term="Reclaimable">
+        <span className="measured">
+          {candidate.estimated ? '~' : ''}
+          {formatBytes(candidate.reclaimable_bytes)}
+        </span>
+        {candidate.estimated && ' (estimate)'}
+      </Fact>
+      {candidate.size_notes.length > 0 && (
+        <Fact term="Why the sizes differ">
+          <ul className="m-0 grid gap-1 ps-4">
+            {candidate.size_notes.map((note) => (
+              <li key={note}>{SIZE_NOTE_TEXT[note]}</li>
+            ))}
+          </ul>
+        </Fact>
+      )}
       <Fact term="Safety">
         <SafetyBadge safety={candidate.safety} />
       </Fact>

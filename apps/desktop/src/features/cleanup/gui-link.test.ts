@@ -11,6 +11,10 @@ function candidate(path: string, size: number, extra: Partial<Candidate> = {}): 
   return {
     path,
     size,
+    logical_bytes: 0,
+    reclaimable_bytes: 0,
+    estimated: false,
+    size_notes: [],
     rule_id: 'node',
     rule_name: 'Node.js',
     ecosystem: 'js',

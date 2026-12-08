@@ -14,6 +14,7 @@ export const commands = {
 	entryAt: (path: string, options?: InvokeOptions) => typedError<TreeEntry, AppError>(__TAURI_INVOKE("entry_at", { path }, options)),
 	listCandidates: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_candidates", undefined, options)),
 	listCaches: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_caches", undefined, options)),
+	measureSelection: (paths: string[], options?: InvokeOptions) => typedError<SelectionSize, AppError>(__TAURI_INVOKE("measure_selection", { paths }, options)),
 	listRules: (options?: InvokeOptions) => typedError<RuleView[], AppError>(__TAURI_INVOKE("list_rules", undefined, options)),
 	clean: (paths: string[], method: Method, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean", { paths, method }, options)),
 	runCleanCommand: (path: string, options?: InvokeOptions) => typedError<CommandOutput, AppError>(__TAURI_INVOKE("run_clean_command", { path }, options)),
@@ -111,7 +112,15 @@ export type AppState = {
 
 export type Candidate = {
 	path: string,
+	/**  Disk usage in bytes, each hard-linked file once. */
 	size: number,
+	/**  The sum of the file sizes in bytes. */
+	logical_bytes: number,
+	/**  The disk bytes that a cleanup of this candidate alone frees. */
+	reclaimable_bytes: number,
+	/**  A note of `size_notes` makes `reclaimable_bytes` an estimate. */
+	estimated: boolean,
+	size_notes: SizeNote[],
 	rule_id: string,
 	rule_name: string,
 	ecosystem: string,
@@ -628,6 +637,34 @@ export type Scope =
 "root" | 
 /**  Part of the OS: under `/System` or protected by SIP on macOS. dclean never removes it. */
 "system";
+
+/**
+ *  The sizes of a selection of candidates, measured together: a repeated or nested path counts
+ *  once, and a hard-linked file is reclaimable only when all its links are selected.
+ */
+export type SelectionSize = {
+	/**  The selected candidates, each once. */
+	count: number,
+	/**  Disk usage in bytes. */
+	size: number,
+	logical_bytes: number,
+	reclaimable_bytes: number,
+	estimated: boolean,
+	size_notes: SizeNote[],
+};
+
+/**  Why a measure can differ from what a cleanup frees. */
+export type SizeNote = 
+/**  A file has a hard link outside the measured paths: its blocks stay after the cleanup. */
+"hard_links" | 
+/**  A file has holes: its logical size is above its disk usage. */
+"sparse" | 
+/**  The filesystem compresses a file: its logical size is above its disk usage. */
+"compressed" | 
+/**  The filesystem can share blocks between files (clones, reflinks, snapshots). */
+"clones" | 
+/**  An entry could not be read: its bytes are not in the totals. */
+"unreadable";
 
 /**  Where an app comes from. */
 export type Source = 

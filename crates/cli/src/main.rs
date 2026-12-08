@@ -15,7 +15,10 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use cleanup::{FilterArgs, GroupBy, apply_filters, group_candidates, parse_age, print_groups};
+use cleanup::{
+    FilterArgs, GroupBy, apply_filters, approx_size, group_candidates, parse_age, print_groups,
+    print_size_notes, size_columns, size_header,
+};
 use dclean_app::{
     App, AppError, CleanItemReport, CleanPlan, CleanPlanItem, CleanReport, ExcludeKind,
     HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState, PlanAction, json_document,
@@ -498,10 +501,13 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(groups) = groups {
                 print_groups(&groups);
             } else {
+                if !candidates.is_empty() {
+                    println!("{}  {:<9} {:<14} path", size_header(), "safety", "rule");
+                }
                 for c in candidates {
                     println!(
-                        "{:>10}  {:<9} {:<14} {}",
-                        format_size(c.size),
+                        "{}  {:<9} {:<14} {}",
+                        size_columns(&c),
                         safety(c.safety),
                         c.rule_id,
                         c.path
@@ -549,6 +555,14 @@ fn run(cli: Cli) -> Result<()> {
             };
 
             if dry_run {
+                let selection = app
+                    .measure_selection(
+                        &candidates
+                            .iter()
+                            .map(|c| c.path.clone())
+                            .collect::<Vec<_>>(),
+                    )
+                    .map_err(err)?;
                 if json {
                     let plan = CleanPlan::new(
                         candidates
@@ -556,12 +570,15 @@ fn run(cli: Cli) -> Result<()> {
                             .map(|c| CleanPlanItem {
                                 path: c.path.clone(),
                                 size: c.size,
+                                logical_bytes: c.logical_bytes,
+                                reclaimable_bytes: c.reclaimable_bytes,
                                 rule_id: c.rule_id.clone(),
                                 safety: c.safety,
                                 action: plan_action(c),
                                 clean_cmd: c.clean_cmd.clone(),
                             })
                             .collect(),
+                        selection,
                     );
                     let mut body = serde_json::to_value(plan)?;
                     if let Some(groups) = groups {
@@ -572,10 +589,17 @@ fn run(cli: Cli) -> Result<()> {
                 if let Some(groups) = groups {
                     print_groups(&groups);
                 } else {
+                    println!(
+                        "{}  {:<9} {:<8} {:<14} path",
+                        size_header(),
+                        "safety",
+                        "action",
+                        "rule"
+                    );
                     for c in &candidates {
                         println!(
-                            "{:>10}  {:<9} {:<8} {:<14} {}",
-                            format_size(c.size),
+                            "{}  {:<9} {:<8} {:<14} {}",
+                            size_columns(c),
                             safety(c.safety),
                             apps::lower(plan_action(c)),
                             c.rule_id,
@@ -584,15 +608,18 @@ fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 println!(
-                    "dry-run: {} {} ({})",
-                    candidates.len(),
-                    if candidates.len() == 1 {
+                    "dry-run: {} {}, disk {}, logical {}, reclaimable {}",
+                    selection.count,
+                    if selection.count == 1 {
                         "folder"
                     } else {
                         "folders"
                     },
-                    format_size(candidates.iter().map(|c| c.size).sum())
+                    format_size(selection.size),
+                    format_size(selection.logical_bytes),
+                    approx_size(selection.reclaimable_bytes, selection.estimated)
                 );
+                print_size_notes(&selection.size_notes);
                 return Ok(());
             }
 
