@@ -1939,6 +1939,9 @@ pub(crate) mod tests {
     fn events_scan_progress_and_finish_update_the_model() {
         let mut m = Model::new("/home/u".into(), true, false);
         m.update(Action::App(Event::ScanProgress(ScanProgress {
+            phase: dclean_app::ScanPhase::Tree,
+            elapsed_ms: 0,
+            entries_per_sec: 0,
             entries: 10,
             bytes: 100,
             current: "/home/u/x".into(),

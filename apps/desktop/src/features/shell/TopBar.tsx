@@ -1,13 +1,14 @@
-import type { AppState, ScanProgress } from '@dclean/api'
+import type { AppState, ScanProgress as Progress } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 
-import { formatBytes, formatCount } from '@/lib/format'
+import { formatCount } from '@/lib/format'
 import { useCancelScan, useStartScan } from '@/lib/scan-actions'
 
 import { DiskMeter } from './DiskMeter'
 import { JobsPanel } from './JobsPanel'
+import { ScanProgress } from './ScanProgress'
 import { ScopeDialog } from './ScopeDialog'
 
 function ScanStatus({
@@ -16,24 +17,11 @@ function ScanStatus({
   onStop,
 }: {
   state: AppState
-  progress: ScanProgress | null
+  progress: Progress | null
   onStop: () => void
 }) {
   if (state.scanning) {
-    return (
-      <div className="flex min-w-0 items-center gap-2">
-        <span>Scanning</span>
-        <span className="measured">{formatCount(progress?.entries ?? 0)}</span>
-        <span>entries,</span>
-        <span className="measured">{formatBytes(progress?.bytes ?? 0)}</span>
-        <div aria-hidden="true" className="h-1 w-40 overflow-hidden rounded-sm bg-border">
-          <div className="h-full w-2/5 animate-sweep bg-info" />
-        </div>
-        <Button variant="ghost" size="sm" onClick={onStop}>
-          Stop
-        </Button>
-      </div>
-    )
+    return <ScanProgress progress={progress} onStop={onStop} />
   }
   if (state.error !== null) {
     return <span className="truncate text-destructive">The scan stopped: {state.error}</span>
@@ -51,7 +39,7 @@ function ScanStatus({
 }
 
 /** The top bar: the wordmark, the scan root, the scan status, and Rescan. */
-export function TopBar({ state, progress }: { state: AppState; progress: ScanProgress | null }) {
+export function TopBar({ state, progress }: { state: AppState; progress: Progress | null }) {
   const start = useStartScan()
   const cancel = useCancelScan()
 

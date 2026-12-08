@@ -218,6 +218,40 @@ fn scan_stream_prints_found_before_scan_ended() {
 }
 
 #[test]
+fn scan_phase_lines_carry_the_phase_the_elapsed_time_and_the_speed() {
+    let dir = temp("stream-phases");
+    let w = setup(&dir);
+    let out = dclean(&dir, &["scan", &w.display().to_string(), "--stream"]);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(out.status.success());
+    let progress: Vec<_> = lines(&out.stdout)
+        .into_iter()
+        .filter(|l| l["type"] == "scan_progress")
+        .collect();
+    let phases: Vec<&str> = progress
+        .iter()
+        .map(|l| l["data"]["phase"].as_str().unwrap())
+        .collect();
+    assert!(
+        phases.ends_with(&["matching", "measuring", "caches"]),
+        "{phases:?}"
+    );
+    let last = &progress.last().unwrap()["data"];
+    for field in [
+        "elapsed_ms",
+        "entries_per_sec",
+        "entries",
+        "bytes",
+        "unreadable",
+    ] {
+        assert!(last[field].is_u64(), "{field}: {last}");
+    }
+    assert!(last["entries_per_sec"].as_u64().unwrap() > 0, "{last}");
+    assert!(last["current"].is_string(), "{last}");
+}
+
+#[test]
 fn scan_stream_missing_folder_ends_with_failed() {
     let dir = temp("stream-missing");
     let missing = dir.join("no-such-folder").display().to_string();

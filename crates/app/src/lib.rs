@@ -21,13 +21,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
     Candidate as Found, Config, Method, Rule, RuleOrigin, SourcedRule, Tree, cache_candidates,
-    candidate_at, clean, config_dir, expand_home, measure, measure_paths, project_candidates,
-    run_clean_cmd, scan_with, sourced_rules,
+    candidate_at, clean, config_dir, expand_home, match_candidates, measure, measure_candidates,
+    measure_paths, run_clean_cmd, scan_with, sourced_rules,
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
@@ -84,6 +84,8 @@ struct ScanJob {
     rules: Vec<Rule>,
     cancel: Arc<AtomicBool>,
     generation: u64,
+    /// The `cache_epoch` of the rules and config above.
+    cache_epoch: u64,
 }
 
 struct State {
@@ -449,6 +451,7 @@ impl App {
             rules,
             cancel: Arc::clone(&st.cancel),
             generation: st.generation,
+            cache_epoch: st.cache_epoch,
         })
     }
 
@@ -460,15 +463,20 @@ impl App {
             rules,
             cancel,
             generation,
+            cache_epoch,
         } = job;
         let started = Instant::now();
         let emit = &self.0.emit;
         // The events go out under the state lock, so a scan that a newer one replaced sends
         // nothing after the replacement.
-        let progress = |entries, bytes, unreadable, current: &Path| {
+        // `reading` is the time spent reading the tree, for the speed.
+        let send = |phase, entries: u64, bytes, unreadable, current: &Path, reading: Duration| {
             let st = self.lock();
             if st.generation == generation {
                 emit(Event::ScanProgress(ScanProgress {
+                    phase,
+                    elapsed_ms: millis(started.elapsed()),
+                    entries_per_sec: entries.saturating_mul(1000) / millis(reading).max(1),
                     entries,
                     bytes,
                     current: current.display().to_string(),
@@ -477,6 +485,16 @@ impl App {
                     cleanable_bytes: st.pending.iter().map(|c| c.size).sum(),
                 }));
             }
+        };
+        let progress = |entries, bytes, unreadable, current: &Path| {
+            send(
+                ScanPhase::Tree,
+                entries,
+                bytes,
+                unreadable,
+                current,
+                started.elapsed(),
+            );
         };
         let on_found = |path: &Path, size, rule: &Rule, marker: &str| {
             if config.is_excluded(path) {
@@ -495,10 +513,33 @@ impl App {
                 emit(Event::ScanFound(shown));
             }
         };
-        let result = scan_with(&root, &cancel, &progress, &rules, &on_found).map(|tree| {
-            let found = project_candidates(&tree, &rules, &config);
+        let cancelled = || {
+            if cancel.load(Ordering::Relaxed) {
+                Err(std::io::Error::new(
+                    ErrorKind::Interrupted,
+                    "scan cancelled",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let result = scan_with(&root, &cancel, &progress, &rules, &on_found).and_then(|tree| {
+            let reading = started.elapsed();
+            let phase = |phase| {
+                let (entries, bytes) = (tree.nodes.len() as u64, tree.nodes[0].size);
+                send(phase, entries, bytes, tree.errors, &root, reading);
+            };
+            phase(ScanPhase::Matching);
+            let mut found = match_candidates(&tree, &rules, &config);
+            cancelled()?;
+            phase(ScanPhase::Measuring);
+            measure_candidates(&mut found);
+            cancelled()?;
             let projects = project_times(&found);
-            (tree, found, projects)
+            phase(ScanPhase::Caches);
+            let caches = cache_candidates(&rules, &config);
+            cancelled()?;
+            Ok((tree, found, projects, caches))
         });
         let mut snapshot = None;
         let finished = {
@@ -509,7 +550,12 @@ impl App {
             st.scanning = false;
             st.pending.clear();
             match result {
-                Ok((tree, found, projects)) => {
+                Ok((tree, found, projects, caches)) => {
+                    // A rule or config change during the scan makes the caches stale.
+                    if st.cache_epoch == cache_epoch {
+                        st.caches = caches;
+                        st.caches_measured = Some(cache_epoch);
+                    }
                     st.summary = Some(ScanSummary {
                         total_bytes: tree.nodes[0].size,
                         entries: tree.nodes.len() as u64,
@@ -517,8 +563,7 @@ impl App {
                         unreadable_paths: tree.unreadable.clone(),
                         cleanable_bytes: 0,
                         candidates: 0,
-                        duration_ms: u64::try_from(started.elapsed().as_millis())
-                            .unwrap_or(u64::MAX),
+                        duration_ms: millis(started.elapsed()),
                     });
                     st.tree = Some(tree);
                     st.found = found;
@@ -1106,6 +1151,10 @@ fn rules_hash(rules: &[Rule], config: &Config) -> String {
         .collect()
 }
 
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
 /// By project folder: the cleanable bytes of its candidates, and the newest mtime of the
 /// folder and of their markers, in Unix seconds (0 when unknown). For stale projects.
 fn project_times(found: &[Found]) -> history::Projects {
@@ -1202,6 +1251,9 @@ mod tests {
     #[test]
     fn event_json_is_tagged() {
         let event = Event::ScanProgress(ScanProgress {
+            phase: ScanPhase::Tree,
+            elapsed_ms: 0,
+            entries_per_sec: 0,
             entries: 1,
             bytes: 2,
             current: "/a".into(),
@@ -1526,7 +1578,7 @@ mod tests {
                 tx.lock().unwrap().send(state).unwrap();
             }
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = App::new(no_home(), dir.join("config"), emit);
         app.start_scan(Some(dir.display().to_string())).unwrap();
         let state = rx.recv_timeout(Duration::from_secs(10)).unwrap();
 
@@ -1775,8 +1827,16 @@ mod tests {
         let emit: Emit = Arc::new(move |e: Event| {
             let _ = tx.lock().unwrap().send(e);
         });
-        let app = App::new(Config::default(), dir.join("config"), emit);
+        let app = App::new(no_home(), dir.join("config"), emit);
         (dir, app, rx)
+    }
+
+    /// Keeps the real caches in the home folder out of the caches phase of a scan.
+    fn no_home() -> Config {
+        Config {
+            protected: vec!["~".into()],
+            ..Config::default()
+        }
     }
 
     /// The events until the first `ScanEnded`, which is the last one.
@@ -1916,6 +1976,144 @@ mod tests {
         assert_eq!(state.outcome, Some(ScanOutcome::Finished));
         let summary = state.summary.as_ref().unwrap();
         assert_eq!((summary.unreadable, summary.candidates), (1, 1));
+    }
+
+    #[test]
+    fn scan_phase_progress_names_each_later_phase_in_order() {
+        let (dir, _, rx) = stream_setup("phases");
+        let (tx, slow_rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        // Each event takes 2 ms, so the elapsed time must grow between two events.
+        let emit: Emit = Arc::new(move |e: Event| {
+            std::thread::sleep(Duration::from_millis(2));
+            let _ = tx.lock().unwrap().send(e);
+        });
+        drop(rx);
+        let (app, rx) = (App::new(no_home(), dir.join("config"), emit), slow_rx);
+        app.start_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        let events = events_until_ended(&rx);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let progress: Vec<&ScanProgress> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ScanProgress(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        let phases: Vec<ScanPhase> = progress.iter().map(|p| p.phase).collect();
+        let later = &phases[phases.len() - 3..];
+        assert_eq!(
+            later,
+            [ScanPhase::Matching, ScanPhase::Measuring, ScanPhase::Caches]
+        );
+        assert!(
+            phases[..phases.len() - 3]
+                .iter()
+                .all(|p| *p == ScanPhase::Tree)
+        );
+        let last = progress.last().unwrap();
+        assert!(last.entries >= 5, "{last:?}");
+        assert!(last.entries_per_sec > 0, "{last:?}");
+        assert!(
+            progress
+                .windows(2)
+                .all(|w| w[0].elapsed_ms <= w[1].elapsed_ms)
+        );
+        let tree = progress
+            .iter()
+            .rfind(|p| p.phase == ScanPhase::Tree)
+            .unwrap();
+        assert!(last.elapsed_ms >= tree.elapsed_ms + 2, "{progress:?}");
+        assert!(progress[0].elapsed_ms < last.elapsed_ms, "{progress:?}");
+        let json = serde_json::to_value(Event::ScanProgress((*last).clone())).unwrap();
+        assert_eq!(json["data"]["phase"], "caches");
+    }
+
+    #[test]
+    fn scan_phase_cancel_after_the_tree_ends_cancelled() {
+        let (dir, _, rx) = stream_setup("phase-cancel");
+        drop(rx);
+        let cancel: Arc<std::sync::OnceLock<Arc<AtomicBool>>> = Arc::default();
+        let on_matching = Arc::clone(&cancel);
+        // The emit runs under the state lock, so it sets the flag and does not call cancel_scan.
+        let emit: Emit = Arc::new(move |e: Event| {
+            if let Event::ScanProgress(p) = e
+                && p.phase == ScanPhase::Matching
+            {
+                on_matching.get().unwrap().store(true, Ordering::Relaxed);
+            }
+        });
+        let app = App::new(no_home(), dir.join("config"), emit);
+        let job = app
+            .prepare_scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        cancel.set(Arc::clone(&job.cancel)).unwrap();
+        let state = app.run_scan(job);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(state.outcome, Some(ScanOutcome::Cancelled));
+        assert!(state.summary.is_none() && state.error.is_none());
+    }
+
+    /// An app whose only global cache rule `tmp-cache` names the folder `cache` of a new
+    /// temporary folder, with a file of 4 KiB.
+    fn cache_setup(name: &str) -> (PathBuf, PathBuf, App) {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = dir.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::write(cache.join("a"), vec![1u8; 4096]).unwrap();
+        std::fs::write(
+            dir.join("config/rules.d/tmp.toml"),
+            format!(
+                "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\"]\n",
+                cache.display()
+            ),
+        )
+        .unwrap();
+        let app = App::new(no_home(), dir.join("config"), Arc::new(|_| {}));
+        (dir, cache, app)
+    }
+
+    fn has_tmp_cache(app: &App) -> bool {
+        app.list_caches()
+            .unwrap()
+            .iter()
+            .any(|c| c.rule_id == "tmp-cache")
+    }
+
+    #[test]
+    fn scan_phase_caches_are_stored_for_list_caches() {
+        let (dir, cache, app) = cache_setup("phase-caches-stored");
+        app.scan(Some(dir.display().to_string())).unwrap();
+        std::fs::remove_dir_all(&cache).unwrap();
+        let listed = has_tmp_cache(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(listed, "list_caches must return the measure of the scan");
+    }
+
+    #[test]
+    fn scan_phase_caches_measured_before_an_exclusion_are_not_stored() {
+        let (dir, cache, app) = cache_setup("phase-caches-excluded");
+        let job = app.prepare_scan(Some(dir.display().to_string())).unwrap();
+        // The exclusion comes after the job took the config, as during a scan.
+        app.exclude_path(&cache.display().to_string(), ExcludeKind::Protect)
+            .unwrap();
+        app.run_scan(job);
+        let listed = has_tmp_cache(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            !listed,
+            "a protected cache must not come back from the scan"
+        );
     }
 
     #[test]

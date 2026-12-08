@@ -2,6 +2,7 @@
 
 use dclean_app::{
     Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind, ScanOutcome,
+    ScanPhase,
 };
 use dclean_apps::{Plan, Scope};
 use dclean_core::{AlertScope, RuleOrigin, Safety, SizeNote, format_size};
@@ -419,15 +420,30 @@ fn advice(m: &Model, r: &Recommendation) -> String {
     }
 }
 
+fn phase_text(phase: ScanPhase) -> &'static str {
+    match phase {
+        ScanPhase::Tree => "reading the tree",
+        ScanPhase::Matching => "matching the rules",
+        ScanPhase::Measuring => "measuring the candidates",
+        ScanPhase::Caches => "reading the global caches",
+    }
+}
+
 fn overview(m: &Model) -> Text<'static> {
     let mut lines: Vec<Line> = vec![Line::from(format!("Root:        {}", m.path(&m.root)))];
     if m.scanning {
         let p = m.progress.as_ref();
         lines.push(Line::from(format!(
-            "Scanning {}   {} entries, {}",
+            "Scanning {}   {}, {:.1} s",
             m.spin(),
+            phase_text(p.map_or(ScanPhase::Tree, |p| p.phase)),
+            p.map_or(0, |p| p.elapsed_ms) as f64 / 1000.0
+        )));
+        lines.push(Line::from(format!(
+            "             {} entries, {}, {} entries/s",
             p.map_or(0, |p| p.entries),
-            format_size(p.map_or(0, |p| p.bytes))
+            format_size(p.map_or(0, |p| p.bytes)),
+            p.map_or(0, |p| p.entries_per_sec)
         )));
         if let Some(p) = p {
             lines.push(Line::from(format!("             {}", m.path(&p.current))).dim());
@@ -1837,6 +1853,9 @@ mod tests {
         m.update(Action::Rescan);
         m.update(Action::App(dclean_app::Event::ScanProgress(
             dclean_app::ScanProgress {
+                phase: ScanPhase::Tree,
+                elapsed_ms: 0,
+                entries_per_sec: 0,
                 entries: 10,
                 bytes: 100,
                 current: "/home/u/code".into(),
@@ -1866,6 +1885,37 @@ mod tests {
             !screen.contains("/home/u/p1/node_modules"),
             "only the 5 largest"
         );
+    }
+
+    #[test]
+    fn scan_phase_overview_shows_the_phase_the_speed_and_the_elapsed_time() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Rescan);
+        m.update(Action::App(dclean_app::Event::ScanProgress(
+            dclean_app::ScanProgress {
+                phase: ScanPhase::Measuring,
+                elapsed_ms: 4200,
+                entries_per_sec: 1500,
+                entries: 6300,
+                bytes: 3 << 30,
+                current: "/home/u/code".into(),
+                unreadable: 4,
+                candidates: 0,
+                cleanable_bytes: 0,
+            },
+        )));
+        let screen = draw(&mut m, 80, 24);
+
+        assert!(
+            screen.contains("measuring the candidates, 4.2 s"),
+            "{screen}"
+        );
+        assert!(
+            screen.contains("6300 entries, 3.0 GiB, 1500 entries/s"),
+            "{screen}"
+        );
+        assert!(screen.contains("/home/u/code"), "{screen}");
+        assert!(screen.contains("4 unreadable"), "{screen}");
     }
 
     #[test]

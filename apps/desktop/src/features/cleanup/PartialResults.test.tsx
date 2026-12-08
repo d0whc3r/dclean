@@ -59,6 +59,9 @@ describe('PartialResults', () => {
         candidate('/home/u/b/node_modules', 1024 ** 2),
       ],
       {
+        phase: 'tree',
+        elapsed_ms: 1000,
+        entries_per_sec: 10,
         entries: 10,
         bytes: 100,
         current: '/home/u/b',

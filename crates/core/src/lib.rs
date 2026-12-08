@@ -11,8 +11,8 @@ mod worktree;
 use std::path::{Path, PathBuf};
 
 pub use clean::{
-    Candidate, cache_candidates, candidate_at, clean, clean_cmd_command, move_to_trash,
-    project_candidates, run_clean_cmd,
+    Candidate, cache_candidates, candidate_at, clean, clean_cmd_command, match_candidates,
+    measure_candidates, move_to_trash, project_candidates, run_clean_cmd,
 };
 pub use config::{
     AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,

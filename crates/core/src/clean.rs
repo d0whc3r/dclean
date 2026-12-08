@@ -84,6 +84,13 @@ impl Candidate {
 
 /// Project artifacts and worktree entries found in `tree`, largest first, without excluded paths.
 pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
+    let mut found = match_candidates(tree, rules, config);
+    measure_candidates(&mut found);
+    found
+}
+
+/// The candidates of [`project_candidates`] with their tree sizes, before the measure.
+pub fn match_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = find_artifacts(tree, rules)
         .into_iter()
         .map(|m| (tree.path(m.node), m))
@@ -98,12 +105,16 @@ pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<C
         })
         .collect();
     found.extend(crate::worktree::worktree_candidates(tree, rules, config));
+    found
+}
+
+/// Measures each candidate, then sorts them largest first.
+pub fn measure_candidates(found: &mut [Candidate]) {
     // The tree size decides min_size; the measure gives the three sizes of the survivors.
     found
         .par_iter_mut()
         .for_each(|c| c.set_measure(measure(&c.path)));
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
-    found
 }
 
 /// Global tool caches that exist on this machine, largest first, without excluded paths.

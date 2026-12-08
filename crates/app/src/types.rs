@@ -64,8 +64,27 @@ pub struct ScanSummary {
     pub duration_ms: u64,
 }
 
+/// The step of a running scan, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanPhase {
+    /// Reads the folder tree; `current` is the folder being read.
+    Tree,
+    /// Matches the project rules against the tree.
+    Matching,
+    /// Measures the disk, logical, and reclaimable sizes of the candidates.
+    Measuring,
+    /// Measures the global caches.
+    Caches,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ScanProgress {
+    pub phase: ScanPhase,
+    /// Time since the scan started.
+    pub elapsed_ms: u64,
+    /// Entries read per second while the scan read the tree.
+    pub entries_per_sec: u64,
     pub entries: u64,
     pub bytes: u64,
     pub current: String,

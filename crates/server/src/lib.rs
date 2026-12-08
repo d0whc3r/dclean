@@ -667,6 +667,9 @@ mod tests {
         // Overflow the buffer of 4 before the client reads anything.
         for entries in 0..10 {
             let progress = dclean_app::ScanProgress {
+                phase: dclean_app::ScanPhase::Tree,
+                elapsed_ms: 0,
+                entries_per_sec: 0,
                 entries,
                 bytes: 0,
                 current: String::new(),

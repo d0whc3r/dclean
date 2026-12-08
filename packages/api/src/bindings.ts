@@ -809,7 +809,23 @@ export type ScanOutcome =
 /**  The scan could not run: `error` says why. */
 "failed";
 
+/**  The step of a running scan, in this order. */
+export type ScanPhase = 
+/**  Reads the folder tree; `current` is the folder being read. */
+"tree" | 
+/**  Matches the project rules against the tree. */
+"matching" | 
+/**  Measures the disk, logical, and reclaimable sizes of the candidates. */
+"measuring" | 
+/**  Measures the global caches. */
+"caches";
+
 export type ScanProgress = {
+	phase: ScanPhase,
+	/**  Time since the scan started. */
+	elapsed_ms: number,
+	/**  Entries read per second while the scan read the tree. */
+	entries_per_sec: number,
 	entries: number,
 	bytes: number,
 	current: string,
