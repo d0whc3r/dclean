@@ -1,4 +1,4 @@
-import type { RuleView } from '@dclean/api'
+import type { Rule, RuleView } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
 import { blankDraft, draftFromRule, ruleFromDraft, splitList } from './draft'
@@ -53,6 +53,42 @@ describe('rule drafts', () => {
       'Cargo keeps its build output here.',
     )
     expect(ruleFromDraft(draftFromRule(view(), 'edit')).description).toBeNull()
+  })
+
+  it('keeps every field of a rule through an edit', () => {
+    const rule = view({
+      kind: 'cache',
+      description: 'Gradle keeps one folder per version.',
+      markers: [],
+      dirs: [],
+      paths: ['~/.gradle/caches/*'],
+      clean_cmd: 'gradle --stop',
+      docs_url: 'https://docs.gradle.org/current/userguide/directory_layout.html',
+      enabled: false,
+      min_age_days: 30,
+      min_size: 1024,
+      keep_newest: 2,
+      command_only: true,
+    })
+    const saved: Required<Rule> = {
+      id: rule.id,
+      name: rule.name,
+      description: rule.description,
+      ecosystem: rule.ecosystem,
+      safety: rule.safety,
+      markers: rule.markers,
+      dirs: rule.dirs,
+      paths: rule.paths,
+      clean_cmd: rule.clean_cmd,
+      docs_url: rule.docs_url,
+      restore: rule.restore,
+      enabled: rule.enabled,
+      min_age_days: rule.min_age_days,
+      min_size: rule.min_size,
+      keep_newest: rule.keep_newest,
+      command_only: rule.command_only,
+    }
+    expect(ruleFromDraft(draftFromRule(rule, 'edit'))).toEqual(saved)
   })
 
   it('gives a copy a new id and round-trips a rule', () => {

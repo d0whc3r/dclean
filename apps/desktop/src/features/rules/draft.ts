@@ -13,6 +13,8 @@ export interface Draft {
   dirs: string
   paths: string
   clean_cmd: string
+  /** The `docs_url` of the rule file, kept as it is: the editor has no field for it. */
+  docs_url: string
   restore: string
   min_age_days: number
   min_size: number
@@ -36,6 +38,7 @@ export function blankDraft(): Draft {
     dirs: '',
     paths: '',
     clean_cmd: '',
+    docs_url: '',
     restore: '',
     min_age_days: 0,
     min_size: 0,
@@ -58,6 +61,7 @@ export function draftFromRule(rule: RuleView, mode: EditorMode): Draft {
     dirs: rule.dirs.join('\n'),
     paths: rule.paths.join('\n'),
     clean_cmd: rule.clean_cmd ?? '',
+    docs_url: rule.docs_url ?? '',
     restore: rule.restore,
     min_age_days: rule.min_age_days,
     min_size: rule.min_size,
@@ -91,21 +95,26 @@ export function splitList(text: string): string[] {
     .filter((entry) => entry !== '')
 }
 
+/** The trimmed text, or `null` for a blank optional field. */
+function optional(text: string): string | null {
+  const trimmed = text.trim()
+  return trimmed === '' ? null : trimmed
+}
+
 /** The rule of a draft: a project rule keeps markers and dirs, a cache rule keeps paths. */
-export function ruleFromDraft(draft: Draft): Rule {
+export function ruleFromDraft(draft: Draft): Required<Rule> {
   const project = draft.kind === 'project'
-  const cmd = draft.clean_cmd.trim()
-  const description = draft.description.trim()
   return {
     id: draft.id.trim(),
     name: draft.name.trim(),
-    description: description === '' ? null : description,
+    description: optional(draft.description),
     ecosystem: draft.ecosystem.trim(),
     safety: draft.safety,
     markers: project ? splitList(draft.markers) : [],
     dirs: project ? splitList(draft.dirs) : [],
     paths: project ? [] : splitList(draft.paths),
-    clean_cmd: cmd === '' ? null : cmd,
+    clean_cmd: optional(draft.clean_cmd),
+    docs_url: optional(draft.docs_url),
     restore: draft.restore.trim(),
     enabled: draft.enabled,
     min_age_days: draft.min_age_days,
