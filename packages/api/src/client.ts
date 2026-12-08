@@ -24,7 +24,6 @@ import type {
   GuiState,
   HistoryEntry,
   HistoryFilter,
-  AppSize,
   InstalledApp,
   Job,
   JobRequest,
@@ -282,7 +281,8 @@ export const api = {
   listJobs: () => call<Job[]>('list_jobs'),
   cancelJob: (id: number) => call<null>('cancel_job', { id }),
   listApps: () => call<InstalledApp[]>('list_apps'),
-  appSizes: () => call<AppSize[]>('app_sizes'),
+  /** Reads the apps and their sizes on a thread; `onAppsEvent` brings them. */
+  startApps: () => call<null>('start_apps'),
   planUninstall: (id: string) => call<Plan>('plan_uninstall', { id }),
   findDuplicates: (roots: string[], minSize: number | null) =>
     call<Duplicates>('find_duplicates', { roots, minSize }),
@@ -341,6 +341,10 @@ export const api = {
   onJobUpdated: (callback: (job: Job) => void) => subscribe('job_updated', callback),
   onDuplicatesProgress: (callback: (progress: DuplicatesProgress) => void) =>
     subscribe('duplicates_progress', callback),
+  onAppsEvent: <K extends 'apps_started' | 'apps_found' | 'apps_progress' | 'apps_ended'>(
+    type: K,
+    callback: (data: EventData<K>) => void,
+  ) => subscribe(type, callback),
 }
 
 export type Api = typeof api

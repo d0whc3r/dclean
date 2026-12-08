@@ -1012,7 +1012,6 @@ name = "dclean-desktop"
 version = "0.1.0"
 dependencies = [
  "dclean-app",
- "dclean-apps",
  "dclean-core",
  "serde",
  "serde_json",

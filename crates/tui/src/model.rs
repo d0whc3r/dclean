@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use dclean_app::{
-    Alert, AlertCheck, Analysis, Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job,
-    JobAction, JobRequest, RuleTest, RuleView, ScanOutcome, ScanProgress, ScanSummary,
-    SelectionSize, TreeEntry,
+    Alert, AlertCheck, Analysis, AppsProgress, Candidate, DiskUsage, Event, ExcludeKind,
+    HistoryEntry, Job, JobAction, JobRequest, RuleTest, RuleView, ScanOutcome, ScanProgress,
+    ScanSummary, SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{McpConfig, RuleOrigin, Safety, TrashStatus};
@@ -138,6 +138,8 @@ pub enum Effect {
     },
     /// Opens a draft cache rule for the folder at this path in the editor of the user.
     NewRule(String),
+    /// Reads the installed apps and their sizes again; the `app_*` events bring them.
+    StartApps,
     /// The uninstall plan of the app with this id.
     PlanApp(String),
     /// The sizes of the candidates of a cleanup confirmation.
@@ -158,8 +160,6 @@ pub enum Load {
     Analysis,
     Alerts,
     Children(u32),
-    Apps,
-    AppSizes,
     Mcp,
 }
 
@@ -176,8 +176,6 @@ pub enum Loaded {
     Alerts(AlertCheck),
     Children(u32, Vec<TreeEntry>),
     RuleTest(String, RuleTest),
-    Apps(Vec<InstalledApp>),
-    AppSizes(Vec<AppSize>),
     Plan(Plan),
     Mcp(Box<McpPage>),
     Selection(Vec<String>, SelectionSize),
@@ -329,10 +327,12 @@ pub struct Model {
     pub analysis: Option<Box<Analysis>>,
     /// The growth alerts of the last scan, read with the analysis.
     pub alerts: Vec<Alert>,
-    /// `None` until the apps are read.
+    /// `None` until the apps are read; the `apps_found` event fills it.
     pub apps: Option<Vec<InstalledApp>>,
-    /// `None` until the apps are measured.
+    /// The sizes measured so far, `None` until the apps are read.
     pub app_sizes: Option<Vec<AppSize>>,
+    /// When the running read of the apps started, and its last progress; `None` when none runs.
+    pub apps_run: Option<(Instant, Option<AppsProgress>)>,
     /// Shows the `system` apps in the Apps tab.
     pub show_system: bool,
     /// The last uninstall plan, of the app that Enter opened.
@@ -391,6 +391,7 @@ impl Model {
             history: None,
             apps: None,
             app_sizes: None,
+            apps_run: None,
             show_system: false,
             plan: None,
             mcp: None,
@@ -691,7 +692,7 @@ impl Model {
             .sum()
     }
 
-    fn sort_lists(&mut self) {
+    pub(crate) fn sort_lists(&mut self) {
         let sort = self.sort;
         let by = |a: &str, b: &str, sa: u64, sb: u64| match sort {
             Sort::Size => sb.cmp(&sa),
@@ -1016,9 +1017,7 @@ impl Model {
             Tab::History => Some(Load::History),
             Tab::Mcp => Some(Load::Mcp),
             // The sizes take a while: the list shows first, the sizes follow.
-            Tab::Apps if self.apps.is_none() => {
-                return vec![Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)];
-            }
+            Tab::Apps if self.apps.is_none() => return vec![Effect::StartApps],
             _ => None,
         };
         load.map(Effect::Load).into_iter().collect()
@@ -1472,13 +1471,20 @@ impl Model {
                 }
                 if self.apps.is_some() && job.is_some_and(|j| j.action == JobAction::Uninstall) {
                     self.plan = None;
-                    effects.extend([Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)]);
+                    effects.push(Effect::StartApps);
                 }
                 effects
             }
             // ponytail: the TUI has no duplicates view, so it shows no find progress; read it here
             // when one comes.
             Event::GuiCommand(_) | Event::DuplicatesProgress(_) => Vec::new(),
+            e @ (Event::AppsStarted(_)
+            | Event::AppsFound(_)
+            | Event::AppsProgress(_)
+            | Event::AppsEnded(_)) => {
+                self.apps_event(e);
+                Vec::new()
+            }
         }
     }
 
@@ -1512,8 +1518,6 @@ impl Model {
             }
             Loaded::Children(..) => {}
             Loaded::Alerts(check) => self.alerts = check.alerts,
-            Loaded::Apps(apps) => self.apps = Some(apps),
-            Loaded::AppSizes(sizes) => self.app_sizes = Some(sizes),
             Loaded::Plan(plan) => self.plan = Some(plan),
             Loaded::Mcp(page) => self.mcp = Some(*page),
             // A late answer for a confirmation that is no longer open is dropped.
@@ -1660,28 +1664,56 @@ pub(crate) mod tests {
     fn on_apps() -> Model {
         let mut m = Model::new("/home/u".into(), true, false);
         let effects = m.update(Action::Tab(Tab::Apps));
-        assert_eq!(
-            effects,
-            [Effect::Load(Load::Apps), Effect::Load(Load::AppSizes)]
-        );
-        m.update(Action::Loaded(Loaded::Apps(vec![
+        assert_eq!(effects, [Effect::StartApps]);
+        let apps = [
             installed("Calculator", Scope::System),
             installed("Small", Scope::User),
             installed("Big", Scope::User),
-        ])));
-        m.update(Action::Loaded(Loaded::AppSizes(vec![
-            AppSize {
-                path: "/Applications/Big.app".into(),
-                app_bytes: Some(5000),
-                leftover_bytes: 5000,
-            },
-            AppSize {
-                path: "/Applications/Small.app".into(),
-                app_bytes: None,
-                leftover_bytes: 10,
-            },
-        ])));
+        ];
+        let sizes = [
+            app_size("/Applications/Big.app", Some(5000), 5000),
+            app_size("/Applications/Small.app", None, 10),
+        ];
+        read_apps(&mut m, &apps, &sizes);
         m
+    }
+
+    pub(crate) fn app_size(path: &str, app_bytes: Option<u64>, leftover_bytes: u64) -> AppSize {
+        AppSize {
+            path: path.into(),
+            app_bytes,
+            leftover_bytes,
+            partial: None,
+        }
+    }
+
+    /// The events of a read of `apps` that measured `sizes`, without its end.
+    pub(crate) fn start_apps(m: &mut Model, apps: &[InstalledApp], sizes: &[AppSize]) {
+        m.update(Action::App(Event::AppsStarted(vec![
+            "/Applications".into(),
+        ])));
+        m.update(Action::App(Event::AppsFound(dclean_app::AppsFound {
+            apps: apps.to_vec(),
+            sizes: Vec::new(),
+        })));
+        for (done, size) in (1..).zip(sizes) {
+            m.update(Action::App(Event::AppsProgress(AppsProgress {
+                done,
+                total: u32::try_from(apps.len()).unwrap(),
+                current: "x".into(),
+                size: size.clone(),
+            })));
+        }
+    }
+
+    /// The events of a read of `apps` that measured `sizes`.
+    pub(crate) fn read_apps(m: &mut Model, apps: &[InstalledApp], sizes: &[AppSize]) {
+        start_apps(m, apps, sizes);
+        m.update(Action::App(Event::AppsEnded(dclean_app::AppsEnded {
+            apps: u32::try_from(apps.len()).unwrap(),
+            partial: 0,
+            duration_ms: 1,
+        })));
     }
 
     fn names(m: &Model) -> Vec<String> {

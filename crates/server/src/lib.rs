@@ -366,7 +366,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "list_jobs" => reply(app.list_jobs()),
         "cancel_job" => reply(app.cancel_job(args::<JobIdArgs>(value)?.id)?),
         "list_apps" => reply(app.list_apps()),
-        "app_sizes" => reply(app.app_sizes()),
+        "start_apps" => reply(app.start_apps()?),
         "plan_uninstall" => reply(app.plan_uninstall(&args::<AppIdArgs>(value)?.id)?),
         "find_duplicates" => {
             let a: DuplicatesArgs = args(value)?;

@@ -24,8 +24,8 @@ const APPS = [
   app('Gedit', { source: 'deb', scope: 'root', path: '/usr/share/applications/gedit.desktop' }),
 ]
 const SIZES = [
-  { path: '/Applications/Editor.app', app_bytes: 700, leftover_bytes: 300 },
-  { path: '/x/maps.desktop', app_bytes: null, leftover_bytes: 50 },
+  { path: '/Applications/Editor.app', app_bytes: 700, leftover_bytes: 300, partial: null },
+  { path: '/x/maps.desktop', app_bytes: null, leftover_bytes: 50, partial: null },
 ]
 
 describe('appRows', () => {

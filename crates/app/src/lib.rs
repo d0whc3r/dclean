@@ -124,6 +124,10 @@ struct State {
     plans: Vec<Plan>,
     /// The measured size of each app, by its path, until an uninstall job of that app.
     app_sizes: HashMap<PathBuf, AppSize>,
+    /// Counts the runs of `start_apps`, so a replaced run sends no event.
+    apps_generation: u64,
+    /// Goes up when an uninstall job removes a kept size, so a size measured before is not kept.
+    app_sizes_epoch: u64,
     /// The last `find_duplicates` result: a duplicate job accepts only its members.
     duplicates: Option<dclean_core::Duplicates>,
 }
@@ -325,6 +329,8 @@ impl App {
                 rules: None,
                 plans: Vec::new(),
                 app_sizes: HashMap::new(),
+                apps_generation: 0,
+                app_sizes_epoch: 0,
                 duplicates: None,
             }),
             config_write: Mutex::new(()),

@@ -1,6 +1,8 @@
 //! The actions of the Apps tab: the sizes, the system apps, the plan, and the uninstall.
 
-use dclean_app::JobAction;
+use std::time::Instant;
+
+use dclean_app::{Event, JobAction};
 use dclean_apps::{AppSize, Confidence, InstalledApp, Scope};
 use dclean_core::format_size;
 
@@ -36,6 +38,54 @@ impl Model {
     pub fn app_total(&self, app: &InstalledApp) -> u64 {
         self.app_size(app)
             .map_or(0, |s| s.app_bytes.unwrap_or(0) + s.leftover_bytes)
+    }
+
+    /// Takes an `app_*` event of the read of the apps: the list and the sizes grow as they come.
+    pub(crate) fn apps_event(&mut self, event: Event) {
+        match event {
+            // The rows of the last read stay until the new list comes.
+            Event::AppsStarted(_) => self.apps_run = Some((Instant::now(), None)),
+            Event::AppsFound(found) => {
+                self.apps = Some(found.apps);
+                self.app_sizes = Some(found.sizes);
+            }
+            Event::AppsProgress(p) => {
+                let sizes = self.app_sizes.get_or_insert_default();
+                sizes.retain(|s| s.path != p.size.path);
+                sizes.push(p.size.clone());
+                if let Some((_, last)) = &mut self.apps_run {
+                    *last = Some(p);
+                }
+            }
+            Event::AppsEnded(end) => {
+                self.apps_run = None;
+                // The rows keep their place while the sizes come, and sort once at the end.
+                self.sort_lists();
+                if end.partial > 0 {
+                    self.message = Some(format!(
+                        "{} of {} apps have an incomplete size: a folder cannot be read",
+                        end.partial, end.apps
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The note of the Apps title while the apps are read: the apps done of the total, the last
+    /// app measured, and the time it has run.
+    pub fn apps_note(&self) -> String {
+        let Some((started, progress)) = &self.apps_run else {
+            return String::new();
+        };
+        let secs = started.elapsed().as_secs();
+        match progress {
+            Some(p) => format!(
+                " (measuring {} of {}: {}, {secs}s)",
+                p.done, p.total, p.current
+            ),
+            None => format!(" (reading the app folders, {secs}s)"),
+        }
     }
 
     pub(crate) fn toggle_system(&mut self) {

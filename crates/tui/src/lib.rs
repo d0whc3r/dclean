@@ -279,6 +279,7 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     }
                 }
                 Effect::CancelScan => app.cancel_scan(),
+                Effect::StartApps => app.start_apps().unwrap_or_else(error),
                 Effect::Jobs(items) => drop(app.start_jobs(items)),
                 Effect::CancelJob(id) => app.cancel_job(id).unwrap_or_else(error),
                 Effect::SetRule(id, on) => {
@@ -397,8 +398,6 @@ fn load(app: &App, load: Load) -> Loaded {
             .map(|a| Loaded::Analysis(Box::new(a))),
         Load::Alerts => app.check_alerts(None).map(Loaded::Alerts),
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
-        Load::Apps => Ok(Loaded::Apps(app.list_apps())),
-        Load::AppSizes => Ok(Loaded::AppSizes(app.app_sizes())),
         Load::Mcp => app.mcp_stats().and_then(|stats| {
             Ok(Loaded::Mcp(Box::new(mcp::McpPage {
                 status: app.mcp_status(),

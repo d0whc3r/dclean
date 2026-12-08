@@ -22,7 +22,7 @@ export const commands = {
 	listJobs: (options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("list_jobs", undefined, options)),
 	cancelJob: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_job", { id }, options)),
 	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
-	appSizes: (options?: InvokeOptions) => typedError<AppSize[], AppError>(__TAURI_INVOKE("app_sizes", undefined, options)),
+	startApps: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_apps", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
 	findDuplicates: (roots: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, minSize }, options)),
 	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
@@ -166,6 +166,11 @@ export type AppSize = {
 	app_bytes: number | null,
 	/**  The high and medium confidence leftovers. */
 	leftover_bytes: number,
+	/**
+	 *  Why the sizes are incomplete: the first folder or entry that cannot be read. `None` when
+	 *  every entry was read.
+	 */
+	partial: string | null,
 };
 
 export type AppState = {
@@ -175,6 +180,28 @@ export type AppState = {
 	error: string | null,
 	/**  How the last scan ended; null before the first scan and while a scan runs. */
 	outcome: ScanOutcome | null,
+};
+
+export type AppsEnded = {
+	apps: number,
+	/**  The apps whose size is incomplete: their `partial` says why. */
+	partial: number,
+	duration_ms: number,
+};
+
+export type AppsFound = {
+	/**  By name. */
+	apps: InstalledApp[],
+	sizes: AppSize[],
+};
+
+export type AppsProgress = {
+	/**  The apps with a size so far, the kept sizes and `size` included. */
+	done: number,
+	total: number,
+	/**  The name of the app that was just measured. */
+	current: string,
+	size: AppSize,
 };
 
 export type Candidate = {
@@ -391,7 +418,18 @@ export type Event = { type: "scan_progress"; data: ScanProgress } |
 /**  A job was added or changed its state, its result, or its output. */
 { type: "job_updated"; data: Job } | 
 /**  The progress of a running `find_duplicates`. */
-{ type: "duplicates_progress"; data: DuplicatesProgress };
+{ type: "duplicates_progress"; data: DuplicatesProgress } | 
+/**
+ *  `start_apps` started to read the installed apps in these app folders. The `app_*` events
+ *  of a run never come after the start of a newer run.
+ */
+{ type: "apps_started"; data: string[] } | 
+/**  The installed apps, and the sizes kept from an earlier run. */
+{ type: "apps_found"; data: AppsFound } | 
+/**  An app without a kept size is measured. */
+{ type: "apps_progress"; data: AppsProgress } | 
+/**  The run of `start_apps` ended. */
+{ type: "apps_ended"; data: AppsEnded };
 
 export type ExcludeKind = "protect" | "ignore";
 

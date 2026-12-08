@@ -20,7 +20,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 dclean-app.workspace = true
-dclean-apps.workspace = true
 dclean-core.workspace = true
 serde.workspace = true
 # `generate_context!` writes the plugin config of tauri.conf.json as serde_json values.

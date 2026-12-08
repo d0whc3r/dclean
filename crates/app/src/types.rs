@@ -585,6 +585,40 @@ pub enum Event {
     JobUpdated(Job),
     /// The progress of a running `find_duplicates`.
     DuplicatesProgress(dclean_core::DuplicatesProgress),
+    /// `start_apps` started to read the installed apps in these app folders. The `app_*` events
+    /// of a run never come after the start of a newer run.
+    AppsStarted(Vec<String>),
+    /// The installed apps, and the sizes kept from an earlier run.
+    AppsFound(AppsFound),
+    /// An app without a kept size is measured.
+    AppsProgress(AppsProgress),
+    /// The run of `start_apps` ended.
+    AppsEnded(AppsEnded),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppsFound {
+    /// By name.
+    pub apps: Vec<dclean_apps::InstalledApp>,
+    pub sizes: Vec<dclean_apps::AppSize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppsProgress {
+    /// The apps with a size so far, the kept sizes and `size` included.
+    pub done: u32,
+    pub total: u32,
+    /// The name of the app that was just measured.
+    pub current: String,
+    pub size: dclean_apps::AppSize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AppsEnded {
+    pub apps: u32,
+    /// The apps whose size is incomplete: their `partial` says why.
+    pub partial: u32,
+    pub duration_ms: u64,
 }
 
 /// The version of every JSON document of the CLI and the MCP server. docs/api.md has the

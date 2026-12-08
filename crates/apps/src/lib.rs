@@ -75,6 +75,9 @@ pub struct AppSize {
     pub app_bytes: Option<u64>,
     /// The high and medium confidence leftovers.
     pub leftover_bytes: u64,
+    /// Why the sizes are incomplete: the first folder or entry that cannot be read. `None` when
+    /// every entry was read.
+    pub partial: Option<String>,
 }
 
 /// How sure the match of a leftover is.
@@ -455,11 +458,26 @@ fn needs_root(path: &Path, meta: &fs::Metadata, uid: u32) -> bool {
     meta.uid() != uid || !parent_ok
 }
 
-fn size_of(path: &Path, meta: &fs::Metadata) -> u64 {
-    if meta.is_dir() {
-        scan(path).map_or(0, |t| t.nodes[0].size)
-    } else {
-        meta.blocks() * 512
+/// The size of `path`, and why it is incomplete: the entries that cannot be read.
+fn size_of(path: &Path, meta: &fs::Metadata) -> (u64, Option<String>) {
+    if !meta.is_dir() {
+        return (meta.blocks() * 512, None);
+    }
+    match scan(path) {
+        Ok(tree) => {
+            let partial = tree.unreadable.first().map(|u| {
+                let more = tree.errors.saturating_sub(1);
+                let more = if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                };
+                let reason = format!("{:?}", u.reason).to_lowercase();
+                format!("cannot read {} ({reason}){more}", u.path)
+            });
+            (tree.nodes[0].size, partial)
+        }
+        Err(e) => (0, Some(format!("cannot read {}: {e}", path.display()))),
     }
 }
 
@@ -468,19 +486,28 @@ fn size_of(path: &Path, meta: &fs::Metadata) -> u64 {
 pub fn plan_uninstall(app: &InstalledApp, roots: &Roots) -> Plan {
     Plan {
         running: is_running(app, &processes()),
-        ..build_plan(app, roots)
+        ..build_plan(app, roots).0
     }
 }
 
-fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
+/// The plan of `app`, and why its sizes are incomplete: the first folder that cannot be read.
+fn build_plan(app: &InstalledApp, roots: &Roots) -> (Plan, Option<String>) {
     let uid = current_uid();
-    let item = |path: PathBuf, meta: &fs::Metadata, confidence| PlanItem {
-        size: size_of(&path, meta),
-        needs_root: needs_root(&path, meta, uid),
-        dev: meta.dev(),
-        ino: meta.ino(),
-        confidence,
-        path,
+    let partial = std::cell::RefCell::new(None);
+    let item = |path: PathBuf, meta: &fs::Metadata, confidence| {
+        let (size, unread) = size_of(&path, meta);
+        if confidence >= Confidence::Medium {
+            let mut first = partial.borrow_mut();
+            *first = first.take().or(unread);
+        }
+        PlanItem {
+            size,
+            needs_root: needs_root(&path, meta, uid),
+            dev: meta.dev(),
+            ino: meta.ino(),
+            confidence,
+            path,
+        }
     };
     let mut items = Vec::new();
     // A packaged app leaves through its package manager, which also removes its files.
@@ -494,7 +521,19 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
     let mut leftovers: Vec<PlanItem> = roots
         .leftover_dirs
         .iter()
-        .flat_map(|dir| fs::read_dir(dir).into_iter().flatten())
+        .flat_map(|dir| match fs::read_dir(dir) {
+            Ok(entries) => Some(entries),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    let mut first = partial.borrow_mut();
+                    *first = first
+                        .take()
+                        .or(Some(format!("cannot read {}: {e}", dir.display())));
+                }
+                None
+            }
+        })
+        .flatten()
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let confidence = confidence(&e.file_name().to_string_lossy(), app)?;
@@ -504,12 +543,13 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
         .collect();
     leftovers.sort_by_key(|i| (std::cmp::Reverse(i.confidence), std::cmp::Reverse(i.size)));
     items.extend(leftovers);
-    Plan {
+    let plan = Plan {
         app: app.clone(),
         items,
         command,
         running: false,
-    }
+    };
+    (plan, partial.into_inner())
 }
 
 /// The command lines of the processes that run now, or none when `ps` fails.
@@ -585,7 +625,12 @@ fn package_paths(app: &InstalledApp) -> Vec<PathBuf> {
 
 /// The size of `app` and of its high and medium confidence leftovers.
 fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
-    let plan = build_plan(app, roots);
+    let (plan, mut partial) = build_plan(app, roots);
+    let mut sized = |path: &Path, meta: &fs::Metadata| {
+        let (size, unread) = size_of(path, meta);
+        partial = partial.take().or(unread);
+        size
+    };
     let app_bytes = match app.source {
         Source::Bundle | Source::AppImage => plan
             .items
@@ -595,12 +640,12 @@ fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
         // The manager removes the bundle or the Caskroom folder, so the plan holds no item.
         Source::Brew => fs::symlink_metadata(&app.path)
             .ok()
-            .map(|meta| size_of(&app.path, &meta)),
+            .map(|meta| sized(&app.path, &meta)),
         Source::Desktop | Source::Deb | Source::Rpm | Source::Pacman => None,
         Source::Flatpak | Source::Snap => Some(
             package_paths(app)
                 .iter()
-                .filter_map(|p| Some(size_of(p, &fs::symlink_metadata(p).ok()?)))
+                .filter_map(|p| Some(sized(p, &fs::symlink_metadata(p).ok()?)))
                 .sum(),
         ),
     };
@@ -614,12 +659,29 @@ fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
         path: app.path.clone(),
         app_bytes,
         leftover_bytes,
+        partial,
     }
 }
 
-/// The sizes of `apps`, measured in parallel, in the order of `apps`.
-pub fn measure_apps(apps: &[InstalledApp], roots: &Roots) -> Vec<AppSize> {
-    apps.par_iter().map(|app| measure(app, roots)).collect()
+/// The sizes of `apps`, measured in parallel, in the order of `apps`. `on_measured` sees each size
+/// as soon as it is measured, from the thread that measured it. Once `should_stop` is true, the
+/// apps not started yet are skipped and left out.
+pub fn measure_apps(
+    apps: &[InstalledApp],
+    roots: &Roots,
+    on_measured: &(dyn Fn(&AppSize) + Sync),
+    should_stop: &(dyn Fn() -> bool + Sync),
+) -> Vec<AppSize> {
+    apps.par_iter()
+        .filter_map(|app| {
+            if should_stop() {
+                return None;
+            }
+            let size = measure(app, roots);
+            on_measured(&size);
+            Some(size)
+        })
+        .collect()
 }
 
 /// Moves the `selection` of `plan` to the Trash. Refuses a path that is not in the plan, an item
@@ -955,7 +1017,7 @@ mod tests {
             ..Roots::default()
         };
 
-        let sizes = measure_apps(&list_apps(&roots), &roots);
+        let sizes = measure_apps(&list_apps(&roots), &roots, &|_| {}, &|| false);
         fs::remove_dir_all(&dir).unwrap();
 
         let size = &sizes[0];
@@ -1072,7 +1134,7 @@ mod tests {
         };
 
         let apps = list_apps(&roots);
-        let plan = build_plan(&apps[1], &roots);
+        let plan = build_plan(&apps[1], &roots).0;
         let size = measure(&apps[1], &roots);
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1107,7 +1169,7 @@ mod tests {
         };
 
         let apps = list_apps(&roots);
-        let plan = build_plan(&apps[0], &roots);
+        let plan = build_plan(&apps[0], &roots).0;
         let size = measure(&apps[0], &roots);
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1148,7 +1210,7 @@ mod tests {
             (Source::Rpm, "firefox"),
         ]
         .into_iter()
-        .map(|(source, package)| build_plan(&app(source, package), &roots))
+        .map(|(source, package)| build_plan(&app(source, package), &roots).0)
         .map(|plan| (plan.command, plan.items.len()))
         .collect();
 

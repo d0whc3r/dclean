@@ -2,12 +2,17 @@
 //! [`crate::JobAction::Uninstall`] job per selected item of the last plan of its app.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use dclean_apps::{AppSize, InstalledApp, Plan, find_app};
 use dclean_core::Safety;
 
 use crate::jobs::Outcome;
-use crate::{App, AppError, HistoryMethod, JobState, history};
+use crate::{
+    App, AppError, AppsEnded, AppsFound, AppsProgress, Event, HistoryMethod, JobState, State,
+    history,
+};
 
 impl App {
     /// The installed apps, by name.
@@ -15,24 +20,97 @@ impl App {
         dclean_apps::list_apps(&self.0.roots)
     }
 
-    /// The sizes of the installed apps. Measures, in parallel, only the apps that have no size yet:
-    /// the first call is slow, the next ones read the cache.
+    /// The sizes of the installed apps, in no order. Measures, in parallel, only the apps that
+    /// have no size yet: the first call is slow, the next ones read the cache.
     pub fn app_sizes(&self) -> Vec<AppSize> {
-        let apps = self.list_apps();
-        let missing: Vec<InstalledApp> = {
-            let st = self.lock();
-            apps.iter()
-                .filter(|a| !st.app_sizes.contains_key(&a.path))
-                .cloned()
-                .collect()
+        let (mut sizes, missing, epoch) = self.cached_and_missing(&self.list_apps());
+        let keep = |size: &AppSize| keep_size(&mut self.lock(), size, epoch);
+        sizes.extend(dclean_apps::measure_apps(
+            &missing,
+            &self.0.roots,
+            &keep,
+            &|| false,
+        ));
+        sizes
+    }
+
+    /// The kept sizes of `apps`, the apps without one, and the epoch of the kept sizes.
+    fn cached_and_missing(&self, apps: &[InstalledApp]) -> (Vec<AppSize>, Vec<InstalledApp>, u64) {
+        let st = self.lock();
+        let (mut cached, mut missing) = (Vec::new(), Vec::new());
+        for app in apps {
+            match st.app_sizes.get(&app.path) {
+                Some(size) => cached.push(size.clone()),
+                None => missing.push(app.clone()),
+            }
+        }
+        (cached, missing, st.app_sizes_epoch)
+    }
+
+    /// Reads the installed apps and their sizes on a thread. A running read is replaced. The list
+    /// and the kept sizes come as [`Event::AppsFound`], each measured size as
+    /// [`Event::AppsProgress`], and the end as [`Event::AppsEnded`].
+    pub fn start_apps(&self) -> Result<(), AppError> {
+        let generation = {
+            let mut st = self.lock();
+            st.apps_generation += 1;
+            st.apps_generation
         };
-        let measured = dclean_apps::measure_apps(&missing, &self.0.roots);
-        let mut st = self.lock();
-        st.app_sizes
-            .extend(measured.into_iter().map(|s| (s.path.clone(), s)));
-        apps.iter()
-            .filter_map(|a| st.app_sizes.get(&a.path).cloned())
-            .collect()
+        let app = self.clone();
+        std::thread::Builder::new()
+            .name("dclean-apps".into())
+            .spawn(move || app.collect_apps(generation))?;
+        Ok(())
+    }
+
+    fn collect_apps(&self, generation: u64) {
+        let started = Instant::now();
+        // The events go out under the state lock, so a replaced run sends nothing after the
+        // start of the newer one.
+        let send = |event: Event| {
+            let st = self.lock();
+            if st.apps_generation == generation {
+                (self.0.emit)(event);
+            }
+        };
+        let dirs = self.0.roots.app_dirs.iter();
+        send(Event::AppsStarted(
+            dirs.map(|d| d.display().to_string()).collect(),
+        ));
+        let apps = self.list_apps();
+        let (cached, missing, epoch) = self.cached_and_missing(&apps);
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let total = count(apps.len());
+        let done = AtomicU32::new(count(cached.len()));
+        let partial = AtomicU32::new(count(cached.iter().filter(|s| s.partial.is_some()).count()));
+        send(Event::AppsFound(AppsFound {
+            apps: apps.clone(),
+            sizes: cached,
+        }));
+        let report = |size: &AppSize| {
+            let mut st = self.lock();
+            keep_size(&mut st, size, epoch);
+            if st.apps_generation != generation {
+                return;
+            }
+            if size.partial.is_some() {
+                partial.fetch_add(1, Ordering::Relaxed);
+            }
+            let current = apps.iter().find(|a| a.path == size.path);
+            (self.0.emit)(Event::AppsProgress(AppsProgress {
+                done: done.fetch_add(1, Ordering::Relaxed) + 1,
+                total,
+                current: current.map(|a| a.name.clone()).unwrap_or_default(),
+                size: size.clone(),
+            }));
+        };
+        let replaced = || self.lock().apps_generation != generation;
+        dclean_apps::measure_apps(&missing, &self.0.roots, &report, &replaced);
+        send(Event::AppsEnded(AppsEnded {
+            apps: total,
+            partial: partial.into_inner(),
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        }));
     }
 
     /// The dry run of the uninstall of app `id` (without case): the app and its leftovers. It
@@ -84,6 +162,7 @@ impl App {
                 p.items.retain(|i| i.path != path);
             }
             st.app_sizes.remove(&plan.app.path);
+            st.app_sizes_epoch += 1;
         }
         self.history_store().record(&history::Cleanup {
             path: &path,
@@ -106,31 +185,55 @@ impl App {
     }
 }
 
+/// Keeps a measured size, unless an uninstall changed the kept sizes since `epoch`: the size can
+/// count a leftover that the uninstall moved to the Trash.
+fn keep_size(st: &mut State, size: &AppSize, epoch: u64) {
+    if st.app_sizes_epoch == epoch {
+        st.app_sizes.insert(size.path.clone(), size.clone());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::{Receiver, channel};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
-    use dclean_apps::Roots;
+    use dclean_apps::{AppSize, Roots};
     use dclean_core::Config;
 
-    use crate::{App, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState};
+    use crate::{
+        App, AppsEnded, Emit, Event, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest,
+        JobState,
+    };
+
+    fn bundle(dir: &Path, name: &str, id: &str) {
+        let contents = dir.join(format!("Applications/{name}.app/Contents"));
+        fs::create_dir_all(&contents).unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>"#
+            ),
+        )
+        .unwrap();
+    }
 
     /// A fresh folder with an app folder holding the bundle `Fake.app` (id `com.example.fake`)
     /// and a leftover folder holding `com.example.fake/data`.
     fn fixture(name: &str) -> (PathBuf, App) {
+        fixture_with(name, Arc::new(|_| {}))
+    }
+
+    fn fixture_with(name: &str, emit: Emit) -> (PathBuf, App) {
         let dir =
             std::env::temp_dir().join(format!("dclean-app-apps-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let bundle = dir.join("Applications/Fake.app/Contents");
-        fs::create_dir_all(&bundle).unwrap();
-        fs::write(
-            bundle.join("Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.fake</string></dict></plist>"#,
-        )
-        .unwrap();
+        bundle(&dir, "Fake", "com.example.fake");
         fs::create_dir_all(dir.join("Caches/com.example.fake")).unwrap();
         fs::write(dir.join("Caches/com.example.fake/data"), "x").unwrap();
         let roots = Roots {
@@ -138,13 +241,173 @@ mod tests {
             leftover_dirs: vec![dir.join("Caches")],
             ..Roots::default()
         };
-        let app = App::with_roots(
-            Config::default(),
-            dir.join("config"),
-            Arc::new(|_| {}),
-            roots,
-        );
+        let app = App::with_roots(Config::default(), dir.join("config"), emit, roots);
         (dir, app)
+    }
+
+    /// The fixture with a second bundle `Other.app`, and the receiver of its events.
+    fn background_fixture(name: &str) -> (PathBuf, App, Receiver<Event>) {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let (dir, app) = fixture_with(name, Arc::new(move |e| drop(tx.lock().unwrap().send(e))));
+        bundle(&dir, "Other", "com.example.other");
+        (dir, app, rx)
+    }
+
+    /// The events of one run of `start_apps`, up to its end.
+    fn run(app: &App, rx: &Receiver<Event>) -> (Vec<Event>, AppsEnded) {
+        app.start_apps().unwrap();
+        let mut events = Vec::new();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(30)).unwrap() {
+                Event::AppsEnded(end) => return (events, end),
+                event => events.push(event),
+            }
+        }
+    }
+
+    /// The measured sizes of `events`, as `(name, size)`.
+    fn measured(events: &[Event]) -> Vec<(String, AppSize)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::AppsProgress(p) => Some((p.current.clone(), p.size.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn apps_background_sends_start_found_progress_and_end() {
+        let (dir, app, rx) = background_fixture("background");
+
+        let (events, end) = run(&app, &rx);
+        // A kept size is not measured again.
+        fs::remove_file(dir.join("Caches/com.example.fake/data")).unwrap();
+        let (again, _) = run(&app, &rx);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            events[0],
+            Event::AppsStarted(vec![dir.join("Applications").display().to_string()])
+        );
+        let Event::AppsFound(found) = &events[1] else {
+            panic!("the list before any size: {:?}", events[1]);
+        };
+        let names: Vec<&str> = found.apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Fake", "Other"]);
+        assert!(found.sizes.is_empty(), "no size is kept yet");
+        assert!(
+            events[2..]
+                .iter()
+                .all(|e| matches!(e, Event::AppsProgress(_)))
+        );
+        let progress: Vec<_> = events[2..]
+            .iter()
+            .filter_map(|e| match e {
+                Event::AppsProgress(p) => Some((p.done, p.total)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(progress, [(1, 2), (2, 2)]);
+        let sizes = measured(&events);
+        let fake = &sizes.iter().find(|s| s.0 == "Fake").unwrap().1;
+        assert_eq!(fake.path, dir.join("Applications/Fake.app"));
+        assert!(fake.leftover_bytes > 0);
+        assert_eq!((end.apps, end.partial), (2, 0));
+
+        let Event::AppsFound(kept) = &again[1] else {
+            panic!("the list before any size: {:?}", again[1]);
+        };
+        assert_eq!(again.len(), 2, "a second run measures nothing");
+        let kept_fake = kept.sizes.iter().find(|s| s.path == fake.path).unwrap();
+        assert_eq!(
+            kept_fake.leftover_bytes, fake.leftover_bytes,
+            "the kept size"
+        );
+    }
+
+    #[test]
+    fn apps_background_replaced_run_sends_nothing() {
+        let (dir, app, rx) = background_fixture("replaced");
+        let old = app.lock().apps_generation;
+        app.lock().apps_generation += 1;
+
+        app.collect_apps(old);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(rx.try_recv().is_err(), "a replaced run sends no event");
+        assert!(app.lock().app_sizes.is_empty(), "and stops measuring");
+    }
+
+    #[test]
+    fn apps_background_size_measured_before_an_uninstall_is_not_kept() {
+        let (dir, app) = fixture("epoch");
+        let path = dir.join("Applications/Fake.app");
+        let size = AppSize {
+            path: path.clone(),
+            app_bytes: None,
+            leftover_bytes: 1,
+            partial: None,
+        };
+        let epoch = app.lock().app_sizes_epoch;
+        app.lock().app_sizes_epoch += 1;
+
+        super::keep_size(&mut app.lock(), &size, epoch);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!app.lock().app_sizes.contains_key(&path));
+    }
+
+    #[test]
+    fn apps_background_partial_reports_an_unreadable_leftover() {
+        let (dir, app, rx) = background_fixture("partial");
+        let closed = dir.join("Caches/com.example.fake/Closed");
+        fs::create_dir_all(closed.join("inner")).unwrap();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let (events, end) = run(&app, &rx);
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let sizes = measured(&events);
+        let fake = sizes.iter().find(|s| s.0 == "Fake").unwrap();
+        let reason = fake
+            .1
+            .partial
+            .as_deref()
+            .expect("the size of Fake is partial");
+        let real = closed.display().to_string();
+        assert!(
+            reason.contains(&real) && reason.contains("denied"),
+            "{reason}"
+        );
+        assert!(
+            sizes
+                .iter()
+                .any(|s| s.0 == "Other" && s.1.partial.is_none())
+        );
+        assert_eq!((end.apps, end.partial), (2, 1));
+    }
+
+    #[test]
+    fn apps_background_partial_reports_an_unreadable_leftover_folder() {
+        let (dir, app, rx) = background_fixture("partial-root");
+        let caches = dir.join("Caches");
+        fs::set_permissions(&caches, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let (events, end) = run(&app, &rx);
+        fs::set_permissions(&caches, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let sizes = measured(&events);
+        assert_eq!(sizes.len(), 2, "every app still has a size");
+        let real = caches.display().to_string();
+        for (name, size) in &sizes {
+            let reason = size.partial.as_deref().unwrap_or_default();
+            assert!(reason.contains(&real), "{name}: {reason}");
+        }
+        assert_eq!((end.apps, end.partial), (2, 2));
     }
 
     fn uninstall(path: &std::path::Path) -> JobRequest {

@@ -1035,6 +1035,9 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
             }
             add("scope", scope_word(a.scope).to_owned());
             add("path", m.path(&a.path.to_string_lossy()));
+            if let Some(why) = m.app_size(a).and_then(|s| s.partial.as_deref()) {
+                lines.push(Line::from(format!("Size incomplete: {}", clean(why))).yellow());
+            }
             if a.scope == Scope::System {
                 lines.push(Line::from("Protected: part of the OS, never removed.").red());
             }
@@ -1133,11 +1136,7 @@ fn apps_table<'a>(
             ],
         )
     };
-    let note = match (&m.apps, &m.app_sizes) {
-        (None, _) => " (reading)",
-        (Some(_), None) => " (measuring)",
-        _ => "",
-    };
+    let note = m.apps_note();
     let system = if m.show_system { "" } else { ", system hidden" };
     let total: u64 = visible.iter().map(|&i| m.app_total(&apps[i])).sum();
     let title = format!(
@@ -1492,17 +1491,15 @@ mod tests {
             package: None,
             scope,
         };
-        m.update(Action::Loaded(Loaded::Apps(vec![
-            app("Editor", Scope::User),
-            app("Office", Scope::Root),
-        ])));
-        m.update(Action::Loaded(Loaded::AppSizes(vec![
-            dclean_apps::AppSize {
-                path: "/Applications/Editor.app".into(),
-                app_bytes: Some(700 << 20),
-                leftover_bytes: 3 << 30,
-            },
-        ])));
+        crate::model::tests::read_apps(
+            &mut m,
+            &[app("Editor", Scope::User), app("Office", Scope::Root)],
+            &[crate::model::tests::app_size(
+                "/Applications/Editor.app",
+                Some(700 << 20),
+                3 << 30,
+            )],
+        );
         m.update(Action::Loaded(Loaded::History(vec![HistoryEntry {
             at: "2026-12-07T10:00:00Z".into(),
             path: "/home/u/old/node_modules".into(),
@@ -1845,6 +1842,67 @@ mod tests {
         assert_eq!(disk_color(94), Some(Color::Yellow));
         assert_eq!(disk_color(95), Some(Color::Red));
         assert_eq!(disk_color(100), Some(Color::Red));
+    }
+
+    #[test]
+    fn apps_progress_shows_the_count_and_fills_the_list() {
+        use crate::model::tests::{app_size, start_apps};
+        let mut m = Model::new("/home/u".into(), true, false);
+        assert_eq!(
+            m.update(Action::Tab(Tab::Apps)),
+            [crate::model::Effect::StartApps]
+        );
+        m.update(Action::App(dclean_app::Event::AppsStarted(vec![
+            "/Applications".into(),
+        ])));
+        assert!(draw(&mut m, 100, 20).contains("Apps (reading the app folders, 0s)"));
+
+        let app = |name: &str| dclean_apps::InstalledApp {
+            id: format!("org.example.{name}"),
+            name: name.into(),
+            version: None,
+            path: format!("/Applications/{name}.app").into(),
+            source: dclean_apps::Source::Bundle,
+            package: None,
+            scope: Scope::User,
+        };
+        let sizes = [app_size("/Applications/Editor.app", Some(1 << 20), 0)];
+        start_apps(&mut m, &[app("Editor"), app("Mail")], &sizes);
+        let screen = draw(&mut m, 100, 20);
+
+        assert!(screen.contains("(measuring 1 of 2: x, 0s)"), "{screen}");
+        assert!(
+            screen.contains("Editor") && screen.contains("Mail"),
+            "{screen}"
+        );
+        assert!(screen.contains("1.0 MiB"), "{screen}");
+
+        // A new read keeps the rows until its list comes, and a size replaces the old one.
+        start_apps(&mut m, &[app("Editor"), app("Mail")], &sizes);
+        let screen = draw(&mut m, 100, 20);
+        assert!(screen.contains("Mail"), "{screen}");
+        assert_eq!(m.app_sizes.as_ref().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn apps_progress_reports_partial_sizes_at_the_end() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Tab(Tab::Apps));
+        m.update(Action::App(dclean_app::Event::AppsStarted(Vec::new())));
+        m.update(Action::App(dclean_app::Event::AppsEnded(
+            dclean_app::AppsEnded {
+                apps: 3,
+                partial: 1,
+                duration_ms: 5,
+            },
+        )));
+        let screen = draw(&mut m, 100, 20);
+
+        assert!(!screen.contains("measuring"), "{screen}");
+        assert!(
+            screen.contains("1 of 3 apps have an incomplete size"),
+            "{screen}"
+        );
     }
 
     #[test]

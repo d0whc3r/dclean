@@ -11,7 +11,6 @@ use dclean_app::{
     McpStats, McpStatus, PathCrumb, Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot,
     SelectionSize, TreeEntry,
 };
-use dclean_apps::AppSize;
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -159,8 +158,8 @@ async fn list_apps(app: State<'_, App>) -> Result<Vec<InstalledApp>, AppError> {
 
 #[tauri::command]
 #[specta::specta]
-async fn app_sizes(app: State<'_, App>) -> Result<Vec<AppSize>, AppError> {
-    blocking(&app, |a| Ok(a.app_sizes())).await
+async fn start_apps(app: State<'_, App>) -> Result<(), AppError> {
+    blocking(&app, App::start_apps).await
 }
 
 #[tauri::command]
@@ -385,7 +384,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_jobs,
             cancel_job,
             list_apps,
-            app_sizes,
+            start_apps,
             plan_uninstall,
             find_duplicates,
             exclude_path,
