@@ -10,11 +10,13 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{expand_home, scan};
+pub use orphans::{OrphanLeftover, OrphanReport, orphan_leftovers};
 pub use packages::PackageDbs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+mod orphans;
 mod packages;
 
 /// Where an app comes from.
@@ -723,14 +725,14 @@ mod tests {
     use super::*;
 
     /// A fresh temporary folder for one test.
-    fn fixture(name: &str) -> PathBuf {
+    pub(crate) fn fixture(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("dclean-apps-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    fn write(path: &Path, text: &str) {
+    pub(crate) fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }

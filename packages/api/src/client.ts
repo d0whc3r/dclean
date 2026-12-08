@@ -33,6 +33,7 @@ import type {
   McpStats,
   McpStatus,
   Method,
+  OrphanReport,
   PathCrumb,
   Plan,
   Rule,
@@ -285,6 +286,7 @@ export const api = {
   /** Reads the apps and their sizes on a thread; `onAppsEvent` brings them. */
   startApps: () => call<null>('start_apps'),
   planUninstall: (id: string) => call<Plan>('plan_uninstall', { id }),
+  orphanLeftovers: () => call<OrphanReport>('orphan_leftovers'),
   findDuplicates: (roots: string[], references: string[], minSize: number | null) =>
     call<Duplicates>('find_duplicates', { roots, references, minSize }),
   excludePaths: (paths: string[], kind: ExcludeKind) =>

@@ -8,6 +8,7 @@ import { useAppsRun } from './apps-run'
 import { AppsProgress } from './AppsProgress'
 import { AppTable, NoApp } from './AppTable'
 import { DEFAULT_APP_FILTER, appRows, filterApps, type AppRow } from './filters'
+import { OrphanLeftovers } from './OrphanLeftovers'
 import { PlanPanel } from './PlanPanel'
 
 /** The installed apps with their sizes, and the uninstall plan of the open app. */
@@ -22,6 +23,8 @@ export function Apps() {
   }
   const { apps } = run
   const open = apps.find((app) => app.path === path)
+  // Only macOS has bundles, and the report reads macOS folders only.
+  const macos = apps.some((app) => app.source === 'bundle' || app.source === 'brew')
   return (
     <section aria-labelledby="apps-h" className="grid content-start gap-4">
       <ViewHead id="apps-h" title="Apps">
@@ -50,6 +53,7 @@ export function Apps() {
           )}
         </div>
       </div>
+      {macos && <OrphanLeftovers />}
     </section>
   )
 }

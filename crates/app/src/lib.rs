@@ -30,7 +30,9 @@ use dclean_core::{
     measure_candidates, measure_paths, run_clean_cmd, scan_with, sourced_rules,
 };
 
-pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
+pub use dclean_apps::{
+    Confidence, InstalledApp, OrphanLeftover, OrphanReport, Plan, PlanItem, Source,
+};
 pub use dclean_core::{
     DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress, Guard,
     HardLinkSet,
@@ -128,6 +130,8 @@ struct State {
     rules: Option<Vec<SourcedRule>>,
     /// The last uninstall plan of each app: an uninstall job accepts only their items.
     plans: Vec<Plan>,
+    /// The items of the last `orphan_leftovers` report: `reveal_path` accepts them.
+    orphans: Vec<dclean_apps::OrphanLeftover>,
     /// The measured size of each app, by its path, until an uninstall job of that app.
     app_sizes: HashMap<PathBuf, AppSize>,
     /// Counts the runs of `start_apps`, so a replaced run sends no event.
@@ -342,6 +346,7 @@ impl App {
                 ui_reports: 0,
                 rules: None,
                 plans: Vec::new(),
+                orphans: Vec::new(),
                 app_sizes: HashMap::new(),
                 apps_generation: 0,
                 app_sizes_epoch: 0,
@@ -640,8 +645,9 @@ impl App {
         Ok(st.entry(tree, &rules, node))
     }
 
-    /// The file manager command that shows `path` in its folder. Only a path of the last scan
-    /// or an exact global cache path qualifies, and it must still exist and not be a symlink:
+    /// The file manager command that shows `path` in its folder. Only a path of the last scan,
+    /// an exact global cache path, or an item of the last `orphan_leftovers` report qualifies,
+    /// and it must still exist and not be a symlink:
     /// the file manager would follow a link out of what the user reviewed.
     pub fn reveal_command(&self, path: &str) -> Result<std::process::Command, AppError> {
         let path = expand_home(path);
@@ -651,6 +657,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|t| find_node(t, &path).is_some())
                 || st.caches.iter().any(|c| c.path == path)
+                || st.orphans.iter().any(|o| o.path == path)
         };
         if !known {
             return Err(AppError::new(format!(

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use dclean_apps::{AppSize, InstalledApp, Plan, find_app};
+use dclean_apps::{AppSize, InstalledApp, OrphanReport, Plan, find_app};
 use dclean_core::Safety;
 
 use crate::jobs::Outcome;
@@ -124,6 +124,19 @@ impl App {
         st.plans.retain(|p| p.app.id != plan.app.id);
         st.plans.push(plan.clone());
         Ok(plan)
+    }
+
+    /// The folders of apps removed outside dclean, on macOS. It reads only. The app keeps the
+    /// last report, so `reveal_path` accepts its items. Off macOS, an empty report with
+    /// `supported: false`.
+    pub fn orphan_leftovers(&self) -> OrphanReport {
+        let report = if cfg!(target_os = "macos") {
+            dclean_apps::orphan_leftovers(&self.0.roots)
+        } else {
+            OrphanReport::default()
+        };
+        self.lock().orphans.clone_from(&report.items);
+        report
     }
 
     /// The last plan that has an item at `path`.
@@ -515,5 +528,28 @@ mod tests {
         assert_eq!(ended[0].state, JobState::Failed);
         assert!(ended[0].error.as_deref().unwrap().starts_with("needs root"));
         assert!(kept);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn orphan_leftovers_reveal_accepts_only_the_items_of_the_report() {
+        let (dir, app) = fixture("orphans-reveal");
+        let item = dir.join("Caches/com.gone.Editor");
+        fs::create_dir_all(&item).unwrap();
+        fs::write(item.join("d"), "d").unwrap();
+        let at = |path: &Path| app.reveal_command(&path.display().to_string());
+
+        let before = at(&item).is_err();
+        let report = app.orphan_leftovers();
+        let item_ok = at(&item).is_ok();
+        let owned = at(&dir.join("Caches/com.example.fake")).is_err();
+        let inside = at(&item.join("d")).is_err();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(report.items.len(), 1, "{report:?}");
+        assert!(before, "not revealable before the report");
+        assert!(item_ok, "an item of the report is revealable");
+        assert!(owned, "a folder of the installed app is not an item");
+        assert!(inside, "a path inside an item is not an item");
     }
 }

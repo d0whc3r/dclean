@@ -8,8 +8,8 @@ use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, DockerStorage, Duplicates, Emit, Event, ExcludeKind,
     ExclusionChange, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job,
-    JobRequest, McpCall, McpStats, McpStatus, PathCrumb, Plan, RuleImportCheck, RuleTest, RuleView,
-    ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    JobRequest, McpCall, McpStats, McpStatus, OrphanReport, PathCrumb, Plan, RuleImportCheck,
+    RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
@@ -160,6 +160,12 @@ async fn list_apps(app: State<'_, App>) -> Result<Vec<InstalledApp>, AppError> {
 #[specta::specta]
 async fn start_apps(app: State<'_, App>) -> Result<(), AppError> {
     blocking(&app, App::start_apps).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn orphan_leftovers(app: State<'_, App>) -> Result<OrphanReport, AppError> {
+    blocking(&app, |a| Ok(a.orphan_leftovers())).await
 }
 
 #[tauri::command]
@@ -396,6 +402,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_apps,
             start_apps,
             plan_uninstall,
+            orphan_leftovers,
             find_duplicates,
             exclude_paths,
             undo_exclusions,

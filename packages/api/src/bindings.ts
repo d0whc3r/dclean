@@ -24,6 +24,7 @@ export const commands = {
 	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
 	startApps: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_apps", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
+	orphanLeftovers: (options?: InvokeOptions) => typedError<OrphanReport, AppError>(__TAURI_INVOKE("orphan_leftovers", undefined, options)),
 	findDuplicates: (roots: string[], references: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, references, minSize }, options)),
 	excludePaths: (paths: string[], kind: ExcludeKind, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("exclude_paths", { paths, kind }, options)),
 	undoExclusions: (change: ExclusionChange, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("undo_exclusions", { change }, options)),
@@ -674,6 +675,35 @@ export type McpToolStats = {
 };
 
 export type Method = "trash" | "delete";
+
+/**  A folder named after an app that no installed app has. */
+export type OrphanLeftover = {
+	path: string,
+	/**  The leftover folder that holds it, for example `Caches`. */
+	location: string,
+	/**  The bundle id that the folder name gives. */
+	id: string,
+	/**  Allocated size on disk in bytes. */
+	size: number,
+	/**
+	 *  `high` for a full reverse-DNS id (three labels or more) that shares no prefix, no vendor
+	 *  (the first two labels), and no name with an installed app, and `low` otherwise.
+	 */
+	confidence: Confidence,
+};
+
+/**  The result of [`orphan_leftovers`]. */
+export type OrphanReport = {
+	/**  `false` on Linux: the report reads macOS folders only. */
+	supported: boolean,
+	/**  Largest first. */
+	items: OrphanLeftover[],
+	/**
+	 *  Why the report is incomplete: the folders that cannot be read. When an app folder cannot
+	 *  be read, `items` is empty, because an app in it can own any of them.
+	 */
+	incomplete: string[],
+};
 
 export type PathCrumb = {
 	node: number,

@@ -377,6 +377,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "list_apps" => reply(app.list_apps()),
         "start_apps" => reply(app.start_apps()?),
         "plan_uninstall" => reply(app.plan_uninstall(&args::<AppIdArgs>(value)?.id)?),
+        "orphan_leftovers" => reply(app.orphan_leftovers()),
         "find_duplicates" => {
             let a: DuplicatesArgs = args(value)?;
             reply(app.find_duplicates(a.roots, a.references, a.min_size)?)
