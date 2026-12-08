@@ -90,3 +90,12 @@ export function explorerSearch(search: Search): ExplorerSearch {
   const valid = search.node !== undefined && Number.isInteger(node) && node >= 0
   return { node: valid ? node : undefined, path: text(search.path) }
 }
+
+export interface DuplicatesSearch {
+  /** The folder to read, such as a folder of the Explorer. */
+  root?: string
+}
+
+export function duplicatesSearch(search: Search): DuplicatesSearch {
+  return { root: text(search.root) }
+}

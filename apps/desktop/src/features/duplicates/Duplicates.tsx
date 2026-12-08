@@ -70,8 +70,12 @@ function useSearch() {
   }
 }
 
-/** Finds the groups of duplicate files under a folder, only when the user asks. A running search can pause, also across a restart, and resume. */
-export function Duplicates() {
+/**
+ * Finds the groups of duplicate files under a folder, only when the user asks. A running search can
+ * pause, also across a restart, and resume. A link can name the folder, such as Find duplicates here
+ * in the Explorer.
+ */
+export function Duplicates({ linked }: { linked?: string }) {
   const root = useQuery(stateQuery).data?.root ?? ''
   const { find, controls, ready, found, cancelled, stopError } = useSearch()
   const request = find.variables?.request
@@ -85,6 +89,7 @@ export function Duplicates() {
       {ready && (
         <FindForm
           root={root}
+          folder={linked}
           pending={find.isPending}
           onFind={(next) => find.mutate({ request: next, resume: false })}
           controls={controls}

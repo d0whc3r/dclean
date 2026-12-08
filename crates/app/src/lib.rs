@@ -125,6 +125,9 @@ struct State {
     pending: Vec<Found>,
     /// `(node, index in found)` for each project candidate, sorted by node.
     marked: Vec<(u32, u32)>,
+    /// The nodes of `tree` that a cleanup removed from disk, sorted: `list_children` leaves them
+    /// out.
+    gone: Vec<u32>,
     /// Global caches of the last `list_caches`.
     caches: Vec<Found>,
     /// Goes up when a scan, a rule change, or a config change makes `caches` stale.
@@ -222,11 +225,7 @@ impl State {
         let Some(tree) = self.local_tree_mut() else {
             return;
         };
-        let node = candidate
-            .node
-            .filter(|&n| (n as usize) < tree.nodes.len())
-            .or_else(|| find_node(tree, &candidate.path));
-        let Some(mut i) = node else {
+        let Some(mut i) = candidate_node(tree, candidate) else {
             return;
         };
         loop {
@@ -236,6 +235,20 @@ impl State {
                 break;
             }
             i = n.parent;
+        }
+    }
+
+    /// Leaves the node of `candidate` out of `list_children`, once a cleanup removed it from disk.
+    fn drop_node(&mut self, candidate: &Found) {
+        let Some(node) = self
+            .local_tree()
+            .and_then(|tree| candidate_node(tree, candidate))
+        else {
+            return;
+        };
+        // Sorted, so `list_children` finds a node with a binary search.
+        if let Err(at) = self.gone.binary_search(&node) {
+            self.gone.insert(at, node);
         }
     }
 
@@ -310,6 +323,14 @@ impl State {
 }
 
 /// Finds the node of `path` in `tree` by walking its components from the root.
+/// The node of `candidate` in `tree`: its recorded node, or the node of its path.
+fn candidate_node(tree: &Tree, candidate: &Found) -> Option<u32> {
+    candidate
+        .node
+        .filter(|&n| (n as usize) < tree.nodes.len())
+        .or_else(|| find_node(tree, &candidate.path))
+}
+
 fn find_node(tree: &Tree, path: &Path) -> Option<u32> {
     let rest = path.strip_prefix(&tree.root).ok()?;
     rest.components().try_fold(0, |i, part| {
@@ -367,6 +388,7 @@ impl App {
                 found: Vec::new(),
                 pending: Vec::new(),
                 marked: Vec::new(),
+                gone: Vec::new(),
                 caches: Vec::new(),
                 cache_epoch: 0,
                 caches_measured: None,
@@ -501,6 +523,7 @@ impl App {
         st.pending.clear();
         // The old tree goes first, so two trees never sit in memory together.
         st.tree = None;
+        st.gone.clear();
         st.imported = None;
         st.summary = None;
         st.found.clear();
@@ -704,6 +727,7 @@ impl App {
             });
             st.scanned_at = scanned_at;
             st.tree = Some(tree);
+            st.gone.clear();
             st.update_summary();
             st.app_state()
         };
@@ -719,6 +743,7 @@ impl App {
         node_exists(tree, node)?;
         let mut entries: Vec<TreeEntry> = tree
             .children(node)
+            .filter(|i| st.gone.binary_search(i).is_err())
             .map(|i| st.entry(tree, &rules, i))
             .collect();
         entries.sort_by_key(|e| std::cmp::Reverse(e.size));
@@ -957,6 +982,7 @@ impl App {
         let updated_state = if result.is_ok() {
             let mut st = self.lock();
             st.shrink_tree(&candidate, freed_bytes);
+            st.drop_node(&candidate);
             st.forget(&path_buf);
             Some(st.app_state())
         } else {
@@ -1023,6 +1049,9 @@ impl App {
         let state = {
             let mut st = self.lock();
             st.shrink_tree(candidate, freed_bytes);
+            if !exists {
+                st.drop_node(candidate);
+            }
             if !exists || left.disk_bytes == 0 {
                 st.forget(path);
             } else {
@@ -1926,6 +1955,143 @@ mod tests {
         assert_eq!(after_empty_summary.candidates, 0);
     }
 
+    /// A scanned folder `web` with a `node_modules` candidate, and the app on it.
+    fn gone_fixture(name: &str) -> (PathBuf, App) {
+        let dir = std::env::temp_dir().join(format!("dclean-gone-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/package.json"), "{}").unwrap();
+        std::fs::write(dir.join("web/node_modules/dep/a.js"), vec![1u8; 32 * 1024]).unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        app.scan(Some(dir.display().to_string())).unwrap();
+        (dir, app)
+    }
+
+    /// The names of the children of the folder `web` in the last scan.
+    fn web_children(app: &App) -> Vec<String> {
+        let web = app
+            .list_children(0)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.name == "web")
+            .unwrap();
+        app.list_children(web.node)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
+    }
+
+    #[test]
+    fn list_children_gone_keeps_a_folder_that_a_clean_command_leaves_and_hides_a_removed_one() {
+        let dir = std::env::temp_dir().join(format!("dclean-gone-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::create_dir_all(dir.join("proj/art")).unwrap();
+        std::fs::create_dir_all(dir.join("proj/out")).unwrap();
+        std::fs::write(dir.join("proj/mark"), "").unwrap();
+        std::fs::write(dir.join("proj/art/big"), vec![1u8; 64 * 1024]).unwrap();
+        std::fs::write(dir.join("proj/art/small"), vec![2u8; 4 * 1024]).unwrap();
+        std::fs::write(dir.join("proj/out/big"), vec![3u8; 64 * 1024]).unwrap();
+        std::fs::write(
+            dir.join("config/rules.d/cmd.toml"),
+            "[[rule]]\nid = \"partial\"\nname = \"Partial\"\nsafety = \"safe\"\n\
+             markers = [\"mark\"]\ndirs = [\"art\"]\nclean_cmd = \"rm -f art/big\"\n\
+             [[rule]]\nid = \"full\"\nname = \"Full\"\nsafety = \"safe\"\n\
+             markers = [\"mark\"]\ndirs = [\"out\"]\nclean_cmd = \"rm -rf out\"\n",
+        )
+        .unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        app.scan(Some(dir.join("proj").display().to_string()))
+            .unwrap();
+        let proj = dir.join("proj").canonicalize().unwrap();
+        let children = || -> Vec<String> {
+            app.list_children(0)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect()
+        };
+
+        app.run_clean_command(&proj.join("art").display().to_string())
+            .unwrap();
+        let after_partial = children();
+        app.run_clean_command(&proj.join("out").display().to_string())
+            .unwrap();
+        let after_full = children();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            after_partial.contains(&"art".to_string()),
+            "{after_partial:?}"
+        );
+        assert!(
+            after_partial.contains(&"out".to_string()),
+            "{after_partial:?}"
+        );
+        assert!(after_full.contains(&"art".to_string()), "{after_full:?}");
+        assert!(!after_full.contains(&"out".to_string()), "{after_full:?}");
+    }
+
+    #[test]
+    fn list_children_gone_keeps_a_folder_after_a_failed_clean() {
+        let (dir, app) = gone_fixture("failed");
+        let cand = app.list_candidates().unwrap().pop().unwrap();
+        // A new folder at the same path has another inode, so the clean refuses it.
+        std::fs::rename(dir.join("web/node_modules"), dir.join("moved")).unwrap();
+        std::fs::create_dir_all(dir.join("web/node_modules")).unwrap();
+
+        let results = app.clean(std::slice::from_ref(&cand.path), Method::Delete);
+        let children = web_children(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!results[0].ok);
+        assert!(
+            children.contains(&"node_modules".to_string()),
+            "{children:?}"
+        );
+    }
+
+    #[test]
+    fn list_children_gone_shows_the_folder_again_after_a_rescan() {
+        let (dir, app) = gone_fixture("rescan");
+        let cand = app.list_candidates().unwrap().pop().unwrap();
+        assert!(app.clean(std::slice::from_ref(&cand.path), Method::Delete)[0].ok);
+        let after_clean = web_children(&app);
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/node_modules/dep/a.js"), vec![1u8; 32 * 1024]).unwrap();
+
+        app.scan(Some(dir.display().to_string())).unwrap();
+        let after_rescan = web_children(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            !after_clean.contains(&"node_modules".to_string()),
+            "{after_clean:?}"
+        );
+        assert!(
+            after_rescan.contains(&"node_modules".to_string()),
+            "{after_rescan:?}"
+        );
+    }
+
+    #[test]
+    fn list_children_gone_shows_the_folder_of_an_export_opened_after_a_clean() {
+        let (dir, app) = gone_fixture("export");
+        let export = app.export_scan(None).unwrap().unwrap();
+        let cand = app.list_candidates().unwrap().pop().unwrap();
+        assert!(app.clean(std::slice::from_ref(&cand.path), Method::Delete)[0].ok);
+
+        app.open_scan_export(&export).unwrap();
+        let children = web_children(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            children.contains(&"node_modules".to_string()),
+            "{children:?}"
+        );
+    }
+
     #[test]
     fn clean_one_shrinks_parent_tree_nodes_and_emits_state_update() {
         let dir = std::env::temp_dir().join(format!("dclean-tree-shrink-{}", std::process::id()));
@@ -1960,7 +2126,13 @@ mod tests {
             .into_iter()
             .find(|e| e.name == "web")
             .unwrap();
+        let web_children = app.list_children(web_after.node).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            web_children.iter().all(|e| e.name != "node_modules"),
+            "a removed folder leaves the tree"
+        );
 
         assert!(results[0].ok);
         assert_eq!(results[0].freed_bytes, cand.size);

@@ -37,21 +37,20 @@ export interface SearchControls {
   stopping: boolean
 }
 
-/** The folder to read, the reference folders, the smallest file size, "Find duplicates", and the state of the search: running with its progress, or paused. */
-export function FindForm({
-  root,
-  pending,
-  onFind,
-  controls,
-}: {
+interface FindFormProps {
   root: string
+  /** The folder of a link, such as Find duplicates here in the Explorer. */
+  folder?: string
   pending: boolean
   onFind: (request: FindRequest) => void
   controls: SearchControls
-}) {
+}
+
+/** The folder to read, the reference folders, the smallest file size, "Find duplicates", and the state of the search: running with its progress, or paused. */
+export function FindForm({ root, folder: linked, pending, onFind, controls }: FindFormProps) {
   const { paused } = controls
   // An empty field reads the root of the scan. A paused search fills the fields, so Resume reads the same folders.
-  const [folder, setFolder] = useState(paused?.roots[0] ?? '')
+  const [folder, setFolder] = useState(paused?.roots[0] ?? linked ?? '')
   const [minMib, setMinMib] = useState(paused === null ? '1' : String(paused.min_size / MIB))
   const [browsing, setBrowsing] = useState(false)
   const [references, setReferences] = useState<string[]>(paused?.references ?? [])

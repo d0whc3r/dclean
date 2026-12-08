@@ -28,8 +28,11 @@ export function buildPreferCommandRequests(
   }))
 }
 
+/** Takes paths out of a selection: the selection of Cleanup, or the rows of the Explorer. */
+type Deselect = (paths: string[]) => void
+
 /** Queues the cleanup of items as jobs, and takes the queued paths out of the selection. */
-export function useCleanItems() {
+export function useCleanItems(onQueued: Deselect = deselect) {
   const start = useStartJobs()
 
   function queueRequests(requests: JobRequest[]) {
@@ -38,7 +41,7 @@ export function useCleanItems() {
     }
     start.mutate(requests, {
       onSuccess: (jobs) => {
-        deselect(jobs.filter((job) => job.state !== 'failed').map((job) => job.path))
+        onQueued(jobs.filter((job) => job.state !== 'failed').map((job) => job.path))
         const failed = jobs.filter((job) => job.state === 'failed')
         if (failed.length > 0) {
           toast(
@@ -142,7 +145,7 @@ export function useExclude() {
 }
 
 /** Adds multiple paths to `ignored` or `protected` in config.toml and clears them from selection. */
-export function useBulkExclude() {
+export function useBulkExclude(onExcluded: Deselect = deselect) {
   const queryClient = useQueryClient()
   const show = useExclusionToast()
   return useMutation({
@@ -155,7 +158,7 @@ export function useBulkExclude() {
       deselectPaths?: string[]
     }) => api.excludePaths([...new Set(paths)], kind),
     onSuccess: (change, { kind, paths, deselectPaths }) => {
-      deselect(deselectPaths ?? paths)
+      onExcluded(deselectPaths ?? paths)
       const verb = kind === 'ignore' ? 'Ignored' : 'Protected'
       const listed = new Set(paths).size - change.added.length
       const was = listed === 1 ? 'was' : 'were'
@@ -170,4 +173,35 @@ export function useBulkExclude() {
     onError: (error) => toast(`The config did not change: ${error.message}`),
     onSettled: () => queryClient.invalidateQueries(),
   })
+}
+
+/** The projects of `items`, each once. */
+export function projectsOf(items: readonly Candidate[]): string[] {
+  return [...new Set(items.flatMap((candidate) => candidate.project ?? []))]
+}
+
+/**
+ * Clean, Ignore, and Protect on candidates, the same in Cleanup and in the Explorer. `onDone`
+ * takes the queued or excluded paths out of the selection of the view.
+ */
+export function useCandidateActions(onDone: Deselect = deselect) {
+  const { cleanItems, cleanPreferCommand, queueing } = useCleanItems(onDone)
+  const exclude = useExclude()
+  const bulkExclude = useBulkExclude(onDone)
+  return {
+    busy: queueing || exclude.isPending || bulkExclude.isPending,
+    cleanItems,
+    cleanPreferCommand,
+    exclude: exclude.mutate,
+    ignore: (items: readonly Candidate[]) =>
+      bulkExclude.mutate({ paths: items.map((candidate) => candidate.path), kind: 'ignore' }),
+    protect: (items: readonly Candidate[], projects: string[]) =>
+      bulkExclude.mutate({
+        paths: projects,
+        kind: 'protect',
+        deselectPaths: items
+          .filter((candidate) => candidate.project !== null && projects.includes(candidate.project))
+          .map((candidate) => candidate.path),
+      }),
+  }
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cachesSearch,
   cleanupSearch,
+  duplicatesSearch,
   explorerSearch,
   historySearch,
   linkedFilter,
@@ -44,5 +45,7 @@ describe('the other sections', () => {
     expect(historySearch({ failed: '0' })).toEqual({})
     expect(explorerSearch({ node: '4' })).toEqual({ node: 4 })
     expect(explorerSearch({ node: '-1', path: '/p' })).toEqual({ path: '/p' })
+    expect(duplicatesSearch({ root: '/p/photos' })).toEqual({ root: '/p/photos' })
+    expect(duplicatesSearch({ root: 3 })).toEqual({})
   })
 })

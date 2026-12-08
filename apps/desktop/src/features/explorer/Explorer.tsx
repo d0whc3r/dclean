@@ -1,15 +1,14 @@
 import type { TreeEntry } from '@dclean/api'
-import { Card } from '@dclean/ui/components/card'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
 import { SectionPending } from '@/features/shell/NoScan'
 
+import { ExplorerFolder } from './ExplorerFolder'
 import { ExplorerHeader, ExplorerNoScan } from './ExplorerHeader'
-import { ExplorerList } from './ExplorerList'
-import { Kbd, MissingFolder, TreemapKey } from './ExplorerParts'
-import { useEntryLinks, useFolder, useLinkedEntry } from './queries'
-import { Treemap, type ColorBy } from './Treemap'
+import { MissingFolder } from './ExplorerParts'
+import { useEntryInfo, useFolder, useLinkedEntry } from './queries'
+import type { ColorBy } from './Treemap'
 
 /** The folder explorer: the path, a treemap, and the list of the children of one folder. */
 export function Explorer() {
@@ -26,8 +25,7 @@ export function Explorer() {
   const { summary, imported, children, crumbs, path: folder } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
-  const [active, setActive] = useState(0)
-  const linkOf = useEntryLinks(crumbs)
+  const infoOf = useEntryInfo(crumbs, imported != null)
 
   if (summary == null) {
     return <ExplorerNoScan />
@@ -35,17 +33,14 @@ export function Explorer() {
   const entries = (children.data ?? []).filter(
     (entry) => !artifactsOnly || entry.cleanable_bytes > 0,
   )
-  const here = crumbs.at(-1)?.name ?? 'the scan root'
   const open = (entry: TreeEntry) => {
     if (entry.is_dir) {
-      setActive(0)
       void navigate({ search: { node: entry.node } })
     }
   }
   const up = () => {
     const parent = crumbs.at(-2)
     if (parent !== undefined) {
-      setActive(0)
       void navigate({ search: { node: parent.node } })
     }
   }
@@ -65,35 +60,17 @@ export function Explorer() {
       {children.isError && <MissingFolder message={children.error.message} />}
       {children.isPending && <SectionPending label="Reading the folder" />}
       {children.isSuccess && (
-        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-xl:grid-cols-1">
-          <Card className="p-3">
-            <Treemap
-              entries={entries}
-              label={`Treemap of the folders in ${here} by size`}
-              colorBy={colorBy}
-              activeNode={entries[active]?.node ?? null}
-              onOpen={open}
-            />
-            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <TreemapKey colorBy={colorBy} entries={entries} />
-            </div>
-          </Card>
-          <Card className="overflow-hidden p-0">
-            <ExplorerList
-              entries={entries}
-              active={active}
-              onActive={setActive}
-              onOpen={open}
-              onUp={up}
-              // An export has no action for its paths, also for a path that exists here.
-              linkOf={imported == null ? linkOf : () => null}
-            />
-            <p className="border-t px-4 py-3 text-xs text-muted-foreground">
-              <Kbd>Up</Kbd> <Kbd>Down</Kbd> move, <Kbd>Enter</Kbd> open, <Kbd>Backspace</Kbd> up a
-              level
-            </p>
-          </Card>
-        </div>
+        // A new folder starts with the first row, no selection, and no menu.
+        <ExplorerFolder
+          key={node}
+          entries={entries}
+          here={crumbs.at(-1)?.name ?? 'the scan root'}
+          colorBy={colorBy}
+          readOnly={imported != null}
+          infoOf={infoOf}
+          onOpen={open}
+          onUp={up}
+        />
       )}
     </div>
   )

@@ -6,7 +6,8 @@ import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
-import { childPath, entryLink, type EntryLink } from './entry-link'
+import { childPath, entryLink } from './entry-link'
+import { findingsUnder, type EntryInfo } from './findings'
 
 function childrenQuery(node: number) {
   return queryOptions({ queryKey: ['children', node], queryFn: () => api.listChildren(node) })
@@ -46,10 +47,27 @@ export function useLinkedEntry(path: string | undefined) {
   })
 }
 
-/** The section that cleans each entry of the folder of `crumbs`, for the row actions. */
-export function useEntryLinks(crumbs: PathCrumb[]): (entry: TreeEntry) => EntryLink | null {
+/**
+ * The path, the findings, and the section link of each entry of the folder of `crumbs`. An export
+ * has neither: its paths are not on this machine, also when a path exists here.
+ */
+export function useEntryInfo(
+  crumbs: PathCrumb[],
+  imported: boolean,
+): (entry: TreeEntry) => EntryInfo {
   const candidates = useQuery(candidatesQuery).data ?? []
   const caches = useQuery(cachesQuery).data ?? []
   const apps = useQuery(appsQuery).data ?? []
-  return (entry) => entryLink(childPath(crumbs, entry.name), candidates, caches, apps)
+  return (entry) => {
+    const path = childPath(crumbs, entry.name)
+    if (imported) {
+      return { entry, path, findings: [], link: null }
+    }
+    return {
+      entry,
+      path,
+      findings: findingsUnder(path, candidates),
+      link: entryLink(path, candidates, caches, apps),
+    }
+  }
 }

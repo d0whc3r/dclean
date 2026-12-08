@@ -2,7 +2,7 @@ import type { Candidate } from '@dclean/api'
 import type { ReactNode } from 'react'
 
 import { CandidateTable } from './CandidateTable'
-import { useBulkExclude, useCleanItems, useExclude } from './clean-actions'
+import { useCandidateActions } from './clean-actions'
 import { CleanupFilters } from './CleanupFilters'
 import { NoCurrent } from './CleanupStates'
 import { DeleteDialog } from './DeleteDialog'
@@ -24,10 +24,7 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
   'use no memo'
   const ws = useCleanupWorkspace(candidates, linked)
   const { item } = ws
-  const { cleanItems, cleanPreferCommand, queueing } = useCleanItems()
-  const exclude = useExclude()
-  const bulkExclude = useBulkExclude()
-  const busy = queueing || exclude.isPending || bulkExclude.isPending
+  const { busy, cleanItems, cleanPreferCommand, exclude, ignore, protect } = useCandidateActions()
 
   return (
     <>
@@ -77,8 +74,8 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
               busy={busy}
               onTrash={() => cleanItems([item], 'trash')}
               onRun={() => cleanItems([item], 'command')}
-              onIgnore={() => exclude.mutate({ path: item.path, kind: 'ignore' })}
-              onProtect={(project) => exclude.mutate({ path: project, kind: 'protect' })}
+              onIgnore={() => exclude({ path: item.path, kind: 'ignore' })}
+              onProtect={(project) => exclude({ path: project, kind: 'protect' })}
               onDelete={() => ws.setDeleting([item])}
             />
           ))}
@@ -92,23 +89,8 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
           onTrash={() => cleanItems(ws.picked, 'trash')}
           onRunCommands={() => cleanItems(ws.picked, 'command')}
           onPreferCommands={() => cleanPreferCommand(ws.picked, 'trash')}
-          onIgnore={() =>
-            bulkExclude.mutate({
-              paths: ws.picked.map((candidate) => candidate.path),
-              kind: 'ignore',
-            })
-          }
-          onProtect={(projects) =>
-            bulkExclude.mutate({
-              paths: projects,
-              kind: 'protect',
-              deselectPaths: ws.picked
-                .filter(
-                  (candidate) => candidate.project !== null && projects.includes(candidate.project),
-                )
-                .map((candidate) => candidate.path),
-            })
-          }
+          onIgnore={() => ignore(ws.picked)}
+          onProtect={(projects) => protect(ws.picked, projects)}
         />
       )}
       <DeleteDialog

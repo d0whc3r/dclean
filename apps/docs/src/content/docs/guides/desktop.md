@@ -20,7 +20,7 @@ Start a scan from the top bar. Without a folder, the app scans [the start folder
 | Tab | What it shows |
 | --- | --- |
 | Overview | The total size, the cleanable size, the space per ecosystem, and the largest folders. |
-| Explorer | The folder tree of the scan, largest first, with a treemap. |
+| Explorer | The folder tree of the scan, largest first, with a treemap, the findings of each folder, and a details panel. |
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |
 | Apps | The installed apps with their size, leftovers, total, scope, and kind, and the uninstall plan of each app: the app and its leftovers. System apps are hidden until you select the System chip, and dclean never removes them. |
@@ -44,7 +44,16 @@ Start a scan from the top bar. Without a folder, the app scans [the start folder
 2. Check the selection. dclean selects the high matches first. Check a medium or low match before you select it. An item that needs an administrator cannot be selected.
 3. Click **Uninstall** and confirm. dclean moves each selected item to the Trash. The space comes back when you empty the Trash.
 
-The Explorer links an app bundle to its plan with **In Apps**.
+The Explorer opens the plan of an app bundle with **Plan uninstall in Apps** in its menu.
+
+## Act from the Explorer
+
+Each row of the Explorer shows the cleanable space of the folder, the number of findings in it, their rules, and the least safe level. The details panel shows the size, the findings, and the actions of the current row.
+
+- Open the menu of a row or a treemap tile with a right click, the row button, or Shift F10. It holds the actions that apply to the entry: **Move to Trash**, **Run** the clean command, **Protect**, **Ignore**, and **Show in Cleanup** for a folder with findings, and **Open in Explorer**, **Reveal in file manager**, **Copy path**, **New rule from this folder**, **Find duplicates here**, and **Scan only this folder** for any folder.
+- Select rows with their checkbox or Space. The selection bar of Cleanup cleans, protects, or ignores their findings, and a permanent delete asks first. A guarded finding stays out of the selection.
+
+A read-only scan export turns all of these actions off.
 
 ## Keep a folder out of the list
 

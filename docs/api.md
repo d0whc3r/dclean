@@ -33,7 +33,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `get_state` | none | `AppState` | The current root, the scan status, and the summary of the last scan. |
 | `start_scan` | `{ root: string \| null }` | `null` | Starts a scan in the background (the config root when `null`). A running scan is cancelled. Progress comes as events. |
 | `cancel_scan` | none | `null` | Stops the running scan. |
-| `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. |
+| `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. A folder that a cleanup removed from disk after the scan is left out. |
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
 | `entry_at` | `{ path: string }` | `TreeEntry` | The entry of a path in the last scan (`~` expands). A path outside the last scan is an error. The Explorer opens `/explorer?path=` with it. |
 | `open_rule_docs` | `{ id: string }` | `null` | Opens the `docs_url` of a rule in the default browser: `open` on macOS and `xdg-open` on Linux. Only the URL of a loaded rule qualifies; a rule without `docs_url` is refused. With `dclean web`, the browser opens on the machine that runs the server, which is the local machine. |

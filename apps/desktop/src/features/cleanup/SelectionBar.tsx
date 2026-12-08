@@ -7,6 +7,7 @@ import { AlertTriangle, EyeOff, Shield, SquareTerminal, Trash2 } from 'lucide-re
 import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 import { SafetySummary } from './CandidateCells'
+import { projectsOf } from './clean-actions'
 import { SIZE_NOTE_TEXT, estimateNotes } from './size-notes'
 
 export interface SelectionBarProps {
@@ -87,17 +88,13 @@ export function SelectionBar({
 }: SelectionBarProps) {
   const safetyCounts: Record<Safety, number> = { safe: 0, caution: 0, dangerous: 0 }
   let withCommand = 0
-  const projectSet = new Set<string>()
   for (const item of items) {
     safetyCounts[item.safety] += 1
     if (item.clean_cmd !== null) {
       withCommand += 1
     }
-    if (item.project !== null) {
-      projectSet.add(item.project)
-    }
   }
-  const projects = [...projectSet]
+  const projects = projectsOf(items)
   const hasRisk = safetyCounts.caution > 0 || safetyCounts.dangerous > 0
   const mixedCommands = withCommand > 0 && withCommand < items.length
 

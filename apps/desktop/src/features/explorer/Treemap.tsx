@@ -4,6 +4,7 @@ import { Boundary } from '@/components/Failure'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes } from '@/lib/format'
 
+import { pointAnchor, type MenuAnchor } from './menu-anchor'
 import { squarify } from './squarify'
 
 export type ColorBy = 'cleanable' | 'eco'
@@ -30,8 +31,9 @@ function clip(name: string, width: number): string {
 }
 
 /**
- * The children of the current folder as a squarified treemap. A click on a folder opens it. The
- * list beside it is the keyboard path to the same folders, so the tiles stay out of the tab order.
+ * The children of the current folder as a squarified treemap. A click on a folder opens it, and a
+ * right click opens its actions. The list beside it is the keyboard path to the same folders and
+ * actions, so the tiles stay out of the tab order.
  */
 function TreemapTiles({
   entries,
@@ -39,12 +41,14 @@ function TreemapTiles({
   colorBy,
   activeNode,
   onOpen,
+  onMenu,
 }: {
   entries: TreeEntry[]
   label: string
   colorBy: ColorBy
   activeNode: number | null
   onOpen: (entry: TreeEntry) => void
+  onMenu: (entry: TreeEntry, anchor: MenuAnchor) => void
 }) {
   const tiles = squarify(entries.slice(0, MAX_TILES), (entry) => entry.size, {
     x: 0,
@@ -64,6 +68,10 @@ function TreemapTiles({
         <g
           key={item.node}
           onClick={() => onOpen(item)}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            onMenu(item, pointAnchor(event))
+          }}
           className={item.is_dir ? 'cursor-pointer hover:opacity-85' : undefined}
         >
           <title>

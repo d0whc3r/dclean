@@ -1,0 +1,92 @@
+import type { TreeEntry } from '@dclean/api'
+import { Card } from '@dclean/ui/components/card'
+
+import { ExplorerDetails } from './ExplorerDetails'
+import { ExplorerList } from './ExplorerList'
+import { ExplorerMenu } from './ExplorerMenu'
+import { Kbd, TreemapKey } from './ExplorerParts'
+import { ExplorerSelection } from './ExplorerSelection'
+import type { EntryInfo } from './findings'
+import { Treemap, type ColorBy } from './Treemap'
+import { useExplorerFolder } from './use-explorer-folder'
+
+/**
+ * The treemap, the list, and the details of one folder, with the menu of an entry and the
+ * selection bar of the selected rows.
+ */
+export function ExplorerFolder({
+  entries,
+  here,
+  colorBy,
+  readOnly,
+  infoOf,
+  onOpen,
+  onUp,
+}: {
+  entries: TreeEntry[]
+  here: string
+  colorBy: ColorBy
+  readOnly: boolean
+  infoOf: (entry: TreeEntry) => EntryInfo
+  onOpen: (entry: TreeEntry) => void
+  onUp: () => void
+}) {
+  const folder = useExplorerFolder({ entries, readOnly, infoOf, onOpen })
+  const { current, currentInfo, menu, actionsOf } = folder
+
+  return (
+    <>
+      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-xl:grid-cols-1">
+        <div className="grid gap-4">
+          <Card className="p-3">
+            <Treemap
+              entries={entries}
+              label={`Treemap of the folders in ${here} by size`}
+              colorBy={colorBy}
+              activeNode={current?.node ?? null}
+              onOpen={onOpen}
+              onMenu={folder.openMenu}
+            />
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+              <TreemapKey colorBy={colorBy} entries={entries} />
+            </div>
+          </Card>
+          {currentInfo !== null && (
+            <ExplorerDetails
+              info={currentInfo}
+              actions={actionsOf(currentInfo)}
+              readOnly={readOnly}
+            />
+          )}
+        </div>
+        <Card className="overflow-hidden p-0">
+          <ExplorerList
+            entries={entries}
+            active={folder.active}
+            onActive={folder.setActive}
+            onOpen={onOpen}
+            onUp={onUp}
+            infoOf={infoOf}
+            selected={folder.selected}
+            onToggle={folder.toggle}
+            onMenu={folder.openMenu}
+            readOnly={readOnly}
+          />
+          <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+            <Kbd>Up</Kbd> <Kbd>Down</Kbd> move, <Kbd>Enter</Kbd> open, <Kbd>Backspace</Kbd> up a
+            level, <Kbd>Space</Kbd> select, <Kbd>Shift F10</Kbd> actions
+          </p>
+        </Card>
+      </div>
+      <ExplorerMenu
+        name={menu?.info.entry.name ?? ''}
+        actions={menu === null ? [] : actionsOf(menu.info)}
+        anchor={menu?.anchor ?? null}
+        returnFocus={folder.returnFocus}
+        onClose={folder.closeMenu}
+      />
+      <ExplorerSelection items={folder.picked} actions={folder.candidates} onClear={folder.clear} />
+      {folder.editor}
+    </>
+  )
+}
