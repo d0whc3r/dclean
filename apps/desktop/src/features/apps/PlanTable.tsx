@@ -19,7 +19,7 @@ export function PlanTable({
 }: {
   app: InstalledApp
   items: PlanItem[]
-  /** The package manager command of a flatpak or a snap. */
+  /** The command of the package manager of a packaged app. */
   command: string | null
   /** A process of the app runs now. */
   running: boolean

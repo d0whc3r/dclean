@@ -309,7 +309,10 @@ export type InstalledApp = {
 	/**  The `*.app` bundle or the `*.desktop` file. */
 	path: string,
 	source: Source,
-	/**  The flatpak id or the snap name. */
+	/**
+	 *  The package of its manager: the flatpak id, the snap name, the cask token, or the dpkg,
+	 *  rpm, or pacman package.
+	 */
 	package: string | null,
 	scope: Scope,
 };
@@ -579,7 +582,17 @@ export type Source =
 /**  A macOS `*.app` bundle. */
 "bundle" | 
 /**  A `*.desktop` file of a system package or of the user. */
-"desktop" | "flatpak" | "snap";
+"desktop" | "flatpak" | "snap" | 
+/**  A Homebrew cask: its bundle, or its Caskroom folder when no bundle of it is installed. */
+"brew" | 
+/**  A desktop entry of an installed dpkg package (Debian, Ubuntu). */
+"deb" | 
+/**  A desktop entry of an installed rpm package (Fedora, openSUSE). */
+"rpm" | 
+/**  A desktop entry of an installed pacman package (Arch). */
+"pacman" | 
+/**  An `*.AppImage` file that a desktop entry runs. */
+"appimage";
 
 /**  A project with artifacts and no change for a long time. */
 export type StaleProject = {

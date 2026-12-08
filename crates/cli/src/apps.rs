@@ -23,6 +23,12 @@ pub enum KindArg {
     Desktop,
     Flatpak,
     Snap,
+    Brew,
+    Deb,
+    Rpm,
+    Pacman,
+    #[value(name = "appimage")]
+    AppImage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -108,6 +114,11 @@ fn listed(apps: Vec<InstalledApp>, sizes: &[AppSize], args: &ListArgs) -> Vec<Li
         KindArg::Desktop => Source::Desktop,
         KindArg::Flatpak => Source::Flatpak,
         KindArg::Snap => Source::Snap,
+        KindArg::Brew => Source::Brew,
+        KindArg::Deb => Source::Deb,
+        KindArg::Rpm => Source::Rpm,
+        KindArg::Pacman => Source::Pacman,
+        KindArg::AppImage => Source::AppImage,
     });
     let show_system = args.include_system || scope == Some(Scope::System);
     let mut rows: Vec<Listed> = apps

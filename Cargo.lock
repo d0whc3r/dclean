@@ -988,6 +988,7 @@ dependencies = [
  "plist",
  "rayon",
  "serde",
+ "serde_json",
  "specta",
 ]
 

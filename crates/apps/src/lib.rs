@@ -10,9 +10,12 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{expand_home, scan};
+pub use packages::PackageDbs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+
+mod packages;
 
 /// Where an app comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
@@ -24,6 +27,16 @@ pub enum Source {
     Desktop,
     Flatpak,
     Snap,
+    /// A Homebrew cask: its bundle, or its Caskroom folder when no bundle of it is installed.
+    Brew,
+    /// A desktop entry of an installed dpkg package (Debian, Ubuntu).
+    Deb,
+    /// A desktop entry of an installed rpm package (Fedora, openSUSE).
+    Rpm,
+    /// A desktop entry of an installed pacman package (Arch).
+    Pacman,
+    /// An `*.AppImage` file that a desktop entry runs.
+    AppImage,
 }
 
 /// Who can remove an app.
@@ -47,7 +60,8 @@ pub struct InstalledApp {
     /// The `*.app` bundle or the `*.desktop` file.
     pub path: PathBuf,
     pub source: Source,
-    /// The flatpak id or the snap name.
+    /// The package of its manager: the flatpak id, the snap name, the cask token, or the dpkg,
+    /// rpm, or pacman package.
     pub package: Option<String>,
     pub scope: Scope,
 }
@@ -113,6 +127,9 @@ pub struct Outcome {
 pub struct Roots {
     pub app_dirs: Vec<PathBuf>,
     pub leftover_dirs: Vec<PathBuf>,
+    /// The Homebrew `Caskroom` folders.
+    pub caskrooms: Vec<PathBuf>,
+    pub packages: PackageDbs,
 }
 
 impl Roots {
@@ -141,6 +158,11 @@ impl Roots {
             .iter()
             .map(|d| lib.join(d))
             .collect(),
+            caskrooms: vec![
+                "/opt/homebrew/Caskroom".into(),
+                "/usr/local/Caskroom".into(),
+            ],
+            packages: PackageDbs::default(),
         }
     }
 
@@ -172,6 +194,14 @@ impl Roots {
                 expand_home("~/.var/app"),
                 expand_home("~/snap"),
             ],
+            caskrooms: Vec::new(),
+            packages: PackageDbs {
+                dpkg: Some(PathBuf::from("/var/lib/dpkg")).filter(|d| d.join("status").is_file()),
+                pacman: Some(PathBuf::from("/var/lib/pacman/local")).filter(|d| d.is_dir()),
+                rpm: ["/usr/bin/rpm", "/bin/rpm"]
+                    .iter()
+                    .any(|p| Path::new(p).is_file()),
+            },
         }
     }
 }
@@ -181,12 +211,16 @@ pub fn list_apps(roots: &Roots) -> Vec<InstalledApp> {
     let uid = current_uid();
     let mut apps: Vec<InstalledApp> = Vec::new();
     for dir in &roots.app_dirs {
-        for mut app in apps_in(dir) {
+        for app in apps_in(dir) {
             if !apps.iter().any(|a| a.id == app.id) {
-                app.scope = scope_of(&app, uid);
                 apps.push(app);
             }
         }
+    }
+    packages::assign_casks(&mut apps, &roots.caskrooms);
+    packages::assign_packages(&mut apps, &roots.packages);
+    for app in &mut apps {
+        app.scope = scope_of(app, uid);
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
@@ -199,7 +233,7 @@ pub fn find_app(roots: &Roots, id: &str) -> Option<InstalledApp> {
         .find(|a| a.id.eq_ignore_ascii_case(id))
 }
 
-fn entries(dir: &Path) -> impl Iterator<Item = (PathBuf, fs::Metadata)> {
+pub(crate) fn entries(dir: &Path) -> impl Iterator<Item = (PathBuf, fs::Metadata)> {
     fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -240,7 +274,7 @@ struct InfoPlist {
     version: Option<String>,
 }
 
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -265,7 +299,7 @@ fn read_bundle(path: &Path) -> Option<InstalledApp> {
 /// A desktop entry of type Application that a menu shows.
 fn read_desktop(path: &Path) -> Option<InstalledApp> {
     let text = fs::read_to_string(path).ok()?;
-    let (mut name, mut app, mut shown) = (None, false, true);
+    let (mut name, mut app, mut shown, mut exec) = (None, false, true, None);
     let mut in_entry = false;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
@@ -278,6 +312,7 @@ fn read_desktop(path: &Path) -> Option<InstalledApp> {
         match (key.trim(), value.trim()) {
             ("Name", v) => name = Some(v.to_string()),
             ("Type", v) => app = v == "Application",
+            ("Exec", v) => exec = Some(v.to_string()),
             ("NoDisplay" | "Hidden", "true") => shown = false,
             _ => {}
         }
@@ -296,15 +331,30 @@ fn read_desktop(path: &Path) -> Option<InstalledApp> {
     } else {
         (Source::Desktop, None)
     };
+    let appimage = exec.as_deref().and_then(appimage_of);
+    let (source, path) = match appimage {
+        Some(file) => (Source::AppImage, file),
+        None => (source, path.to_path_buf()),
+    };
     Some(InstalledApp {
         name: name.unwrap_or_else(|| id.clone()),
         id,
         version: None,
-        path: path.to_path_buf(),
+        path,
         source,
         package,
         scope: Scope::User,
     })
+}
+
+/// The `*.AppImage` file that the `Exec` line of a desktop entry runs, when it exists.
+fn appimage_of(exec: &str) -> Option<PathBuf> {
+    let program = exec.split_whitespace().next()?.trim_matches(['"', '\'']);
+    let path = PathBuf::from(program);
+    let is_appimage = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"));
+    (is_appimage && path.is_absolute() && path.is_file()).then_some(path)
 }
 
 /// SIP protects a file with this flag (`SF_RESTRICTED`).
@@ -332,9 +382,9 @@ fn scope_of(app: &InstalledApp, uid: u32) -> Scope {
         return Scope::Root;
     };
     let system_package = match app.source {
-        Source::Snap => true,
+        Source::Snap | Source::Deb | Source::Rpm | Source::Pacman => true,
         Source::Flatpak => app.path.starts_with("/var/lib/flatpak"),
-        Source::Bundle | Source::Desktop => false,
+        Source::Bundle | Source::Desktop | Source::Brew | Source::AppImage => false,
     };
     if sip_protected(&meta) {
         Scope::System
@@ -433,12 +483,8 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
         path,
     };
     let mut items = Vec::new();
-    // A flatpak or a snap leaves through its package manager; its desktop file is an export.
-    let command = match (app.source, &app.package) {
-        (Source::Flatpak, Some(p)) => Some(format!("flatpak uninstall {p}")),
-        (Source::Snap, Some(p)) => Some(format!("snap remove {p}")),
-        _ => None,
-    };
+    // A packaged app leaves through its package manager, which also removes its files.
+    let command = packages::remove_command(app);
     if command.is_none()
         && let Ok(meta) = fs::symlink_metadata(&app.path)
         && !meta.is_symlink()
@@ -490,12 +536,16 @@ fn is_running(app: &InstalledApp, processes: &[String]) -> bool {
     let bundle = format!("{}/", app.path.display());
     let entry = stem(&app.path);
     processes.iter().any(|line| match app.source {
-        Source::Bundle => line.starts_with(&bundle),
+        Source::Bundle | Source::Brew => line.starts_with(&bundle),
+        Source::AppImage => line
+            .split_whitespace()
+            .next()
+            .is_some_and(|program| Path::new(program) == app.path),
         Source::Flatpak | Source::Snap => app
             .package
             .as_ref()
             .is_some_and(|p| line.split_whitespace().any(|w| w.contains(p.as_str()))),
-        Source::Desktop => line
+        Source::Desktop | Source::Deb | Source::Rpm | Source::Pacman => line
             .split_whitespace()
             .next()
             .and_then(|program| Path::new(program).file_name())
@@ -523,7 +573,13 @@ fn package_paths(app: &InstalledApp) -> Vec<PathBuf> {
                     .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{package}_")))
             })
             .collect(),
-        Source::Bundle | Source::Desktop => Vec::new(),
+        Source::Bundle
+        | Source::Desktop
+        | Source::Brew
+        | Source::Deb
+        | Source::Rpm
+        | Source::Pacman
+        | Source::AppImage => Vec::new(),
     }
 }
 
@@ -531,12 +587,16 @@ fn package_paths(app: &InstalledApp) -> Vec<PathBuf> {
 fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
     let plan = build_plan(app, roots);
     let app_bytes = match app.source {
-        Source::Bundle => plan
+        Source::Bundle | Source::AppImage => plan
             .items
             .iter()
             .find(|i| i.path == app.path)
             .map(|i| i.size),
-        Source::Desktop => None,
+        // The manager removes the bundle or the Caskroom folder, so the plan holds no item.
+        Source::Brew => fs::symlink_metadata(&app.path)
+            .ok()
+            .map(|meta| size_of(&app.path, &meta)),
+        Source::Desktop | Source::Deb | Source::Rpm | Source::Pacman => None,
         Source::Flatpak | Source::Snap => Some(
             package_paths(app)
                 .iter()
@@ -762,6 +822,7 @@ mod tests {
             .iter()
             .map(|d| lib.join(d))
             .collect(),
+            ..Roots::default()
         };
 
         let app = find_app(&roots, "COM.EXAMPLE.FAKE").unwrap();
@@ -819,6 +880,7 @@ mod tests {
         let roots = Roots {
             app_dirs: vec![dir.join("Applications")],
             leftover_dirs: vec![caches],
+            ..Roots::default()
         };
 
         let plan = plan_uninstall(&find_app(&roots, "com.example.Fake").unwrap(), &roots);
@@ -890,6 +952,7 @@ mod tests {
         let roots = Roots {
             app_dirs: vec![dir.join("Applications")],
             leftover_dirs: vec![caches, prefs],
+            ..Roots::default()
         };
 
         let sizes = measure_apps(&list_apps(&roots), &roots);
@@ -984,5 +1047,118 @@ mod tests {
         );
         assert_eq!(errors[2], "not in the plan");
         assert!(bundle_kept && changed_kept);
+    }
+
+    #[test]
+    fn owner_appimage_from_the_exec_line_of_a_desktop_entry() {
+        let dir = fixture("appimage");
+        let image = dir.join("bin/Tool-1.0-x86_64.AppImage");
+        write(&image, &"x".repeat(8192));
+        let apps_dir = dir.join("applications");
+        write(
+            &apps_dir.join("tool.desktop"),
+            &format!(
+                "[Desktop Entry]\nType=Application\nName=Tool\nExec=\"{}\" %U\n",
+                image.display()
+            ),
+        );
+        write(
+            &apps_dir.join("missing.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Missing\nExec=/no/such/Missing.AppImage\n",
+        );
+        let roots = Roots {
+            app_dirs: vec![apps_dir],
+            ..Roots::default()
+        };
+
+        let apps = list_apps(&roots);
+        let plan = build_plan(&apps[1], &roots);
+        let size = measure(&apps[1], &roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let found: Vec<_> = apps.iter().map(|a| (a.name.as_str(), a.source)).collect();
+        assert_eq!(
+            found,
+            [("Missing", Source::Desktop), ("Tool", Source::AppImage)]
+        );
+        assert_eq!(apps[1].path, image);
+        assert_eq!(plan.command, None);
+        assert_eq!(plan.items[0].path, image);
+        assert!(size.app_bytes.is_some_and(|b| b >= 8192));
+    }
+
+    #[test]
+    fn package_plan_of_a_cask_shows_brew_and_keeps_the_leftovers() {
+        let dir = fixture("cask-plan");
+        let bundle = fake_bundle(&dir.join("Applications"));
+        let room = dir.join("Caskroom");
+        fs::create_dir_all(room.join("fake/1.2.3")).unwrap();
+        write(
+            &room.join("fake/.metadata/1.2.3/20261201000000.000/Casks/fake.json"),
+            r#"{"artifacts":[{"app":["Fake App.app"]}]}"#,
+        );
+        let prefs = dir.join("Preferences");
+        write(&prefs.join("com.example.Fake.plist"), "x");
+        let roots = Roots {
+            app_dirs: vec![dir.join("Applications")],
+            leftover_dirs: vec![prefs.clone()],
+            caskrooms: vec![room],
+            ..Roots::default()
+        };
+
+        let apps = list_apps(&roots);
+        let plan = build_plan(&apps[0], &roots);
+        let size = measure(&apps[0], &roots);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            (apps[0].source, apps[0].path.clone()),
+            (Source::Brew, bundle.clone())
+        );
+        assert_eq!(plan.command.as_deref(), Some("brew uninstall --cask fake"));
+        assert!(
+            plan.items.iter().all(|i| i.path != bundle),
+            "the app is brew's to remove"
+        );
+        assert_eq!(
+            plan.items
+                .iter()
+                .map(|i| (i.path.clone(), i.confidence))
+                .collect::<Vec<_>>(),
+            [(prefs.join("com.example.Fake.plist"), Confidence::High)]
+        );
+        assert!(size.app_bytes.is_some_and(|b| b >= 8192));
+    }
+
+    #[test]
+    fn package_plan_of_a_linux_package_shows_its_manager_command() {
+        let app = |source, package: &str| InstalledApp {
+            id: "editor".into(),
+            name: "Editor".into(),
+            version: Some("1.0".into()),
+            path: "/usr/share/applications/editor.desktop".into(),
+            source,
+            package: Some(package.into()),
+            scope: Scope::Root,
+        };
+        let roots = Roots::default();
+        let commands: Vec<_> = [
+            (Source::Deb, "gedit"),
+            (Source::Pacman, "kate"),
+            (Source::Rpm, "firefox"),
+        ]
+        .into_iter()
+        .map(|(source, package)| build_plan(&app(source, package), &roots))
+        .map(|plan| (plan.command, plan.items.len()))
+        .collect();
+
+        assert_eq!(
+            commands,
+            [
+                (Some("sudo apt remove gedit".to_string()), 0),
+                (Some("sudo pacman -R kate".to_string()), 0),
+                (Some("sudo dnf remove firefox".to_string()), 0),
+            ]
+        );
     }
 }

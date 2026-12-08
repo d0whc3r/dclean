@@ -29,6 +29,11 @@ export const SOURCE_LABEL: Record<Source, string> = {
   desktop: 'Desktop entry',
   flatpak: 'Flatpak',
   snap: 'Snap',
+  brew: 'Homebrew',
+  deb: 'Debian package',
+  rpm: 'RPM package',
+  pacman: 'Pacman package',
+  appimage: 'AppImage',
 }
 
 /** The apps with their sizes from `sizes`, when they are measured. */

@@ -15,7 +15,9 @@ import { SCOPE_LABEL, SOURCE_LABEL, type AppFilter } from './filters'
 const SCOPES: readonly Scope[] = ['user', 'root', 'system']
 const KINDS = [
   { value: '', label: 'All kinds' },
-  ...(['bundle', 'desktop', 'flatpak', 'snap'] as const).map((value) => ({
+  ...(
+    ['bundle', 'brew', 'desktop', 'deb', 'rpm', 'pacman', 'flatpak', 'snap', 'appimage'] as const
+  ).map((value) => ({
     value,
     label: SOURCE_LABEL[value],
   })),

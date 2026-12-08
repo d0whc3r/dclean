@@ -136,6 +136,7 @@ mod tests {
         let roots = Roots {
             app_dirs: vec![dir.join("Applications")],
             leftover_dirs: vec![dir.join("Caches")],
+            ..Roots::default()
         };
         let app = App::with_roots(
             Config::default(),
