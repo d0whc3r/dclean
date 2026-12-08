@@ -435,8 +435,12 @@ fn overview(m: &Model) -> Text<'static> {
     let mut lines: Vec<Line> = vec![Line::from(format!("Root:        {}", m.path(&m.root)))];
     if m.scanning {
         let p = m.progress.as_ref();
+        // A later phase counts its items: repositories, candidates, or cache folders.
+        let items = p
+            .filter(|p| p.total > 0)
+            .map_or(String::new(), |p| format!(" {} of {}", p.done, p.total));
         lines.push(Line::from(format!(
-            "Scanning {}   {}, {:.1} s",
+            "Scanning {}   {}{items}, {:.1} s",
             m.spin(),
             phase_text(p.map_or(ScanPhase::Tree, |p| p.phase)),
             p.map_or(0, |p| p.elapsed_ms) as f64 / 1000.0
@@ -2099,6 +2103,33 @@ mod tests {
         );
         assert!(screen.contains("/home/u/code"), "{screen}");
         assert!(screen.contains("4 unreadable"), "{screen}");
+    }
+
+    #[test]
+    fn tui_scan_progress_shows_the_items_done_of_a_later_phase() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Rescan);
+        m.update(Action::App(dclean_app::Event::ScanProgress(
+            dclean_app::ScanProgress {
+                phase: ScanPhase::Caches,
+                elapsed_ms: 4200,
+                entries_per_sec: 1500,
+                entries: 6300,
+                bytes: 3 << 30,
+                current: "/home/u/.cache/pip".into(),
+                unreadable: 0,
+                candidates: 0,
+                cleanable_bytes: 0,
+                done: 3,
+                total: 8,
+            },
+        )));
+        let screen = draw(&mut m, 80, 24);
+
+        assert!(
+            screen.contains("reading the global caches 3 of 8, 4.2 s"),
+            "{screen}"
+        );
     }
 
     #[test]

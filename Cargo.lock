@@ -973,6 +973,7 @@ version = "0.1.0"
 dependencies = [
  "dclean-apps",
  "dclean-core",
+ "rayon",
  "rusqlite",
  "rustix",
  "serde",

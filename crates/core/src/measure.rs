@@ -151,7 +151,9 @@ impl Walk<'_> {
         if clones_possible(fs_type(path).as_deref()) {
             self.note(SizeNote::Clones);
         }
-        if local_snapshots(path).is_some_and(|n| n > 0) {
+        if local_snapshots_until(path, Path::new(TMUTIL), snapshot_cache(), self.cancel)
+            .is_some_and(|n| n > 0)
+        {
             self.note(SizeNote::Snapshots);
         }
         match fs::symlink_metadata(path) {
@@ -349,11 +351,28 @@ type SnapshotEntry = (Instant, Option<u32>);
 /// The number of local snapshots of the volume of `path`: `Some(0)` for none, `None` when the
 /// filesystem has no snapshot analysis or the count fails.
 pub fn local_snapshots(path: &Path) -> Option<u32> {
+    local_snapshots_until(path, Path::new(TMUTIL), snapshot_cache(), &NEVER)
+}
+
+const TMUTIL: &str = "/usr/bin/tmutil";
+
+/// The snapshot counts per device of [`local_snapshots`].
+fn snapshot_cache() -> &'static Mutex<HashMap<u64, SnapshotEntry>> {
     // ponytail: a count is cached per device for 60 s, so a new or expired snapshot shows up to 60 s late; drop the cache if tmutil gets fast.
     static CACHE: OnceLock<Mutex<HashMap<u64, SnapshotEntry>>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+/// Like [`local_snapshots`] with the program `tmutil` and the counts of `cache`, and kills
+/// `tmutil` soon after `cancel` is set. A cancelled count is not cached.
+fn local_snapshots_until(
+    path: &Path,
+    tmutil: &Path,
+    cache: &Mutex<HashMap<u64, SnapshotEntry>>,
+    cancel: &AtomicBool,
+) -> Option<u32> {
     const TTL: Duration = Duration::from_secs(60);
     let dev = fs::metadata(path).ok()?.dev();
-    let cache = CACHE.get_or_init(Mutex::default);
     if let Some(&(at, count)) = cache.lock().unwrap().get(&dev)
         && at.elapsed() < TTL
     {
@@ -361,13 +380,19 @@ pub fn local_snapshots(path: &Path) -> Option<u32> {
     }
     let count = snapshot_mount(path).and_then(|mount| {
         snapshot_count(fs_type(path).as_deref(), &mount, &|m| {
-            let mut cmd = Command::new("/usr/bin/tmutil");
-            cmd.arg("listlocalsnapshots").arg(m);
-            run_with_timeout(cmd, Duration::from_secs(2)).ok()
+            list_snapshots(Command::new(tmutil), m, cancel)
         })
     });
-    cache.lock().unwrap().insert(dev, (Instant::now(), count));
+    if !cancel.load(Ordering::Relaxed) {
+        cache.lock().unwrap().insert(dev, (Instant::now(), count));
+    }
     count
+}
+
+/// The output of `<tmutil> listlocalsnapshots <mount>`, until the time limit or the cancel.
+fn list_snapshots(mut tmutil: Command, mount: &Path, cancel: &AtomicBool) -> Option<String> {
+    tmutil.arg("listlocalsnapshots").arg(mount);
+    run_until(tmutil, Duration::from_secs(2), cancel).ok()
 }
 
 /// Counts the snapshots of the filesystem of type `fs_type` mounted at `mount`. `tmutil` runs
@@ -717,6 +742,56 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn scan_cancel_commands_snapshot_count_kills_tmutil_at_the_cancel() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("slow-tmutil");
+        let tmutil = dir.join("tmutil");
+        fs::write(&tmutil, "#!/bin/sh\nexec sleep 5\n").unwrap();
+        fs::set_permissions(&tmutil, fs::Permissions::from_mode(0o755)).unwrap();
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+
+        let count = std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            snapshot_count(Some("apfs"), &dir, &|m| {
+                list_snapshots(Command::new(&tmutil), m, &cancel)
+            })
+        });
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(count, None);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn scan_cancel_commands_a_cancelled_snapshot_count_is_not_cached() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("cancelled-tmutil");
+        let tmutil = dir.join("tmutil");
+        fs::write(&tmutil, "#!/bin/sh\nexec sleep 5\n").unwrap();
+        fs::set_permissions(&tmutil, fs::Permissions::from_mode(0o755)).unwrap();
+        let cache = Mutex::default();
+
+        let cancelled = local_snapshots_until(&dir, &tmutil, &cache, &AtomicBool::new(true));
+        let after_cancel = cache.lock().unwrap().len();
+        fs::write(&tmutil, "#!/bin/sh\n").unwrap();
+        local_snapshots_until(&dir, &tmutil, &cache, &NEVER);
+        let after_count = cache.lock().unwrap().len();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(cancelled, None);
+        assert_eq!(after_cancel, 0);
+        assert_eq!(after_count, 1);
     }
 
     #[test]

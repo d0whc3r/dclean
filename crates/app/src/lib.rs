@@ -647,45 +647,59 @@ impl App {
                 Ok(())
             }
         };
-        let result = scan_with(&root, &cancel, &progress, &rules, &on_found).and_then(|tree| {
-            let reading = started.elapsed();
-            let throttle = Throttle::new();
-            let (entries, bytes) = (tree.nodes.len() as u64, tree.nodes[0].size);
-            let report = |phase, done, total, current: &Path| {
-                if done == total || throttle.due() {
-                    send(
-                        phase,
-                        entries,
-                        bytes,
-                        tree.errors,
-                        current,
-                        reading,
-                        (done, total),
-                    );
-                }
-            };
-            let matching = |d, t, p: &Path| report(ScanPhase::Matching, d, t, p);
-            let measuring = |d, t, p: &Path| report(ScanPhase::Measuring, d, t, p);
-            let caches = |d, t, p: &Path| report(ScanPhase::Caches, d, t, p);
-            let git = || std::process::Command::new(&git);
-            let steps = |progress| Steps {
-                cancel: &cancel,
-                progress,
-                git: &git,
-                measure: &*measure,
-            };
-            report(ScanPhase::Matching, 0, 0, &root);
-            let mut found = match_candidates(&tree, &rules, &config, &steps(&matching));
-            cancelled()?;
-            report(ScanPhase::Measuring, 0, 0, &root);
-            measure_candidates(&mut found, &steps(&measuring));
-            cancelled()?;
-            let projects = project_times(&found);
-            report(ScanPhase::Caches, 0, 0, &root);
-            let caches = caches_of(&rules, &config, engine_clis, &steps(&caches));
-            cancelled()?;
-            Ok((tree, found, projects, caches))
-        });
+        let scan = || {
+            scan_with(&root, &cancel, &progress, &rules, &on_found).and_then(|tree| {
+                let reading = started.elapsed();
+                let throttle = Throttle::new();
+                let (entries, bytes) = (tree.nodes.len() as u64, tree.nodes[0].size);
+                let report = |phase, done, total, current: &Path| {
+                    if done == total || throttle.due() {
+                        send(
+                            phase,
+                            entries,
+                            bytes,
+                            tree.errors,
+                            current,
+                            reading,
+                            (done, total),
+                        );
+                    }
+                };
+                let matching = |d, t, p: &Path| report(ScanPhase::Matching, d, t, p);
+                let measuring = |d, t, p: &Path| report(ScanPhase::Measuring, d, t, p);
+                let caches = |d, t, p: &Path| report(ScanPhase::Caches, d, t, p);
+                let git = || std::process::Command::new(&git);
+                let steps = |progress| Steps {
+                    cancel: &cancel,
+                    progress,
+                    git: &git,
+                    measure: &*measure,
+                };
+                report(ScanPhase::Matching, 0, 0, &root);
+                let mut found = match_candidates(&tree, &rules, &config, &steps(&matching));
+                cancelled()?;
+                report(ScanPhase::Measuring, 0, 0, &root);
+                measure_candidates(&mut found, &steps(&measuring));
+                cancelled()?;
+                let projects = project_times(&found);
+                report(ScanPhase::Caches, 0, 0, &root);
+                let caches = caches_of(&rules, &config, engine_clis, &steps(&caches));
+                cancelled()?;
+                Ok((tree, found, projects, caches))
+            })
+        };
+        // Its own pool: a job of another feature on the global pool, such as a duplicate search,
+        // cannot hold the scan or its cancel, and a scan cannot hold that job.
+        let result = match rayon::ThreadPoolBuilder::new()
+            .thread_name(|i| format!("dclean-scan-{i}"))
+            .build()
+        {
+            Ok(pool) => pool.install(scan),
+            Err(e) => {
+                eprintln!("dclean: no scan thread pool ({e}); the scan uses the shared pool");
+                scan()
+            }
+        };
         let mut snapshot = None;
         let finished = {
             let mut st = self.lock();

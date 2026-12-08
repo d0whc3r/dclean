@@ -24,7 +24,7 @@ pub struct Steps<'a> {
     pub cancel: &'a AtomicBool,
     /// Receives `(done, total, current path)` after each item of a step.
     pub progress: &'a (dyn Fn(u64, u64, &Path) + Sync),
-    /// Makes the `git` program of the artifact guard.
+    /// Makes the `git` program of the artifact guard and of the worktree finder.
     pub git: &'a (dyn Fn() -> Command + Sync),
     pub measure: &'a MeasureFn,
 }
@@ -179,7 +179,9 @@ pub fn match_candidates(
         .collect();
     set_guards_with(&mut found, steps);
     if !steps.cancelled() {
-        found.extend(crate::worktree::worktree_candidates(tree, rules, config));
+        found.extend(crate::worktree::worktree_candidates(
+            tree, rules, config, steps,
+        ));
     }
     found
 }

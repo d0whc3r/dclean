@@ -14,13 +14,6 @@ const STOP_LIMIT: Duration = Duration::from_secs(1);
 
 type Events = mpsc::Receiver<(Instant, Event)>;
 
-/// Runs the tests of this file one at a time: a slow fake step holds a worker of the rayon pool
-/// that all the scans of the process share.
-fn one_at_a_time() -> MutexGuard<'static, ()> {
-    static ONE: Mutex<()> = Mutex::new(());
-    ONE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn setup(name: &str) -> (PathBuf, App, Events) {
     setup_with(name, Duration::ZERO)
 }
@@ -165,7 +158,6 @@ fn start(app: &App, dir: &Path) {
 
 #[test]
 fn scan_cancel_repro_stop_in_the_caches_phase_waits_for_the_engine_cli() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("repro-stop");
     slow_docker(&dir, &app);
 
@@ -183,7 +175,6 @@ fn scan_cancel_repro_stop_in_the_caches_phase_waits_for_the_engine_cli() {
 
 #[test]
 fn scan_cancel_repro_rescan_leaves_the_old_run_working() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("repro-rescan");
     slow_docker(&dir, &app);
 
@@ -231,7 +222,6 @@ fn assert_cancelled_in_time(waited: Duration, state: &AppState) {
 
 #[test]
 fn scan_cancel_phase_tree() {
-    let _one = one_at_a_time();
     // Each preview takes 10 ms, so the tree phase of 200 projects takes 2 s.
     let (dir, app, rx) = setup_with("phase-tree", Duration::from_millis(10));
     for i in 0..200 {
@@ -253,7 +243,6 @@ fn scan_cancel_phase_tree() {
 
 #[test]
 fn scan_cancel_phase_matching_kills_the_git_of_the_guard() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("phase-matching");
     slow_git(&dir, &app);
 
@@ -269,7 +258,6 @@ fn scan_cancel_phase_matching_kills_the_git_of_the_guard() {
 
 #[test]
 fn scan_cancel_phase_measuring_stops_the_measure() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("phase-measuring");
     let counts = slow_measure(&app, Duration::from_secs(2));
 
@@ -284,7 +272,6 @@ fn scan_cancel_phase_measuring_stops_the_measure() {
 
 #[test]
 fn scan_cancel_phase_caches_kills_the_engine_cli() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("phase-caches");
     slow_docker(&dir, &app);
 
@@ -326,7 +313,6 @@ fn rescan_in(
 
 #[test]
 fn scan_rescan_in_matching_kills_the_old_git_before_the_new_tree() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("rescan-matching");
     slow_git(&dir, &app);
 
@@ -343,7 +329,6 @@ fn scan_rescan_in_matching_kills_the_old_git_before_the_new_tree() {
 
 #[test]
 fn scan_rescan_in_measuring_stops_the_old_measure_before_the_new_tree() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("rescan-measuring");
     let counts = slow_measure(&app, Duration::from_secs(2));
 
@@ -362,7 +347,6 @@ fn scan_rescan_in_measuring_stops_the_old_measure_before_the_new_tree() {
 
 #[test]
 fn scan_rescan_in_caches_kills_the_old_engine_cli_before_the_new_tree() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("rescan-caches");
     slow_docker(&dir, &app);
 
@@ -377,9 +361,7 @@ fn scan_rescan_in_caches_kills_the_old_engine_cli_before_the_new_tree() {
 
 #[test]
 fn scan_rescan_several_in_a_row_leave_one_run() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("rescan-several");
-    // Short: a measure holds a worker of the rayon pool that the other tests share.
     let counts = slow_measure(&app, Duration::from_millis(500));
 
     start(&app, &dir);
@@ -405,7 +387,6 @@ fn scan_rescan_several_in_a_row_leave_one_run() {
 
 #[test]
 fn scan_progress_phase_reports_the_items_done_of_the_total() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("progress");
     std::fs::create_dir_all(dir.join("projects/api/node_modules")).unwrap();
     std::fs::write(dir.join("projects/api/package.json"), "{}").unwrap();
@@ -449,7 +430,6 @@ fn scan_progress_phase_reports_the_items_done_of_the_total() {
 
 #[test]
 fn scan_end_history_a_locked_history_db_does_not_delay_scan_ended() {
-    let _one = one_at_a_time();
     let (dir, app, rx) = setup("history");
     // Another dclean process writes to history.db.
     let db = rusqlite::Connection::open(dir.join("config/history.db")).unwrap();
@@ -473,4 +453,108 @@ fn scan_end_history_a_locked_history_db_does_not_delay_scan_ended() {
         waited < STOP_LIMIT,
         "scan_ended came {waited:?} after the caches"
     );
+}
+
+#[test]
+fn scan_cancel_commands_kill_the_git_worktree_list_of_the_worktree_finder() {
+    let (dir, app, rx) = setup("commands-worktree");
+    // A main repository with a worktree entry: the finder runs `git worktree list` on it.
+    std::fs::create_dir_all(dir.join("projects/web/.git/worktrees/feature")).unwrap();
+    let listing = dir.join("worktree-list");
+    app.lock().git = script(
+        &dir,
+        "git",
+        &format!(
+            "case \"$*\" in *\" worktree list \"*) touch '{}'; exec sleep {SLOW};; esac",
+            listing.display()
+        ),
+    );
+
+    let (waited, state) = stop_in(&app, &dir, &rx, ScanPhase::Matching, || listing.exists());
+    let running: Vec<String> = pids(&dir).into_iter().filter(|p| alive(p)).collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_cancelled_in_time(waited, &state);
+    assert!(running.is_empty(), "git still runs: {running:?}");
+}
+
+/// Holds every worker of the global rayon pool, as a duplicate search can, until it is dropped.
+/// One test at a time holds the pool, so two holds cannot wait for each other's workers.
+struct HoldGlobalPool {
+    release: Arc<AtomicBool>,
+    _turn: std::sync::MutexGuard<'static, ()>,
+}
+
+impl HoldGlobalPool {
+    fn new() -> Self {
+        static HOLD: Mutex<()> = Mutex::new(());
+        let turn = HOLD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let release = Arc::<AtomicBool>::default();
+        let started = Arc::new(AtomicUsize::new(0));
+        let workers = rayon::current_num_threads();
+        for _ in 0..workers {
+            let (release, started) = (Arc::clone(&release), Arc::clone(&started));
+            rayon::spawn(move || {
+                started.fetch_add(1, Ordering::SeqCst);
+                while !release.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+        }
+        let hold = Self {
+            release,
+            _turn: turn,
+        };
+        wait_for(|| started.load(Ordering::SeqCst) == workers);
+        hold
+    }
+}
+
+impl Drop for HoldGlobalPool {
+    fn drop(&mut self) {
+        self.release.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Adds 20 projects, so the loops of the scan split across the workers of a pool.
+fn many_projects(dir: &Path) {
+    for i in 0..20 {
+        std::fs::create_dir_all(dir.join(format!("projects/p{i}/node_modules"))).unwrap();
+        std::fs::write(dir.join(format!("projects/p{i}/package.json")), "{}").unwrap();
+    }
+}
+
+#[test]
+fn scan_own_pool_a_scan_ends_while_another_job_holds_the_global_pool() {
+    let (dir, app, rx) = setup("own-pool-end");
+    many_projects(&dir);
+    let held = HoldGlobalPool::new();
+
+    let begin = Instant::now();
+    start(&app, &dir);
+    let (at, state) = next(&rx, scan_end);
+    drop(held);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(state.outcome, Some(ScanOutcome::Finished));
+    let took = at.duration_since(begin);
+    assert!(took < Duration::from_secs(5), "the scan took {took:?}");
+}
+
+#[test]
+fn scan_own_pool_stop_ends_a_scan_while_another_job_holds_the_global_pool() {
+    let (dir, app, rx) = setup("own-pool-stop");
+    many_projects(&dir);
+    let counts = slow_measure(&app, Duration::from_secs(2));
+    let held = HoldGlobalPool::new();
+
+    let (waited, state) = stop_in(&app, &dir, &rx, ScanPhase::Measuring, || {
+        counts.0.load(Ordering::SeqCst) > 0
+    });
+    drop(held);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_cancelled_in_time(waited, &state);
 }

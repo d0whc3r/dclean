@@ -1,14 +1,14 @@
 //! Git worktrees: prunable worktree entries of a main repo and orphan worktree folders.
 //! See https://git-scm.com/docs/git-worktree.
 
+use crate::clean::{Candidate, Steps};
+use crate::guard::GIT_TIMEOUT;
+use crate::measure::run_until;
+use crate::{Config, Rule, Tree, expand_home, scan};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-use crate::clean::Candidate;
-use crate::{Config, Rule, Tree, expand_home, scan};
 
 /// The rule of a `prunable` entry of `git worktree list`, cleaned with `git worktree prune`.
 pub const PRUNABLE_RULE: &str = "git-worktree-prunable";
@@ -28,8 +28,14 @@ const OPERATIONS: [&str; 5] = [
 ];
 
 /// The worktree candidates of `tree` and of the hint folders, without excluded paths.
-/// Runs `git` once per main repo that has worktrees, and a few times per prunable entry.
-pub(crate) fn worktree_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
+/// Runs `git` once per main repo that has worktrees, and a few times per prunable entry, with
+/// the program and the cancel flag of `steps`.
+pub(crate) fn worktree_candidates(
+    tree: &Tree,
+    rules: &[Rule],
+    config: &Config,
+    steps: &Steps<'_>,
+) -> Vec<Candidate> {
     let prunable = rules.iter().find(|r| r.id == PRUNABLE_RULE);
     let orphan = rules.iter().find(|r| r.id == ORPHAN_RULE);
     if prunable.is_none() && orphan.is_none() {
@@ -89,7 +95,7 @@ pub(crate) fn worktree_candidates(tree: &Tree, rules: &[Rule], config: &Config) 
         }
     }
     if let Some(rule) = prunable {
-        for admin in mains.values().flat_map(|m| prunable_entries(m)) {
+        for admin in mains.values().flat_map(|m| prunable_entries(m, steps)) {
             let size = scan(&admin).map_or(0, |t| t.nodes[0].size);
             if let Some(mut c) = Candidate::new(admin, size, rule, None) {
                 c.marker = Some("gitdir".into());
@@ -169,8 +175,9 @@ fn parse_porcelain(out: &[u8]) -> Vec<Entry> {
 
 /// The worktree entries of the main repo `git_dir` that `git worktree prune` removes and
 /// that pass every safety check. An older Git without `prunable` in its output gives none.
-fn prunable_entries(git_dir: &Path) -> Vec<PathBuf> {
+fn prunable_entries(git_dir: &Path, steps: &Steps<'_>) -> Vec<PathBuf> {
     let Some(out) = git(
+        steps,
         "--git-dir",
         git_dir,
         &["worktree", "list", "--porcelain", "-z"],
@@ -182,7 +189,7 @@ fn prunable_entries(git_dir: &Path) -> Vec<PathBuf> {
         .filter(|e| e.prunable && !e.locked)
         .filter_map(|e| {
             let admin = entry_folder(git_dir, &e.path)?;
-            (!blocked(git_dir, &admin, &e)).then_some(admin)
+            (!blocked(git_dir, &admin, &e, steps)).then_some(admin)
         })
         .collect()
 }
@@ -202,12 +209,13 @@ fn entry_folder(git_dir: &Path, path: &Path) -> Option<PathBuf> {
 /// True when pruning the entry could lose work: a lock, an operation in progress, commits
 /// that no remote has, or, when the folder still exists, changes, untracked files, or
 /// submodule changes. A failed check counts as blocked.
-fn blocked(git_dir: &Path, admin: &Path, entry: &Entry) -> bool {
+fn blocked(git_dir: &Path, admin: &Path, entry: &Entry, steps: &Steps<'_>) -> bool {
     if admin.join("locked").exists() || OPERATIONS.iter().any(|f| admin.join(f).exists()) {
         return true;
     }
     let unpushed = entry.head.as_deref().and_then(|head| {
         git(
+            steps,
             "--git-dir",
             git_dir,
             &["rev-list", "--count", head, "--not", "--remotes"],
@@ -218,6 +226,7 @@ fn blocked(git_dir: &Path, admin: &Path, entry: &Entry) -> bool {
     }
     entry.path.exists()
         && git(
+            steps,
             "-C",
             &entry.path,
             &[
@@ -231,23 +240,25 @@ fn blocked(git_dir: &Path, admin: &Path, entry: &Entry) -> bool {
         .is_none_or(|status| !status.is_empty())
 }
 
-/// The output of `git <flag> <dir> <args>`, or `None` when git fails.
-fn git(flag: &str, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = crate::git_command(Command::new("git"))
-        .arg(flag)
-        .arg(dir)
-        .args(args.iter().map(OsStr::new))
-        .output()
-        .ok()?;
-    out.status.success().then_some(out.stdout)
+/// The output of `git <flag> <dir> <args>`, or `None` when git fails, runs past the time limit,
+/// or the cancel flag of `steps` is set.
+fn git(steps: &Steps<'_>, flag: &str, dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut cmd = crate::git_command((steps.git)());
+    cmd.arg(flag).arg(dir).args(args.iter().map(OsStr::new));
+    run_until(cmd, GIT_TIMEOUT, steps.cancel)
+        .ok()
+        .map(String::into_bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::clean::{clean, project_candidates, run_clean_cmd};
+    use crate::measure::NEVER;
     use crate::{Method, rules::builtin_rules};
     use std::fs;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn run(dir: &Path, args: &[&str]) {
         let status = Command::new("git")
@@ -311,6 +322,103 @@ mod tests {
         assert!(main.join(".git/worktrees/locked").exists());
         assert!(main.join(".git/worktrees/kept").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A repo with two prunable entries whose commits a remote has: `gone`, without its folder,
+    /// and `bare`, whose folder lost its `.git` file. Returns the git dir of the main repo.
+    fn prunable_repo(dir: &Path) -> PathBuf {
+        let _ = fs::remove_dir_all(dir);
+        fs::create_dir_all(dir).unwrap();
+        run(dir, &["init", "-q", "main"]);
+        run(dir, &["init", "-q", "--bare", "remote.git"]);
+        let main = dir.join("main");
+        run(&main, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        run(&main, &["remote", "add", "origin", "../remote.git"]);
+        run(&main, &["push", "-q", "origin", "HEAD:main"]);
+        for wt in ["gone", "bare"] {
+            run(
+                &main,
+                &["worktree", "add", "-q", "--detach", &format!("../{wt}")],
+            );
+        }
+        fs::remove_dir_all(dir.join("gone")).unwrap();
+        fs::remove_file(dir.join("bare/.git")).unwrap();
+        main.join(".git")
+    }
+
+    /// A `git` that runs `body` for the git subcommand `sub` and the real git for the others.
+    fn fake_git(dir: &Path, sub: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(format!("git-{sub}"));
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ncase \"$*\" in *\" {sub} \"*) {body};; esac\nexec git \"$@\"\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    fn prunable_with(git_dir: &Path, git: &Path, cancel: &AtomicBool) -> Vec<PathBuf> {
+        let make = || Command::new(git);
+        let steps = Steps {
+            cancel,
+            git: &make,
+            ..Steps::plain()
+        };
+        prunable_entries(git_dir, &steps)
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("dclean-wt-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn worktree_git_fails_rev_list_blocks_the_entry() {
+        let dir = temp("a");
+        let git_dir = prunable_repo(&dir);
+        let real = prunable_with(&git_dir, Path::new("git"), &NEVER);
+        let failed = prunable_with(&git_dir, &fake_git(&dir, "rev-list", "exit 1"), &NEVER);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(real.len(), 1, "{real:?}");
+        assert!(real[0].ends_with("worktrees/gone"));
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    #[test]
+    fn worktree_git_fails_status_blocks_the_entry() {
+        let dir = temp("b");
+        let git_dir = prunable_repo(&dir);
+        let printed = prunable_with(&git_dir, &fake_git(&dir, "status", "exit 0"), &NEVER);
+        let failed = prunable_with(&git_dir, &fake_git(&dir, "status", "exit 1"), &NEVER);
+        fs::remove_dir_all(&dir).unwrap();
+
+        // An empty status lets `bare` through, so only the failure blocks it.
+        assert_eq!(printed.len(), 2, "{printed:?}");
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert!(failed[0].ends_with("worktrees/gone"));
+    }
+
+    #[test]
+    fn worktree_git_fails_past_the_cancel_blocks_the_entry() {
+        let dir = temp("c");
+        let git_dir = prunable_repo(&dir);
+        let git = fake_git(&dir, "rev-list", "exec sleep 5");
+        let cancel = AtomicBool::new(false);
+        let begin = std::time::Instant::now();
+        let found = std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            prunable_with(&git_dir, &git, &cancel)
+        });
+        let waited = begin.elapsed();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(found.is_empty(), "{found:?}");
+        assert!(waited.as_secs() < 2, "git ran {waited:?}");
     }
 
     #[test]

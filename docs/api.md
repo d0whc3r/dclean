@@ -32,7 +32,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | --- | --- | --- | --- |
 | `get_state` | none | `AppState` | The current root, the scan status, and the summary of the last scan. |
 | `start_scan` | `{ root: string \| null }` | `null` | Starts a scan in the background (the config root when `null`). A running scan is cancelled, and the new scan reads the tree only after the old one stopped, so one scan works at a time. Progress comes as events. |
-| `cancel_scan` | none | `null` | Stops the running scan in any phase: a running `git ls-files` of the artifact guard or a container engine CLI is killed, and a measure stops. `scan_ended` with `outcome: 'cancelled'` follows within about 1 s. |
+| `cancel_scan` | none | `null` | Stops the running scan in any phase: a running `git` of the artifact guard or of the worktree finder, a container engine CLI, or the `tmutil` snapshot count is killed, and a measure stops. A scan runs on its own thread pool, so another job, such as a duplicate search, cannot delay it or its cancel. When the system cannot make that pool, the scan logs it and runs on the shared pool. `scan_ended` with `outcome: 'cancelled'` follows within about 1 s. |
 | `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. A folder that a cleanup removed from disk after the scan is left out. |
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
 | `entry_at` | `{ path: string }` | `TreeEntry` | The entry of a path in the last scan (`~` expands). A path outside the last scan is an error. The Explorer opens `/explorer?path=` with it. |

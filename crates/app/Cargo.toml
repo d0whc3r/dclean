@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 dclean-apps.workspace = true
 dclean-core.workspace = true
+rayon.workspace = true
 rusqlite.workspace = true
 rustix.workspace = true
 serde.workspace = true

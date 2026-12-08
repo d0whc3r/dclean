@@ -119,7 +119,7 @@ impl Guard {
 }
 
 /// The longest wait for `git ls-files` in one repository.
-const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The tracked paths that a guard keeps as examples.
 const EXAMPLES: usize = 3;
 /// The lock file of a Cargo build in `<target>/[<triple>/]<profile>/`, held with `flock`:
