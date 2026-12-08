@@ -146,7 +146,7 @@ fn listed(apps: Vec<InstalledApp>, sizes: &[AppSize], args: &ListArgs) -> Vec<Li
 
 fn print_plan(plan: &Plan) {
     let app = &plan.app;
-    println!(
+    println_clean!(
         "{} {}({}, {})",
         app.name,
         app.version
@@ -156,19 +156,19 @@ fn print_plan(plan: &Plan) {
         lower(app.source)
     );
     for i in &plan.items {
-        println!(
+        println_clean!(
             "{:>10}  {:<6} {:<4} {}",
             format_size(i.size),
             lower(i.confidence),
             if i.needs_root { "root" } else { "" },
-            i.path.display()
+            dclean_app::clean_line(&i.path.to_string_lossy())
         );
     }
     if let Some(cmd) = &plan.command {
-        println!("The package manager removes the app: {cmd}");
+        println_clean!("The package manager removes the app: {cmd}");
     }
     if plan.running {
-        println!("{} is running: quit it before the uninstall.", app.name);
+        println_clean!("{} is running: quit it before the uninstall.", app.name);
     }
 }
 
@@ -179,12 +179,17 @@ pub fn run(app: &App, action: AppsAction) -> Result<()> {
             if args.json {
                 return print_json(&serde_json::json!({ "apps": rows }));
             }
-            println!(
+            println_clean!(
                 "{:<40} {:<8} {:<6} {:>10} {:>10} {:>10}  NAME",
-                "ID", "KIND", "SCOPE", "APP", "LEFTOVERS", "TOTAL"
+                "ID",
+                "KIND",
+                "SCOPE",
+                "APP",
+                "LEFTOVERS",
+                "TOTAL"
             );
             for r in rows {
-                println!(
+                println_clean!(
                     "{:<40} {:<8} {:<6} {:>10} {:>10} {:>10}  {}",
                     r.app.id,
                     lower(r.app.source),
@@ -250,8 +255,10 @@ pub fn run(app: &App, action: AppsAction) -> Result<()> {
                     return;
                 }
                 match &j.error {
-                    None => println!("moved to the Trash  {}", j.path),
-                    Some(e) => eprintln!("{}: {e}", j.path),
+                    None => {
+                        println_clean!("moved to the Trash  {}", dclean_app::clean_line(&j.path))
+                    }
+                    Some(e) => eprintln_clean!("{}: {e}", dclean_app::clean_line(&j.path)),
                 }
             });
             if json {

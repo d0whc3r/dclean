@@ -1,13 +1,12 @@
 //! The MCP tab: the `[mcp]` settings and their keys, the usage stats, and the recent tool calls.
 
-use dclean_app::{McpCall, McpStats, McpStatus};
+use dclean_app::{McpCall, McpStats, McpStatus, clean_line};
 use dclean_core::format_size;
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Text};
 
 use crate::model::{Confirm, Effect, Model, Pending};
 use crate::overview::sparkline;
-use crate::ui::clean;
 
 /// What the MCP tab shows.
 #[derive(Debug, Clone)]
@@ -100,7 +99,7 @@ pub fn mcp_text(m: &Model) -> Text<'static> {
     if let Some(last) = &stats.last_call {
         lines.push(Line::from(format!(
             "Last call:   {} at {}, {}",
-            clean(&last.tool),
+            clean_line(&last.tool),
             time(&last.at),
             if last.ok { "ok" } else { "failed" }
         )));
@@ -117,7 +116,7 @@ pub fn mcp_text(m: &Model) -> Text<'static> {
     for t in &stats.tools {
         lines.push(Line::from(format!(
             "  {:<16} {:>5} calls {:>4} failed {:>10}  last {}",
-            clean(&t.tool),
+            clean_line(&t.tool),
             t.calls,
             t.errors,
             format_size(t.trashed_bytes),
@@ -130,13 +129,13 @@ pub fn mcp_text(m: &Model) -> Text<'static> {
         let line = Line::from(format!(
             "  {}  {:<16} {}  {}",
             time(&call.at),
-            clean(&call.tool),
+            clean_line(&call.tool),
             if call.ok { "ok    " } else { "failed" },
-            clean(&call.args)
+            clean_line(&call.args)
         ));
         lines.push(if call.ok { line } else { line.red() });
         if let Some(error) = &call.error {
-            lines.push(Line::from(format!("      {}", clean(error))).dim());
+            lines.push(Line::from(format!("      {}", clean_line(error))).dim());
         }
     }
     Text::from(lines)

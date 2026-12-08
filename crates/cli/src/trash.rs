@@ -42,9 +42,9 @@ pub fn run(app: &App, action: TrashAction) -> Result<()> {
             if json {
                 return print_json(&status);
             }
-            println!("{}", describe(&status));
+            println_clean!("{}", describe(&status));
             for dir in &status.dirs {
-                println!("  {dir}");
+                println_clean!("  {dir}");
             }
         }
         TrashAction::Empty { yes, dry_run, json } => {
@@ -61,7 +61,7 @@ pub fn run(app: &App, action: TrashAction) -> Result<()> {
                 if json {
                     return print_json(&report(0));
                 }
-                println!("{}", describe(&status));
+                println_clean!("{}", describe(&status));
                 return Ok(());
             }
             let question = format!(
@@ -85,7 +85,7 @@ pub fn run(app: &App, action: TrashAction) -> Result<()> {
             if json {
                 return print_json(&report(job.freed_bytes));
             }
-            println!("Emptied the Trash: freed {}", format_size(job.freed_bytes));
+            println_clean!("Emptied the Trash: freed {}", format_size(job.freed_bytes));
         }
     }
     Ok(())

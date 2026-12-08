@@ -15,7 +15,7 @@ A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rule
 | --- | --- | --- | --- |
 | `id` | string | yes | The unique id. A rule with the id of an earlier rule replaces it. |
 | `name` | string | yes | The name in the UI. |
-| `description` | string | no | What the other fields cannot say. The rule details show it after the text that dclean builds from the fields. |
+| `description` | string | no | What the other fields cannot say. The rule details show it after the text that dclean builds from the fields. At most 500 characters. |
 | `ecosystem` | string | no | The group in the UI, for example `js`, `rust`, or `python`. A built-in rule has the name of its file. |
 | `safety` | string | yes | `safe`, `caution`, or `dangerous`. Read [the safety model](/dclean/concepts/safety/). |
 | `markers` | list of strings | project rule | Names of entries next to the artifact. `*.ext` matches a name ending. |

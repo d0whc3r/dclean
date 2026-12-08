@@ -1,3 +1,19 @@
+// The print macros of the CLI: each sends the whole text through `clean_text`, so a rule, a
+// package, or a file name cannot drive the terminal. JSON output keeps `println!`: serde
+// escapes control characters already.
+macro_rules! println_clean {
+    ($($arg:tt)*) => { println!("{}", dclean_app::clean_text(&format!($($arg)*))) };
+}
+macro_rules! print_clean {
+    ($($arg:tt)*) => { print!("{}", dclean_app::clean_text(&format!($($arg)*))) };
+}
+macro_rules! eprintln_clean {
+    ($($arg:tt)*) => { eprintln!("{}", dclean_app::clean_text(&format!($($arg)*))) };
+}
+macro_rules! eprint_clean {
+    ($($arg:tt)*) => { eprint!("{}", dclean_app::clean_text(&format!($($arg)*))) };
+}
+
 mod alerts;
 mod analysis;
 mod apps;
@@ -269,13 +285,17 @@ fn err(e: AppError) -> anyhow::Error {
 
 fn print_clean_item(path: &str, is_trash: bool, bytes: u64, error: Option<&str>) {
     match error {
-        None if is_trash => println!(
+        None if is_trash => println_clean!(
             "moved {} to Trash (pending empty)  {}",
             format_size(bytes),
-            path
+            dclean_app::clean_line(path)
         ),
-        None => println!("freed {}  {}", format_size(bytes), path),
-        Some(e) => eprintln!("{path}: {e}"),
+        None => println_clean!(
+            "freed {}  {}",
+            format_size(bytes),
+            dclean_app::clean_line(path)
+        ),
+        Some(e) => eprintln_clean!("{}: {e}", dclean_app::clean_line(path)),
     }
 }
 
@@ -308,7 +328,7 @@ fn confirm(question: &str) -> Result<bool> {
     if !std::io::stdin().is_terminal() {
         bail!("{question}: no terminal to ask, add --yes to confirm");
     }
-    eprint!("{question} [y/N] ");
+    eprint_clean!("{question} [y/N] ");
     std::io::stderr().flush()?;
     let mut answer = String::new();
     std::io::stdin().lock().read_line(&mut answer)?;
@@ -323,7 +343,7 @@ fn open_browser(url: &str) {
         "xdg-open"
     };
     if let Err(e) = std::process::Command::new(opener).arg(url).spawn() {
-        eprintln!("cannot open the browser with {opener}: {e}");
+        eprintln_clean!("cannot open the browser with {opener}: {e}");
     }
 }
 
@@ -413,8 +433,8 @@ fn clean_paths_sync(
 fn run_command_sync(app: &App, c: &dclean_app::Candidate, json: bool) -> Result<CleanItemReport> {
     let out = app.run_clean_command(&c.path).map_err(err)?;
     if !json {
-        print!("{}", out.stdout);
-        eprint!("{}", out.stderr);
+        print_clean!("{}", out.stdout);
+        eprint_clean!("{}", out.stderr);
     }
     let remaining = app
         .list_candidates()
@@ -468,7 +488,7 @@ fn main() -> ExitCode {
     if json {
         let _ = print_json(&serde_json::json!({ "error": { "message": format!("{e:#}") } }));
     } else {
-        eprintln!("Error: {e:?}");
+        eprintln_clean!("Error: {e:?}");
     }
     ExitCode::FAILURE
 }
@@ -540,32 +560,32 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 return print_json(&body);
             }
-            println!(
+            println_clean!(
                 "{}  {}  ({} entries, {} unreadable)",
                 format_size(summary.total_bytes),
                 state.root,
                 summary.entries,
                 summary.unreadable
             );
-            print!("{}", format_unreadable(&summary));
+            print_clean!("{}", format_unreadable(&summary));
             match &at {
-                Some(at) => println!(
+                Some(at) => println_clean!(
                     "\nBiggest entries in {} ({}):",
                     at.display(),
                     format_size(shown.size)
                 ),
-                None => println!("\nBiggest entries:"),
+                None => println_clean!("\nBiggest entries:"),
             }
             for e in entries {
-                println!(
+                println_clean!(
                     "{:>10}  {}{}",
                     format_size(e.size),
-                    e.name,
+                    dclean_app::clean_line(&e.name),
                     if e.is_dir { "/" } else { "" }
                 );
             }
 
-            println!(
+            println_clean!(
                 "\nCleanable artifacts: {} in {} directories",
                 format_size(summary.cleanable_bytes),
                 summary.candidates
@@ -574,20 +594,20 @@ fn run(cli: Cli) -> Result<()> {
                 print_groups(&groups);
             } else {
                 if !candidates.is_empty() {
-                    println!("{}  {:<9} {:<14} path", size_header(), "safety", "rule");
+                    println_clean!("{}  {:<9} {:<14} path", size_header(), "safety", "rule");
                 }
                 for c in candidates {
-                    println!(
+                    println_clean!(
                         "{}  {:<9} {:<14} {}",
                         size_columns(&c),
                         safety(c.safety),
                         c.rule_id,
-                        c.path
+                        dclean_app::clean_line(&c.path)
                     );
                 }
             }
             if !alerts.is_empty() {
-                print!("\nAlerts:\n{}", alerts::format_alerts(&alerts));
+                print_clean!("\nAlerts:\n{}", alerts::format_alerts(&alerts));
             }
         }
         Command::Clean {
@@ -609,7 +629,7 @@ fn run(cli: Cli) -> Result<()> {
             let candidates = apply_filters(candidates, &filters);
             if !json {
                 for s in &skipped {
-                    println!("skipped  {}: {}", s.path, s.reason);
+                    println_clean!("skipped  {}: {}", dclean_app::clean_line(&s.path), s.reason);
                 }
             }
             let groups = group_by.map(|mode| group_candidates(&candidates, mode));
@@ -671,7 +691,7 @@ fn run(cli: Cli) -> Result<()> {
                 if let Some(groups) = groups {
                     print_groups(&groups);
                 } else {
-                    println!(
+                    println_clean!(
                         "{}  {:<9} {:<8} {:<14} path",
                         size_header(),
                         "safety",
@@ -679,17 +699,17 @@ fn run(cli: Cli) -> Result<()> {
                         "rule"
                     );
                     for c in &candidates {
-                        println!(
+                        println_clean!(
                             "{}  {:<9} {:<8} {:<14} {}",
                             size_columns(c),
                             safety(c.safety),
                             apps::lower(plan_action(c)),
                             c.rule_id,
-                            c.path
+                            dclean_app::clean_line(&c.path)
                         );
                     }
                 }
-                println!(
+                println_clean!(
                     "dry-run: {} {}, disk {}, logical {}, reclaimable {}",
                     selection.count,
                     if selection.count == 1 {
@@ -710,12 +730,12 @@ fn run(cli: Cli) -> Result<()> {
                     print_groups(groups);
                 } else {
                     for c in &candidates {
-                        println!(
+                        println_clean!(
                             "{:>10}  {:<9} {:<14} {}",
                             format_size(c.size),
                             safety(c.safety),
                             c.rule_id,
-                            c.path
+                            dclean_app::clean_line(&c.path)
                         );
                     }
                 }
@@ -728,7 +748,7 @@ fn run(cli: Cli) -> Result<()> {
                         .map_err(err)?;
                     ignored.push(c.path.clone());
                     if !json {
-                        println!("ignored  {}", c.path);
+                        println_clean!("ignored  {}", dclean_app::clean_line(&c.path));
                     }
                 }
                 if json {
@@ -822,7 +842,7 @@ fn run(cli: Cli) -> Result<()> {
                     std::process::exit(1);
                 }
             } else {
-                println!(
+                println_clean!(
                     "Freed immediately: {}  Moved to Trash (pending empty): {}  Remaining reclaimable: {}",
                     format_size(freed_bytes),
                     format_size(trashed_bytes),
@@ -849,15 +869,15 @@ fn run(cli: Cli) -> Result<()> {
                     }
                     _ => format_size(c.size),
                 };
-                println!(
+                println_clean!(
                     "{:>10}  {:<9} {:<22} {}",
                     size,
                     safety(c.safety),
                     c.rule_id,
-                    c.path
+                    dclean_app::clean_line(&c.path)
                 );
             }
-            println!(
+            println_clean!(
                 "Reclaimable in caches: {} ({} caches)",
                 format_size(reclaimable_bytes),
                 caches.len()
@@ -886,7 +906,7 @@ fn run(cli: Cli) -> Result<()> {
                 } else {
                     r.paths.join(", ")
                 };
-                println!(
+                println_clean!(
                     "{:<22} {:<3} {:<9} {:<8} {:>4} {:>10}  {}",
                     r.id,
                     if r.enabled { "on" } else { "off" },
@@ -921,14 +941,14 @@ fn run(cli: Cli) -> Result<()> {
                 return print_json(&serde_json::json!({ "history": history }));
             }
             for h in history {
-                println!(
+                println_clean!(
                     "{}  {:<7} {:>10}  {:<6}  {:<9}  {}{}",
                     h.at,
                     format!("{:?}", h.method).to_lowercase(),
                     format_size(h.freed_bytes),
                     if h.ok { "ok" } else { "failed" },
                     format!("{:?}", h.safety).to_lowercase(),
-                    h.path,
+                    dclean_app::clean_line(&h.path),
                     h.command.map(|c| format!("  $ {c}")).unwrap_or_default()
                 );
             }
@@ -940,7 +960,7 @@ fn run(cli: Cli) -> Result<()> {
             if json {
                 return print_json(&report);
             }
-            println!("{}", format_df_report(&report));
+            println_clean!("{}", format_df_report(&report));
         }
         Command::Diff { path, json } => {
             let arg = path.map(|p| p.to_string_lossy().into_owned());
@@ -948,7 +968,7 @@ fn run(cli: Cli) -> Result<()> {
             if json {
                 return print_json(&diff);
             }
-            print!("{}", format_scan_diff(&diff));
+            print_clean!("{}", format_scan_diff(&diff));
         }
         Command::Alerts { action } => alerts::run(&app, &config, &dir, action)?,
         Command::Report(args) => report::run(&app, args)?,
@@ -958,7 +978,7 @@ fn run(cli: Cli) -> Result<()> {
             action: Some(action),
         } => mcp::run(action)?,
         Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
-            println!("dclean web: {url}");
+            println_clean!("dclean web: {url}");
             if !no_open {
                 open_browser(url);
             }
@@ -972,9 +992,9 @@ fn run(cli: Cli) -> Result<()> {
             )?;
         }
         Command::Config { action } => match action {
-            ConfigAction::Path => println!("{}", dir.display()),
-            ConfigAction::Init => println!("{}", dclean_core::init_config(&dir)?.display()),
-            ConfigAction::Show => print!("{}", toml::to_string_pretty(&config)?),
+            ConfigAction::Path => println_clean!("{}", dir.display()),
+            ConfigAction::Init => println_clean!("{}", dclean_core::init_config(&dir)?.display()),
+            ConfigAction::Show => print_clean!("{}", toml::to_string_pretty(&config)?),
             ConfigAction::Protect { path } => {
                 app.exclude_path(&absolute(&path)?, ExcludeKind::Protect)
                     .map_err(err)?;

@@ -24,7 +24,7 @@ pub fn scan(config: Config, dir: PathBuf, path: Option<String>) -> Result<()> {
     );
     let handler = app.clone();
     if let Err(e) = crate::jobs::on_ctrl_c(move || handler.cancel_scan()) {
-        eprintln!("Ctrl-C cannot cancel the scan: {e}");
+        eprintln_clean!("Ctrl-C cannot cancel the scan: {e}");
     }
     let result = app.scan(path);
     let mut state = app.get_state();

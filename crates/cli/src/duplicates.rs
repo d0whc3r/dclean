@@ -71,7 +71,7 @@ pub fn run(app: &App, args: DuplicatesArgs) -> Result<()> {
         .sum();
     if !args.json {
         for path in &paths {
-            println!("will move  {path}");
+            println_clean!("will move  {}", dclean_app::clean_line(path));
         }
     }
     let question = format!(
@@ -95,8 +95,8 @@ pub fn run(app: &App, args: DuplicatesArgs) -> Result<()> {
             return;
         }
         match &j.error {
-            None => println!("moved to the Trash  {}", j.path),
-            Some(e) => eprintln!("{}: {e}", j.path),
+            None => println_clean!("moved to the Trash  {}", dclean_app::clean_line(&j.path)),
+            Some(e) => eprintln_clean!("{}: {e}", dclean_app::clean_line(&j.path)),
         }
     });
     if args.json {
@@ -144,13 +144,13 @@ fn print_found(found: &Duplicates) {
         .iter()
         .map(|g| g.len * (g.files.len() as u64 - 1))
         .sum();
-    println!(
+    println_clean!(
         "{} groups of duplicate files, {} to reclaim",
         found.groups.len(),
         format_size(wasted)
     );
     for group in &found.groups {
-        println!(
+        println_clean!(
             "\n{} x {}  sha256 {}",
             format_size(group.len),
             group.files.len(),
@@ -158,23 +158,26 @@ fn print_found(found: &Duplicates) {
         );
         for file in &group.files {
             let role = if file.reference { "  (reference)" } else { "" };
-            println!("  {}{role}", file.path.display());
+            println_clean!(
+                "  {}{role}",
+                dclean_app::clean_line(&file.path.to_string_lossy())
+            );
         }
     }
     if !found.hard_links.is_empty() {
-        println!("\nHard links (one copy on disk, no space to reclaim)");
+        println_clean!("\nHard links (one copy on disk, no space to reclaim)");
         for set in &found.hard_links {
-            println!("\n{} x {}", format_size(set.len), set.paths.len());
+            println_clean!("\n{} x {}", format_size(set.len), set.paths.len());
             for path in &set.paths {
-                println!("  {}", path.display());
+                println_clean!("  {}", dclean_app::clean_line(&path.to_string_lossy()));
             }
         }
     }
     if found.errors > 0 {
-        eprintln!("{} entries could not be read", found.errors);
+        eprintln_clean!("{} entries could not be read", found.errors);
     }
     if found.changed > 0 {
-        eprintln!("{} files changed while they were read", found.changed);
+        eprintln_clean!("{} files changed while they were read", found.changed);
     }
 }
 

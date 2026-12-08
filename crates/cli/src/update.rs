@@ -41,17 +41,17 @@ pub fn run(args: UpdateArgs) -> Result<()> {
     let tag = latest_tag(&agent)?;
     let latest = tag_version(&tag)?;
     if latest <= current {
-        println!("dclean {current} is the latest version.");
+        println_clean!("dclean {current} is the latest version.");
         return Ok(());
     }
     if args.check {
-        println!(
+        println_clean!(
             "dclean {latest} is available. You have {current}. Run `dclean update` to install it."
         );
         return Ok(());
     }
     install(&agent, &tag)?;
-    println!("Updated dclean from {current} to {latest}.");
+    println_clean!("Updated dclean from {current} to {latest}.");
     Ok(())
 }
 
@@ -90,7 +90,7 @@ fn install(agent: &ureq::Agent, tag: &str) -> Result<()> {
     fs::create_dir_all(&work)?;
     let result = download_and_replace(agent, tag, &work);
     if let Err(e) = fs::remove_dir_all(&work) {
-        eprintln!("dclean: cannot remove {}: {e}", work.display());
+        eprintln_clean!("dclean: cannot remove {}: {e}", work.display());
     }
     result
 }
@@ -99,7 +99,7 @@ fn download_and_replace(agent: &ureq::Agent, tag: &str, work: &Path) -> Result<(
     let name = format!("dclean-{tag}-{TARGET}");
     let url = format!("https://github.com/{REPO}/releases/download/{tag}/{name}.tar.gz");
     let archive = work.join(format!("{name}.tar.gz"));
-    println!("Downloading {url}");
+    println_clean!("Downloading {url}");
     let mut body = agent
         .get(&url)
         .call()

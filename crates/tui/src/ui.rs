@@ -1,8 +1,8 @@
-//! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
+//! Draws the [`Model`]. Every name from the disk goes through [`clean_line`] first.
 
 use dclean_app::{
     Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind, ScanOutcome,
-    ScanPhase,
+    ScanPhase, clean_line,
 };
 use dclean_apps::{PartialReason, Plan, Scope};
 use dclean_core::{
@@ -34,14 +34,6 @@ const ASCII_BORDER: border::Set = border::Set {
     horizontal_top: "-",
     horizontal_bottom: "-",
 };
-
-/// Replaces each control character with `?`, so a file name cannot move the cursor or change
-/// the colors of the terminal.
-pub fn clean(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
-}
 
 /// The first visible row of a list of `height` rows, so the selected row stays on screen.
 pub fn offset(selected: usize, height: u16) -> usize {
@@ -87,7 +79,7 @@ impl Model {
             Some(home) if path.starts_with(home.as_str()) => format!("~{}", &path[home.len()..]),
             _ => path.to_owned(),
         };
-        clean(&short)
+        clean_line(&short)
     }
 
     fn bar(&self, part: u64, whole: u64, width: usize) -> String {
@@ -159,7 +151,7 @@ fn volume_label(mount: &str) -> String {
         return "/".into();
     }
     let last = mount.rsplit('/').find(|s| !s.is_empty()).unwrap_or(mount);
-    clean(last)
+    clean_line(last)
 }
 
 const BRAND: &str = " dclean ";
@@ -238,9 +230,14 @@ fn disk_status_span(m: &Model, room: usize) -> Option<Span<'static>> {
 
 fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
     let left = if let Some(msg) = &m.message {
-        Line::from(format!(" ! {}", clean(msg))).bold().yellow()
+        Line::from(format!(" ! {}", clean_line(msg)))
+            .bold()
+            .yellow()
     } else if m.filtering {
-        Line::from(format!(" /{}_  Enter keep  Esc clear", clean(&m.filter)))
+        Line::from(format!(
+            " /{}_  Enter keep  Esc clear",
+            clean_line(&m.filter)
+        ))
     } else {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
@@ -353,7 +350,7 @@ fn overview_rows(m: &Model) -> Vec<Line<'static>> {
                 "By ecosystem (Enter opens Cleanup):",
                 format!(
                     "  {:<10} {} {:>10}",
-                    clean(key),
+                    clean_line(key),
                     m.bar(artifacts + caches, max, 16),
                     format_size(artifacts + caches)
                 ),
@@ -381,7 +378,7 @@ fn overview_rows(m: &Model) -> Vec<Line<'static>> {
 fn alert_line(m: &Model, a: &Alert) -> String {
     let scope = match (&a.key, a.scope) {
         (Some(key), AlertScope::Project) => format!("project {}", m.path(key)),
-        (Some(key), _) => format!("ecosystem {}", clean(key)),
+        (Some(key), _) => format!("ecosystem {}", clean_line(key)),
         (None, AlertScope::Total) => "total".into(),
         (None, _) => "cleanable".into(),
     };
@@ -395,7 +392,7 @@ fn alert_line(m: &Model, a: &Alert) -> String {
     .join(" or ");
     format!(
         "{}  {scope}  {} -> {}  (threshold {threshold})",
-        clean(&a.rule_id),
+        clean_line(&a.rule_id),
         format_size(a.baseline),
         format_size(a.current)
     )
@@ -411,7 +408,7 @@ fn advice(m: &Model, r: &Recommendation) -> String {
         RecommendationKind::Failing => {
             format!(
                 "failing    rule {} failed {} times",
-                clean(&r.subject),
+                clean_line(&r.subject),
                 r.count
             )
         }
@@ -481,7 +478,7 @@ fn overview(m: &Model) -> Text<'static> {
         lines.push(
             Line::from(format!(
                 "! Scan failed: {}. Press r to scan again.",
-                clean(e)
+                clean_line(e)
             ))
             .red(),
         );
@@ -575,7 +572,7 @@ fn overview(m: &Model) -> Text<'static> {
             lines.push(Line::from(format!(
                 "  {:>10}  {:<10} {}",
                 format_size(c.size),
-                clean(&c.rule_name),
+                clean_line(&c.rule_name),
                 m.path(&c.path)
             )));
         }
@@ -592,22 +589,22 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
     let filter = if m.filter.is_empty() {
         String::new()
     } else {
-        format!(" filter: {}", clean(&m.filter))
+        format!(" filter: {}", clean_line(&m.filter))
     };
     let narrow = area.width < 60;
     let (title, header, widths, rows): (String, Vec<&str>, Vec<Constraint>, Vec<Vec<Cell>>) =
         match m.tab {
             Tab::Explorer => {
-                let crumbs: Vec<String> = m.crumbs.iter().map(|c| clean(&c.name)).collect();
+                let crumbs: Vec<String> = m.crumbs.iter().map(|c| clean_line(&c.name)).collect();
                 let parent = m.crumbs.last().map_or(0, |c| c.size);
                 let rows = visible
                     .iter()
                     .map(|&i| {
                         let e = &m.entries[i];
                         let name = if e.is_dir {
-                            format!("{}/", clean(&e.name))
+                            format!("{}/", clean_line(&e.name))
                         } else {
-                            clean(&e.name)
+                            clean_line(&e.name)
                         };
                         let clean_bytes = if e.cleanable_bytes > 0 {
                             format!("{} *", format_size(e.cleanable_bytes))
@@ -709,7 +706,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                     ));
                                 }
                                 cells.push(Cell::from(
-                                    Span::from(format!("{chevron} {}", clean(&label))).bold(),
+                                    Span::from(format!("{chevron} {}", clean_line(&label))).bold(),
                                 ));
                                 cells
                             }
@@ -728,7 +725,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                                 if !narrow {
                                     cells.push(Cell::from(reclaim(c)));
                                     cells.push(Cell::from(Span::from(word).fg(color)));
-                                    cells.push(Cell::from(clean(&c.rule_name)));
+                                    cells.push(Cell::from(clean_line(&c.rule_name)));
                                 }
                                 cells.push(Cell::from(format!(
                                     "  {}{}",
@@ -757,7 +754,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                             if !narrow {
                                 cells.push(Cell::from(reclaim(c)));
                                 cells.push(Cell::from(Span::from(word).fg(color)));
-                                cells.push(Cell::from(clean(&c.rule_name)));
+                                cells.push(Cell::from(clean_line(&c.rule_name)));
                             }
                             cells.push(Cell::from(format!("{}{}", m.path(&c.path), guard_tag(c))));
                             cells
@@ -814,7 +811,7 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                         let (word, color) = safety(r.safety);
                         let mut cells = vec![
                             Cell::from(if r.enabled { "[x]" } else { "[ ]" }),
-                            Cell::from(clean(&r.id)),
+                            Cell::from(clean_line(&r.id)),
                         ];
                         if !narrow {
                             cells.push(Cell::from(origin_word(r.origin)));
@@ -966,12 +963,12 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
     match (m.tab, m.current()) {
         (Tab::Explorer, Some(i)) => {
             let e = &m.entries[i];
-            add("name", clean(&e.name));
+            add("name", clean_line(&e.name));
             add("size", format_size(e.size));
             add("entries", e.descendants.to_string());
             add("cleanable", format_size(e.cleanable_bytes));
             if let Some(eco) = &e.ecosystem {
-                add("candidate", clean(eco));
+                add("candidate", clean_line(eco));
             }
         }
         (Tab::Cleanup, None) if m.is_grouped_cleanup() => {
@@ -985,7 +982,7 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
                 ..
             }) = m.current_cleanup_row()
             {
-                add("group", clean(&label));
+                add("group", clean_line(&label));
                 add("items", indices.len().to_string());
                 add("size", format_size(total_bytes));
                 add(
@@ -996,39 +993,39 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
         }
         (Tab::Cleanup | Tab::Caches, Some(i)) => {
             let c = &m.list()[i];
-            add("rule", clean(&c.rule_name));
+            add("rule", clean_line(&c.rule_name));
             if c.size == 0 && c.size_notes.contains(&SizeNote::CloudOnly) {
                 add("size", "cloud only, no local space".to_owned());
             }
             add("safety", safety(c.safety).0.to_owned());
             add("action", "move to Trash".to_owned());
             if let Some(cmd) = &c.clean_cmd {
-                add("command", clean(cmd));
+                add("command", clean_line(cmd));
             }
-            add("restore", clean(&c.restore));
+            add("restore", clean_line(&c.restore));
             if let Some(why) = c.guard.as_ref().and_then(Guard::describe) {
-                add("guard", clean(&why));
+                add("guard", clean_line(&why));
             }
             add("path", m.path(&c.path));
         }
         (Tab::Rules, Some(i)) => {
             let r = &m.rules.as_deref().unwrap_or_default()[i];
-            add("name", clean(&r.name));
-            add("ecosystem", clean(&r.ecosystem));
+            add("name", clean_line(&r.name));
+            add("ecosystem", clean_line(&r.ecosystem));
             let lines = match &m.rule_details {
                 Some(d) if d.rule.id == r.id => d.lines(),
                 _ => r.detail_lines(),
             };
             for (label, text) in lines {
-                add(label, clean(&text));
+                add(label, clean_line(&text));
             }
         }
         (Tab::Apps, Some(i)) => {
             let a = &m.apps.as_deref().unwrap_or_default()[i];
-            add("name", clean(&a.name));
-            add("id", clean(&a.id));
+            add("name", clean_line(&a.name));
+            add("id", clean_line(&a.id));
             if let Some(v) = &a.version {
-                add("version", clean(v));
+                add("version", clean_line(v));
             }
             add("scope", scope_word(a.scope).to_owned());
             add("path", m.path(&a.path.to_string_lossy()));
@@ -1048,10 +1045,10 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
         (Tab::History, Some(i)) => {
             let h = &m.history.as_deref().unwrap_or_default()[i];
             add("at", h.at.clone());
-            add("rule", clean(&h.rule_id));
+            add("rule", clean_line(&h.rule_id));
             add("result", if h.ok { "ok".into() } else { "failed".into() });
             if let Some(e) = &h.error {
-                add("error", clean(e));
+                add("error", clean_line(e));
             }
             add("path", m.path(&h.path));
         }
@@ -1095,7 +1092,7 @@ fn apps_table<'a>(
             let a = &apps[i];
             let size = m.app_size(a);
             let measured = |bytes: Option<u64>| format!("{:>10}", size_text(bytes));
-            let mut cells = vec![Cell::from(clean(&a.name))];
+            let mut cells = vec![Cell::from(clean_line(&a.name))];
             if !narrow {
                 cells.push(Cell::from(measured(size.and_then(|s| s.app_bytes))));
                 cells.push(Cell::from(measured(size.map(|s| s.leftover_bytes))));
@@ -1159,7 +1156,7 @@ fn partial_text(why: &PartialReason) -> String {
     } else {
         ""
     };
-    format!("{}{next}", clean(&why.to_string()))
+    format!("{}{next}", clean_line(&why.to_string()))
 }
 
 /// The uninstall plan in the details pane: the warning, the items, and the key.
@@ -1169,7 +1166,7 @@ fn plan_lines(m: &Model, plan: &Plan, lines: &mut Vec<Line<'static>>) {
         lines.push(
             Line::from(format!(
                 "! {} is running: quit it first.",
-                clean(&plan.app.name)
+                clean_line(&plan.app.name)
             ))
             .yellow(),
         );
@@ -1191,7 +1188,7 @@ fn plan_lines(m: &Model, plan: &Plan, lines: &mut Vec<Line<'static>>) {
         lines.push(Line::from(format!("Leftovers can be missing: {}", partial_text(why))).dim());
     }
     if let Some(cmd) = &plan.command {
-        lines.push(Line::from(format!("Remove with: {}", clean(cmd))).dim());
+        lines.push(Line::from(format!("Remove with: {}", clean_line(cmd))).dim());
     }
     if plan.app.scope != Scope::System {
         lines.push(Line::from("u moves the high and medium items to the Trash.").dim());
@@ -1228,7 +1225,7 @@ fn render_jobs(frame: &mut Frame, m: &Model, area: Rect) {
                 }
                 JobState::Failed => Span::from(format!(
                     "failed: {}",
-                    clean(j.error.as_deref().unwrap_or(""))
+                    clean_line(j.error.as_deref().unwrap_or(""))
                 ))
                 .red(),
                 JobState::Cancelled => Span::from("cancelled").dim(),
@@ -1322,7 +1319,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 .bold(),
                 Line::from("This deletes them for good. You cannot undo it."),
                 Line::from(format!("Type {DELETE_WORD} and press Enter:")),
-                Line::from(format!("> {}_", clean(&c.typed))).bold(),
+                Line::from(format!("> {}_", clean_line(&c.typed))).bold(),
                 Line::from("Esc cancels.").dim(),
             ],
         ),
@@ -1342,10 +1339,12 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
             vec![
                 Line::from(match origin {
                     RuleOrigin::Override => {
-                        format!("Reset the rule {} to the built-in rule?", clean(id))
+                        format!("Reset the rule {} to the built-in rule?", clean_line(id))
                     }
-                    RuleOrigin::Proposed => format!("Discard the proposed rule {}?", clean(id)),
-                    _ => format!("Delete the rule {}?", clean(id)),
+                    RuleOrigin::Proposed => {
+                        format!("Discard the proposed rule {}?", clean_line(id))
+                    }
+                    _ => format!("Delete the rule {}?", clean_line(id)),
                 }),
                 Line::from("Its file in rules.d goes away."),
                 Line::from(""),
@@ -1360,7 +1359,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 .chain([
                     Line::from("You cannot undo it."),
                     Line::from(format!("Type {DELETE_WORD} and press Enter:")),
-                    Line::from(format!("> {}_", clean(&c.typed))).bold(),
+                    Line::from(format!("> {}_", clean_line(&c.typed))).bold(),
                     Line::from("Esc cancels.").dim(),
                 ])
                 .collect(),
@@ -1570,12 +1569,6 @@ mod tests {
         m.update(Action::Up);
         m.update(Action::Tab(Tab::Overview));
         m
-    }
-
-    #[test]
-    fn sanitize_replaces_control_characters() {
-        assert_eq!(clean("a\u{1b}[31mb\nc\u{7f}"), "a?[31mb?c?");
-        assert_eq!(clean("caf\u{e9}"), "caf\u{e9}");
     }
 
     fn on_tab(tab: Tab, width: u16, height: u16) -> String {

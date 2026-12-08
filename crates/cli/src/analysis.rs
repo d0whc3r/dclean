@@ -39,7 +39,7 @@ pub fn run(app: &App, args: AnalysisArgs) -> Result<()> {
     if args.json {
         return print_json(&a);
     }
-    print!("{}", render(&a));
+    print_clean!("{}", render(&a));
     Ok(())
 }
 

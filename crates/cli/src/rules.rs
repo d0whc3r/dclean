@@ -102,17 +102,17 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 .map_err(err)?;
             let before = rule_toml(&draft)?;
             if print {
-                print!("{before}");
+                print_clean!("{before}");
                 return Ok(());
             }
             let after = edit_in_editor(&before, &draft.id).map_err(err)?;
             if after == before || after.trim().is_empty() {
-                println!("The draft is unchanged or empty: nothing saved.");
+                println_clean!("The draft is unchanged or empty: nothing saved.");
                 return Ok(());
             }
             let rule = one_rule(&after)?;
             app.save_rule(&rule).map_err(err)?;
-            println!("Saved the rule {}.", rule.id);
+            println_clean!("Saved the rule {}.", rule.id);
         }
         RulesAction::Clone { id, new_id } => {
             let rule = Rule {
@@ -120,7 +120,7 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 ..app.rule(&id).map_err(err)?
             };
             app.save_rule(&rule).map_err(err)?;
-            println!("Saved the rule {} as a copy of {id}.", rule.id);
+            println_clean!("Saved the rule {} as a copy of {id}.", rule.id);
         }
         RulesAction::Edit { id } => {
             let before = app
@@ -128,12 +128,12 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 .map_err(err)?;
             let after = edit_in_editor(&before, &id).map_err(err)?;
             if after == before {
-                println!("No change.");
+                println_clean!("No change.");
                 return Ok(());
             }
             let rule = one_rule(&after)?;
             app.save_rule(&rule).map_err(err)?;
-            println!("Saved the rule {}.", rule.id);
+            println_clean!("Saved the rule {}.", rule.id);
         }
         RulesAction::Test { file, scan, json } => {
             let rule = one_rule(&read_input(file.as_deref())?)?;
@@ -147,36 +147,36 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
             if !test.scanned {
                 bail!("a project rule needs a scanned tree: add --scan <folder>");
             }
-            println!(
+            println_clean!(
                 "The rule {} finds {} folders, {}.",
                 rule.id,
                 test.count,
                 format_size(test.bytes)
             );
             for m in test.paths {
-                println!("{:>10}  {}", format_size(m.bytes), m.path);
+                println_clean!("{:>10}  {}", format_size(m.bytes), m.path);
             }
             for note in test.notes {
-                println!("Note: {note}");
+                println_clean!("Note: {note}");
             }
             for h in test.home_paths {
-                println!("Portable: {} can be {}", h.path, h.portable);
+                println_clean!("Portable: {} can be {}", h.path, h.portable);
             }
         }
         RulesAction::Remove { id } => {
             app.delete_rule(&id).map_err(err)?;
-            println!("Removed the rule file of {id}.");
+            println_clean!("Removed the rule file of {id}.");
         }
         RulesAction::Approve { id } => {
             app.approve_rule(&id).map_err(err)?;
-            println!("The rule {id} is on.");
+            println_clean!("The rule {id} is on.");
         }
         RulesAction::Export { ids, output, json } => {
             let file = output.map(|p| p.display().to_string());
             let toml = app.export_rules(&ids, file.as_deref()).map_err(err)?;
             for id in &ids {
                 if app.rule(id).map_err(err)?.clean_cmd.is_some() {
-                    eprintln!(
+                    eprintln_clean!(
                         "warning: the rule {id} has a clean_cmd: it loads only from rules.d, not from [rules] files"
                     );
                 }
@@ -185,8 +185,8 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 return print_json(&Exported { ids, toml });
             }
             match file {
-                Some(file) => println!("Wrote {} rules to {file}.", ids.len()),
-                None => print!("{toml}"),
+                Some(file) => println_clean!("Wrote {} rules to {file}.", ids.len()),
+                None => print_clean!("{toml}"),
             }
         }
     }
@@ -203,9 +203,9 @@ fn show(app: &App, id: &str, scan: Option<&Path>, json: bool) -> Result<()> {
     if json {
         return print_json(&details);
     }
-    println!("{} ({})", details.rule.name, details.rule.id);
+    println_clean!("{} ({})", details.rule.name, details.rule.id);
     for (label, text) in details.lines() {
-        println!("{:<10} {text}", format!("{label}:"));
+        println_clean!("{:<10} {text}", format!("{label}:"));
     }
     Ok(())
 }
@@ -235,16 +235,18 @@ fn import(app: &App, files: &[PathBuf], dry_run: bool, only_valid: bool, json: b
     } else {
         for c in &checks {
             match (c.status, c.replaces, &c.reason) {
-                (RuleImportStatus::Invalid, _, Some(why)) => println!("invalid   {}: {why}", c.id),
+                (RuleImportStatus::Invalid, _, Some(why)) => {
+                    println_clean!("invalid   {}: {why}", c.id)
+                }
                 (RuleImportStatus::Replaces, Some(origin), _) => {
                     let origin = format!("{origin:?}").to_lowercase();
-                    println!("replaces  {} (the {origin} rule)", c.id);
+                    println_clean!("replaces  {} (the {origin} rule)", c.id);
                 }
-                _ => println!("new       {}", c.id),
+                _ => println_clean!("new       {}", c.id),
             }
         }
         for id in &ids {
-            println!("Saved the rule {id}.");
+            println_clean!("Saved the rule {id}.");
         }
     }
     if stop {

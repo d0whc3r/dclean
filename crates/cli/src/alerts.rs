@@ -44,7 +44,7 @@ pub fn run(app: &App, config: &Config, dir: &Path, action: AlertsAction) -> Resu
                     rules: &config.alerts,
                 });
             }
-            print!("{}", format_rules(&config.alerts, &file));
+            print_clean!("{}", format_rules(&config.alerts, &file));
         }
         AlertsAction::Check { path, json } => {
             let arg = path.map(|p| p.to_string_lossy().into_owned());
@@ -52,7 +52,7 @@ pub fn run(app: &App, config: &Config, dir: &Path, action: AlertsAction) -> Resu
             if json {
                 return print_json(&check);
             }
-            print!("{}", format_check(&check));
+            print_clean!("{}", format_check(&check));
         }
     }
     Ok(())

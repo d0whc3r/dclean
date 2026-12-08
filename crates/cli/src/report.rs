@@ -198,7 +198,7 @@ pub fn render(report: &Report, json: bool) -> Result<String> {
             t.path
         );
     }
-    Ok(out)
+    Ok(dclean_app::clean_text(&out))
 }
 
 /// `path` with the home folder as `~`, also when the path is the real path of a linked home.

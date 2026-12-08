@@ -246,7 +246,7 @@ pub fn print_size_notes(notes: &[SizeNote]) {
         } else {
             "note"
         };
-        println!("{label}: {}", note.reason());
+        println_clean!("{label}: {}", note.reason());
     }
 }
 
@@ -263,7 +263,7 @@ pub fn print_groups(groups: &[CandidateGroup]) {
         if group.safety.dangerous > 0 {
             parts.push(format!("{} dangerous", group.safety.dangerous));
         }
-        println!(
+        println_clean!(
             "{:>10}  {} ({} {}, {})",
             format_size(group.total_bytes),
             group.label,
@@ -272,12 +272,12 @@ pub fn print_groups(groups: &[CandidateGroup]) {
             parts.join(", ")
         );
         for c in &group.candidates {
-            println!(
+            println_clean!(
                 "  {:>10}  {:<9} {:<14} {}",
                 format_size(c.size),
                 format!("{:?}", c.safety).to_lowercase(),
                 c.rule_id,
-                c.path
+                dclean_app::clean_line(&c.path)
             );
         }
     }

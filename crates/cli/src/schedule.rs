@@ -190,7 +190,7 @@ fn add(
         }
         return Err(e);
     }
-    println!("added {name}: {}", unit_files(name)[0].display());
+    println_clean!("added {name}: {}", unit_files(name)[0].display());
     Ok(())
 }
 
@@ -236,7 +236,7 @@ fn list(dir: &Path, json: bool) -> Result<()> {
     for s in listed {
         let health = serde_json::to_value(&s.health)?;
         let every = serde_json::to_value(s.every)?;
-        println!(
+        println_clean!(
             "{:<20} {:<7} {}  {:<12} {}",
             s.name,
             every.as_str().unwrap_or_default(),
@@ -265,7 +265,7 @@ fn remove(dir: &Path, name: &str) -> Result<()> {
     if !spec.paused
         && let Err(e) = disable(name)
     {
-        eprintln!("{e:#}");
+        eprintln_clean!("{e:#}");
     }
     for f in unit_files(name) {
         remove_file(&f)?;

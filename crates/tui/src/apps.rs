@@ -2,12 +2,11 @@
 
 use std::time::Instant;
 
-use dclean_app::{Event, JobAction};
+use dclean_app::{Event, JobAction, clean_line};
 use dclean_apps::{AppSize, Confidence, InstalledApp, Scope};
 use dclean_core::format_size;
 
 use crate::model::{Confirm, Effect, Model, Pending};
-use crate::ui::clean;
 
 /// The word of a scope in the TUI.
 pub fn scope_word(scope: Scope) -> &'static str {
@@ -77,7 +76,7 @@ impl Model {
                     for folder in &end.unreadable {
                         text.push_str(&format!(
                             "; {} cannot be read for {} apps",
-                            clean(&folder.path.to_string_lossy()),
+                            clean_line(&folder.path.to_string_lossy()),
                             folder.apps
                         ));
                     }

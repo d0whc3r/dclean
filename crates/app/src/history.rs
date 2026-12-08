@@ -146,10 +146,7 @@ impl Store {
             ],
         );
         if let Err(e) = result {
-            eprintln!(
-                "dclean: cannot record the cleanup of {}: {e}",
-                c.path.display()
-            );
+            eprintln!("dclean: cannot record the cleanup of {:?}: {e}", c.path);
         }
     }
 
@@ -175,10 +172,7 @@ impl Store {
                 )
             });
         if let Err(e) = result {
-            eprintln!(
-                "dclean: cannot record the scan of {}: {e}",
-                s.root.display()
-            );
+            eprintln!("dclean: cannot record the scan of {:?}: {e}", s.root);
         }
     }
 

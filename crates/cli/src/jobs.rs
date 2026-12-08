@@ -11,7 +11,7 @@ use tokio::signal::unix::{SignalKind, signal};
 pub fn run_requests(app: &App, requests: Vec<JobRequest>, limit: usize, verbose: bool) -> Vec<Job> {
     app.set_job_limit(limit);
     if let Err(e) = cancel_on_ctrl_c(app.clone()) {
-        eprintln!("Ctrl-C cannot cancel the jobs: {e}");
+        eprintln_clean!("Ctrl-C cannot cancel the jobs: {e}");
     }
     let ids: Vec<u32> = app.start_jobs(requests).iter().map(|j| j.id).collect();
     app.wait_jobs(&ids, |job| {
@@ -23,7 +23,7 @@ pub fn run_requests(app: &App, requests: Vec<JobRequest>, limit: usize, verbose:
 
 fn print(job: &Job) {
     for line in &job.output {
-        println!("{line}");
+        println_clean!("{line}");
     }
     match (job.state, &job.error) {
         (JobState::Done, _) => {
@@ -31,17 +31,27 @@ fn print(job: &Job) {
                 job.action,
                 JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate
             ) {
-                println!(
+                println_clean!(
                     "moved {} to Trash (pending empty)  {}",
                     format_size(job.freed_bytes),
-                    job.path
+                    dclean_app::clean_line(&job.path)
                 );
             } else {
-                println!("freed {}  {}", format_size(job.freed_bytes), job.path);
+                println_clean!(
+                    "freed {}  {}",
+                    format_size(job.freed_bytes),
+                    dclean_app::clean_line(&job.path)
+                );
             }
         }
-        (JobState::Cancelled, _) => eprintln!("{}: cancelled", job.path),
-        (_, error) => eprintln!("{}: {}", job.path, error.as_deref().unwrap_or("failed")),
+        (JobState::Cancelled, _) => {
+            eprintln_clean!("{}: cancelled", dclean_app::clean_line(&job.path))
+        }
+        (_, error) => eprintln_clean!(
+            "{}: {}",
+            dclean_app::clean_line(&job.path),
+            error.as_deref().unwrap_or("failed")
+        ),
     }
 }
 
@@ -57,7 +67,7 @@ fn cancel_on_ctrl_c(app: App) -> std::io::Result<()> {
                 let _ = app.cancel_job(job.id);
             }
         }
-        eprintln!(
+        eprintln_clean!(
             "{}",
             if first {
                 "cancelled the queued jobs; the running jobs end by themselves. Press Ctrl-C again to stop the running clean commands."

@@ -81,6 +81,8 @@ fn is_false(value: &bool) -> bool {
 }
 
 const MAX_ID_LEN: usize = 64;
+/// The most characters of a rule `description`, so a rule file cannot flood the output.
+const MAX_DESCRIPTION_LEN: usize = 500;
 
 /// The id of the built-in rule for a folder with a valid `CACHEDIR.TAG` that no other rule
 /// matches.
@@ -167,6 +169,18 @@ impl Rule {
         }
         if self.name.trim().is_empty() {
             return fail("the name is empty".into());
+        }
+        if self.name.chars().any(char::is_control) {
+            return fail("the name holds a control character".into());
+        }
+        if self
+            .description
+            .as_ref()
+            .is_some_and(|d| d.chars().count() > MAX_DESCRIPTION_LEN)
+        {
+            return fail(format!(
+                "the description is longer than {MAX_DESCRIPTION_LEN} characters"
+            ));
         }
         let project = !self.markers.is_empty() || !self.dirs.is_empty();
         if project && !self.paths.is_empty() {
@@ -1577,6 +1591,54 @@ enabled = false
                 .to_string()
                 .contains("docs_url")
         );
+    }
+
+    #[test]
+    fn rule_description_limit_refuses_a_longer_description() {
+        let cargo = builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "cargo")
+            .unwrap();
+        let with = |len| Rule {
+            description: Some("d".repeat(len)),
+            ..cargo.clone()
+        };
+        assert!(with(MAX_DESCRIPTION_LEN).validate().is_ok());
+        let error = with(MAX_DESCRIPTION_LEN + 1)
+            .validate()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("the description is longer than 500 characters"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn rule_control_chars_are_refused_in_the_id_and_the_name() {
+        let cargo = builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "cargo")
+            .unwrap();
+        for name in ["a\u{1b}[31mb", "a\nb", "a\tb"] {
+            let rule = Rule {
+                name: name.into(),
+                ..cargo.clone()
+            };
+            let error = rule.validate().unwrap_err().to_string();
+            assert!(
+                error.contains("the name holds a control character"),
+                "{error}"
+            );
+        }
+        for id in ["a\u{1b}b", "a\nb", "a\tb"] {
+            let rule = Rule {
+                id: id.into(),
+                ..cargo.clone()
+            };
+            let error = rule.validate().unwrap_err().to_string();
+            assert!(error.contains("the id needs"), "{error}");
+        }
     }
 
     #[test]

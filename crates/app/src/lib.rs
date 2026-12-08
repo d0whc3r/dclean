@@ -20,6 +20,7 @@ mod scan_file;
 mod scan_roots;
 #[cfg(test)]
 mod scan_tests;
+mod text;
 mod trash;
 mod types;
 
@@ -56,6 +57,7 @@ pub use mcp_clients::{
 };
 pub use scan_file::{MAX_EXPORT_BYTES, MAX_EXPORT_NODES, SCAN_FILE_FORMAT, write_private};
 pub use scan_roots::ScanRoot;
+pub use text::{clean_line, clean_text};
 pub use types::*;
 
 /// Receives the events of the app. Called from the scan thread.
@@ -310,9 +312,8 @@ impl State {
                 .is_none_or(|s| s.rule.keeps(size)),
             Err(e) => {
                 eprintln!(
-                    "dclean: cannot read the rules, so {} keeps its place: {}",
-                    candidate.path.display(),
-                    e.message
+                    "dclean: cannot read the rules, so {:?} keeps its place: {}",
+                    candidate.path, e.message
                 );
                 true
             }

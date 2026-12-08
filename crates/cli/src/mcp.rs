@@ -35,21 +35,21 @@ pub fn run(action: McpAction) -> Result<()> {
         markdown,
     } = action;
     if let Some(bin) = markdown {
-        print!("{}", dclean_app::mcp_clients_markdown(&bin));
+        print_clean!("{}", dclean_app::mcp_clients_markdown(&bin));
         return Ok(());
     }
     let clients = dclean_app::mcp_clients();
     let bin = dclean_app::dclean_binary();
     if !std::path::Path::new(&bin).is_absolute() {
-        eprintln!(
+        eprintln_clean!(
             "note: dclean cannot find the full path of the dclean binary, so the commands use the bare name dclean; a desktop client may not have your PATH"
         );
     }
     let Some(id) = client else {
         for c in &clients {
-            println!("{:<16} {:<26} {}", c.id, c.name, found(&c.detected));
+            println_clean!("{:<16} {:<26} {}", c.id, c.name, found(&c.detected));
         }
-        println!("\nRun `dclean mcp setup <id>` to see how to add dclean to a client.");
+        println_clean!("\nRun `dclean mcp setup <id>` to see how to add dclean to a client.");
         return Ok(());
     };
     let Some(c) = clients.iter().find(|c| c.id == id) else {
@@ -78,10 +78,10 @@ fn found(d: &McpDetected) -> String {
 }
 
 fn print_client(c: &McpClient) {
-    println!("{}\n  Docs:    {}", c.name, c.docs_url);
-    println!("  Found:   {}", found(&c.detected));
+    println_clean!("{}\n  Docs:    {}", c.name, c.docs_url);
+    println_clean!("  Found:   {}", found(&c.detected));
     if let Some(command) = &c.command {
-        println!("  Run:\n    {command}");
+        println_clean!("  Run:\n    {command}");
     }
     if let Some(file) = &c.file {
         let path = if cfg!(target_os = "macos") {
@@ -96,12 +96,12 @@ fn print_client(c: &McpClient) {
         };
         let format = format!("{:?}", file.format).to_uppercase();
         let scope = format!("{:?}", file.scope).to_lowercase();
-        println!("  {lead} {path} ({format}, {scope} scope):");
+        println_clean!("  {lead} {path} ({format}, {scope} scope):");
         for line in file.snippet.lines() {
-            println!("    {line}");
+            println_clean!("    {line}");
         }
         if file.writable {
-            println!("  Or run `dclean mcp setup {} --write` to add it.", c.id);
+            println_clean!("  Or run `dclean mcp setup {} --write` to add it.", c.id);
         }
     }
 }
@@ -109,14 +109,14 @@ fn print_client(c: &McpClient) {
 fn write_entry(id: &str, yes: bool) -> Result<()> {
     let err = |e: AppError| anyhow::anyhow!(e.message);
     let plan = dclean_app::plan_mcp_client_write(id).map_err(err)?;
-    println!("--- {}\n+++ {}\n{}", plan.path, plan.path, plan.diff);
+    println_clean!("--- {}\n+++ {}\n{}", plan.path, plan.path, plan.diff);
     if !yes && !confirm(&format!("Write this change to {}", plan.path))? {
         bail!("nothing written");
     }
     let done = dclean_app::write_mcp_client(id, &plan.diff).map_err(err)?;
     match &done.backup {
-        Some(backup) => println!("wrote {}; the old file is in {backup}", done.path),
-        None => println!("wrote {}", done.path),
+        Some(backup) => println_clean!("wrote {}; the old file is in {backup}", done.path),
+        None => println_clean!("wrote {}", done.path),
     }
     Ok(())
 }
