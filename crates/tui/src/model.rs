@@ -1897,6 +1897,7 @@ pub(crate) mod tests {
             }),
             error: None,
             outcome: Some(ScanOutcome::Finished),
+            imported: None,
         })));
         m.update(Action::Loaded(Loaded::Candidates(vec![
             candidate("/home/u/code/web/node_modules", "Node.js", 2 << 30, None),
@@ -2013,6 +2014,7 @@ pub(crate) mod tests {
             }),
             error: None,
             outcome: Some(ScanOutcome::Finished),
+            imported: None,
         })))
     }
 
@@ -2258,6 +2260,7 @@ pub(crate) mod tests {
             }),
             error: None,
             outcome: Some(ScanOutcome::Finished),
+            imported: None,
         })));
 
         assert!(effects.is_empty());

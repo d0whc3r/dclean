@@ -246,6 +246,21 @@ async fn export_rules(
 
 #[tauri::command]
 #[specta::specta]
+async fn export_scan(
+    app: State<'_, App>,
+    path: Option<String>,
+) -> Result<Option<String>, AppError> {
+    blocking(&app, move |a| a.export_scan(path.as_deref())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn open_scan_export(app: State<'_, App>, text: String) -> Result<AppState, AppError> {
+    blocking(&app, move |a| a.open_scan_export(&text)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn rule_draft_from(app: State<'_, App>, path: String) -> Result<Rule, AppError> {
     blocking(&app, move |a| a.rule_draft_from(&path)).await
 }
@@ -434,8 +449,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             add_scan_root,
             remove_scan_root,
             report_ui_state,
+            export_scan,
+            open_scan_export,
         ])
         .events(tauri_specta::collect_events![AppEvent])
+        // The UI checks the size of a picked scan export before it reads the file.
+        .constant("MAX_EXPORT_BYTES", dclean_app::MAX_EXPORT_BYTES)
         // The GUI link carries the filter as JSON; the UI reads it as this type.
         .typ::<dclean_app::Filter>()
         // tauri-specta rc.29 throws by default; the client reads the status-tagged result.

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{self, KeepAlive, Sse};
@@ -18,6 +18,7 @@ use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     AnalysisFilter, App, AppError, Event, ExcludeKind, ExclusionChange, HistoryFilter, JobRequest,
+    MAX_EXPORT_BYTES,
 };
 use dclean_core::{Config, McpConfig, Method, Rule};
 use serde::Deserialize;
@@ -89,6 +90,12 @@ fn router(app: App, events: broadcast::Sender<Event>, token: &str, port: u16) ->
     };
     let api = Router::new()
         .route("/api/events", get(stream_events))
+        // A scan export comes as a JSON string, where escapes can double its size. Only this
+        // route takes such a body.
+        .route(
+            "/api/open_scan_export",
+            post(open_scan_export).layer(DefaultBodyLimit::max(2 * MAX_EXPORT_BYTES)),
+        )
         .route("/api/{command}", post(call))
         .route_layer(middleware::from_fn_with_state(
             shared.clone(),
@@ -189,10 +196,28 @@ async fn call(State(s): State<Shared>, Path(command): Path<String>, body: Bytes)
         Ok(args) => args,
         Err(e) => return failure(StatusCode::BAD_REQUEST, format!("bad JSON body: {e}")),
     };
+    drop(body);
     let app = s.app.clone();
     match tokio::task::spawn_blocking(move || dispatch(&app, &command, args)).await {
         Ok(Ok(value)) => Json(value).into_response(),
         Ok(Err(Failure(status, e))) => (status, Json(e)).into_response(),
+        Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// `open_scan_export`, apart from `call`: it parses the text straight from the body, without a
+/// `Value`, and drops the body before the open.
+async fn open_scan_export(State(s): State<Shared>, body: Bytes) -> Response {
+    let args = serde_json::from_slice::<TextArgs>(&body);
+    drop(body);
+    let text = match args {
+        Ok(args) => args.text,
+        Err(e) => return failure(StatusCode::BAD_REQUEST, format!("bad arguments: {e}")),
+    };
+    let app = s.app.clone();
+    match tokio::task::spawn_blocking(move || app.open_scan_export(&text)).await {
+        Ok(Ok(state)) => Json(state).into_response(),
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(e)).into_response(),
         Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -400,6 +425,8 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "test_rule" => reply(app.test_rule(&args::<RuleArgs>(value)?.rule)?),
         // The browser downloads the text: the HTTP route never writes a file.
         "export_rules" => reply(app.export_rules(&args::<ExportArgs>(value)?.ids, None)?),
+        // The browser downloads the text: the HTTP route never writes a file.
+        "export_scan" => reply(app.export_scan(None)?),
         "rule_draft_from" => reply(app.rule_draft_from(&args::<PathArgs>(value)?.path)?),
         "preview_rule_import" => reply(app.preview_rule_import(&args::<TextArgs>(value)?.text)?),
         "import_rules" => {
@@ -718,6 +745,44 @@ mod tests {
                 .to_str()
                 .unwrap()
                 .starts_with("text/html")
+        );
+    }
+
+    #[tokio::test]
+    async fn scan_export_import_takes_a_large_body_only_on_its_own_route() {
+        let text = format!("{{not json{}", " ".repeat(3 << 20));
+        let body = serde_json::json!({ "text": text }).to_string();
+        let res = test_router()
+            .oneshot(post(
+                "open_scan_export",
+                "localhost:4321",
+                Some(TOKEN),
+                &body,
+            ))
+            .await
+            .unwrap();
+        let code = res.status();
+        let reply = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let reply = String::from_utf8_lossy(&reply);
+        assert_ne!(code, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(reply.contains("not a dclean scan export"), "{reply}");
+
+        let other = serde_json::json!({ "text": " ".repeat(3 << 20) }).to_string();
+        assert_eq!(
+            status(post(
+                "preview_rule_import",
+                "localhost:4321",
+                Some(TOKEN),
+                &other
+            ))
+            .await,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(
+            status(post("open_scan_export", "localhost:4321", None, &body)).await,
+            StatusCode::UNAUTHORIZED
         );
     }
 }

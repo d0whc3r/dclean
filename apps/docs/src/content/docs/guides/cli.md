@@ -19,6 +19,12 @@ Without a path, `dclean scan` scans [the start folder](/dclean/reference/config/
 dclean scan ~/projects --top 30
 ```
 
+Use `--export` to also save the scan as a scan export (the Scan export section of the [App API](/dclean/reference/api/) page), a JSON file with the root, the time, the unreadable count, and the name and size of every folder and file. The file holds the full paths, so share it with care. Open export in the Explorer of the app shows it read-only, with no cleanup action:
+
+```sh
+dclean scan ~/projects --export ~/scan.json
+```
+
 ## Clean a folder
 
 ```sh

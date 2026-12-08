@@ -17,11 +17,12 @@ function pathQuery(node: number) {
 }
 
 /**
- * The summary of the last scan, and the children, the crumbs, and the absolute path of a folder of
- * that scan.
+ * The summary of the last scan, the scan export it comes from, and the children, the crumbs, and
+ * the absolute path of a folder of that scan.
  */
 export function useFolder(node: number) {
-  const summary = useQuery(stateQuery).data?.summary
+  const state = useQuery(stateQuery).data
+  const summary = state?.summary
   const children = useQuery({
     ...childrenQuery(node),
     enabled: summary != null,
@@ -32,7 +33,17 @@ export function useFolder(node: number) {
   const crumbs = useQuery({ ...pathQuery(node), enabled: summary != null }).data ?? []
   const here = crumbs.at(-1)
   const path = here === undefined ? null : childPath(crumbs.slice(0, -1), here.name)
-  return { summary, children, crumbs, path }
+  return { summary, imported: state?.imported, children, crumbs, path }
+}
+
+/** The entry of `path` in the last scan, for a link with a path. */
+export function useLinkedEntry(path: string | undefined) {
+  return useQuery({
+    queryKey: ['entry-at', path],
+    queryFn: () => api.entryAt(path ?? ''),
+    enabled: path !== undefined,
+    retry: false,
+  })
 }
 
 /** The section that cleans each entry of the folder of `crumbs`, for the row actions. */

@@ -1,21 +1,14 @@
-import { api, type TreeEntry } from '@dclean/api'
+import type { TreeEntry } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
-import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
-import { NoScan, SectionPending } from '@/features/shell/NoScan'
+import { SectionPending } from '@/features/shell/NoScan'
 
+import { ExplorerHeader, ExplorerNoScan } from './ExplorerHeader'
 import { ExplorerList } from './ExplorerList'
-import {
-  Crumbs,
-  ExplorerOptions,
-  FolderRule,
-  Kbd,
-  MissingFolder,
-  TreemapKey,
-} from './ExplorerParts'
-import { useEntryLinks, useFolder } from './queries'
+import { Kbd, MissingFolder, TreemapKey } from './ExplorerParts'
+import { useEntryLinks, useFolder, useLinkedEntry } from './queries'
 import { Treemap, type ColorBy } from './Treemap'
 
 /** The folder explorer: the path, a treemap, and the list of the children of one folder. */
@@ -23,26 +16,21 @@ export function Explorer() {
   const { node = 0, path } = useSearch({ from: '/explorer' })
   const navigate = useNavigate({ from: '/explorer' })
   // A link with a path opens the folder of that path in the last scan.
-  const linked = useQuery({
-    queryKey: ['entry-at', path],
-    queryFn: () => api.entryAt(path ?? ''),
-    enabled: path !== undefined,
-    retry: false,
-  })
+  const linked = useLinkedEntry(path)
   const target = linked.data?.node
   useEffect(() => {
     if (target !== undefined) {
       void navigate({ search: { node: target }, replace: true })
     }
   }, [target, navigate])
-  const { summary, children, crumbs, path: folder } = useFolder(node)
+  const { summary, imported, children, crumbs, path: folder } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
   const [active, setActive] = useState(0)
   const linkOf = useEntryLinks(crumbs)
 
   if (summary == null) {
-    return <NoScan />
+    return <ExplorerNoScan />
   }
   const entries = (children.data ?? []).filter(
     (entry) => !artifactsOnly || entry.cleanable_bytes > 0,
@@ -64,18 +52,15 @@ export function Explorer() {
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="sr-only">Explorer</h1>
-        <Crumbs crumbs={crumbs} />
-        <div className="flex-1" />
-        <FolderRule path={folder} />
-        <ExplorerOptions
-          artifactsOnly={artifactsOnly}
-          onArtifactsOnly={setArtifactsOnly}
-          colorBy={colorBy}
-          onColorBy={setColorBy}
-        />
-      </div>
+      <ExplorerHeader
+        crumbs={crumbs}
+        folder={folder}
+        imported={imported ?? null}
+        artifactsOnly={artifactsOnly}
+        onArtifactsOnly={setArtifactsOnly}
+        colorBy={colorBy}
+        onColorBy={setColorBy}
+      />
       {linked.isError && <MissingFolder message={linked.error.message} />}
       {children.isError && <MissingFolder message={children.error.message} />}
       {children.isPending && <SectionPending label="Reading the folder" />}
@@ -100,7 +85,8 @@ export function Explorer() {
               onActive={setActive}
               onOpen={open}
               onUp={up}
-              linkOf={linkOf}
+              // An export has no action for its paths, also for a path that exists here.
+              linkOf={imported == null ? linkOf : () => null}
             />
             <p className="border-t px-4 py-3 text-xs text-muted-foreground">
               <Kbd>Up</Kbd> <Kbd>Down</Kbd> move, <Kbd>Enter</Kbd> open, <Kbd>Backspace</Kbd> up a

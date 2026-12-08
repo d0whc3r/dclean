@@ -2014,6 +2014,7 @@ mod tests {
                 summary: None,
                 error: None,
                 outcome: Some(ScanOutcome::Cancelled),
+                imported: None,
             },
         )));
         let cancelled = draw(&mut m, 80, 24);
@@ -2024,6 +2025,7 @@ mod tests {
                 summary: None,
                 error: Some("/home/u: gone".into()),
                 outcome: Some(ScanOutcome::Failed),
+                imported: None,
             },
         )));
         let failed = draw(&mut m, 80, 24);

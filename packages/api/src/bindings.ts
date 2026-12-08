@@ -56,12 +56,17 @@ export const commands = {
 	addScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("add_scan_root", { path }, options)),
 	removeScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("remove_scan_root", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
+	exportScan: (path: string | null, options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("export_scan", { path }, options)),
+	openScanExport: (text: string, options?: InvokeOptions) => typedError<AppState, AppError>(__TAURI_INVOKE("open_scan_export", { text }, options)),
 };
 
 /** Events */
 export const events = {
 	appEvent: makeEvent<AppEvent, AppEvent>("app_event"),
 };
+
+/* Constants */
+export const MAX_EXPORT_BYTES = 268435456 as const;
 
 /* Types */
 /**  An alert rule whose growth reached a threshold. It only reports: it never cleans. */
@@ -182,6 +187,8 @@ export type AppState = {
 	error: string | null,
 	/**  How the last scan ended; null before the first scan and while a scan runs. */
 	outcome: ScanOutcome | null,
+	/**  The scan export that the results come from; null for a scan of this machine. */
+	imported: ImportedScan | null,
 };
 
 export type AppsEnded = {
@@ -575,6 +582,14 @@ export type HistoryMethod = "trash" | "delete" | "command";
 export type HomePath = {
 	path: string,
 	portable: string,
+};
+
+/**  A scan export that `open_scan_export` opened: read-only, with what it recorded. */
+export type ImportedScan = {
+	/**  The scanned folder, as the export recorded it. */
+	root: string,
+	/**  When the scan ended, RFC 3339 in UTC, as the export recorded it. */
+	scanned_at: string,
 };
 
 export type InstalledApp = {

@@ -242,22 +242,26 @@ function subscribe<K extends EventType>(
   return () => source.removeEventListener('message', handler)
 }
 
-async function saveRules(ids: string[]): Promise<boolean> {
+/**
+ * Saves the text of `command` as the file `name`: the native save dialog and a write by the app
+ * (`command` with `path`) in the desktop app, a download in the browser. False when the dialog is
+ * cancelled.
+ */
+async function saveFile(command: string, args: Record<string, unknown>, name: string) {
+  const extension = name.split('.').at(-1) ?? ''
   if (isTauri()) {
-    const path = await save({
-      defaultPath: 'dclean-rules.toml',
-      filters: [{ name: 'TOML', extensions: ['toml'] }],
-    })
+    const filter = { name: extension.toUpperCase(), extensions: [extension] }
+    const path = await save({ defaultPath: name, filters: [filter] })
     if (path === null) {
       return false
     }
-    await call<string>('export_rules', { ids, path })
+    await call(command, { ...args, path })
     return true
   }
-  const text = await call<string>('export_rules', { ids })
+  const text = await call<string>(command, args)
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([text], { type: 'application/toml' }))
-  link.download = 'dclean-rules.toml'
+  link.href = URL.createObjectURL(new Blob([text], { type: `application/${extension}` }))
+  link.download = name
   link.click()
   URL.revokeObjectURL(link.href)
   return true
@@ -307,7 +311,14 @@ export const api = {
    * desktop app, a download of `dclean-rules.toml` in the browser. False when the dialog is
    * cancelled.
    */
-  saveRules: (ids: string[]) => saveRules(ids),
+  saveRules: (ids: string[]) => saveFile('export_rules', { ids }, 'dclean-rules.toml'),
+  /**
+   * Saves the last scan as a scan export: the save dialog and a write by the app in the desktop
+   * app, a download of `dclean-scan.json` in the browser. False when the dialog is cancelled.
+   */
+  saveScanExport: () => saveFile('export_scan', {}, 'dclean-scan.json'),
+  /** Shows the scan export `text` read-only in place of the last scan. */
+  openScanExport: (text: string) => call<AppState>('open_scan_export', { text }),
   /** A draft cache rule for the folder at `path`, for the rule editor. */
   ruleDraftFrom: (path: string) => call<Rule>('rule_draft_from', { path }),
   /** What an import of the TOML text does with each rule. Writes nothing. */

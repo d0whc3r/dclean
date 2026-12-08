@@ -271,7 +271,7 @@ impl App {
         let config = self.lock().config.clone();
         let (found, scanned) = if rule.is_project_rule() {
             let st = self.lock();
-            match &st.tree {
+            match st.local_tree() {
                 // ponytail: matches under the state lock, like a scan result; move the tree into
                 // an Arc if a preview on a huge tree blocks other calls.
                 Some(tree) => (project_candidates(tree, draft, &st.config), true),

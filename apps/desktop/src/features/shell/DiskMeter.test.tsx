@@ -87,6 +87,7 @@ function sampleState(): AppState {
     },
     error: null,
     outcome: 'finished',
+    imported: null,
   }
 }
 

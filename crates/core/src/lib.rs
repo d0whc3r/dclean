@@ -34,7 +34,9 @@ pub use rules::{
     GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules,
 };
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
-pub use tree::{ReadOp, Tree, Unreadable, UnreadableReason, scan, scan_with};
+pub use tree::{
+    NO_PARENT, Node, ReadOp, Tree, UNREADABLE_SAMPLE, Unreadable, UnreadableReason, scan, scan_with,
+};
 pub use user_rules::{
     approve_rule, check_save, delete_rule, parse_rules, proposed_file, read_rules, rule_toml,
     rules_toml, save_rule, save_rules,

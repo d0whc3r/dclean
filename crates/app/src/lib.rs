@@ -12,6 +12,7 @@ pub mod ipc;
 mod jobs;
 mod mcp;
 mod rules;
+mod scan_file;
 mod scan_roots;
 mod trash;
 mod types;
@@ -42,6 +43,7 @@ pub use editor::edit_in_editor;
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
+pub use scan_file::{MAX_EXPORT_BYTES, MAX_EXPORT_NODES, SCAN_FILE_FORMAT, write_private};
 pub use scan_roots::ScanRoot;
 pub use types::*;
 
@@ -106,6 +108,10 @@ struct State {
     generation: u64,
     cancel: Arc<AtomicBool>,
     tree: Option<Tree>,
+    /// When the scan of `tree` ended, RFC 3339.
+    scanned_at: String,
+    /// Set when `tree` comes from a scan export: then no path of `tree` is on this machine.
+    imported: Option<ImportedScan>,
     summary: Option<ScanSummary>,
     /// Project candidates of the last scan, largest first.
     found: Vec<Found>,
@@ -150,7 +156,17 @@ impl State {
             summary: self.summary.clone(),
             error: self.error.clone(),
             outcome: self.outcome,
+            imported: self.imported.clone(),
         }
+    }
+
+    /// The tree of a scan of this machine; `None` for a scan export, whose paths are not local.
+    fn local_tree(&self) -> Option<&Tree> {
+        self.tree.as_ref().filter(|_| self.imported.is_none())
+    }
+
+    fn local_tree_mut(&mut self) -> Option<&mut Tree> {
+        self.tree.as_mut().filter(|_| self.imported.is_none())
     }
 
     /// The candidate at `path` that a cleanup may act on. Refuses every path while a scan runs,
@@ -192,7 +208,7 @@ impl State {
         if freed_bytes == 0 {
             return;
         }
-        let Some(tree) = &mut self.tree else {
+        let Some(tree) = self.local_tree_mut() else {
             return;
         };
         let node = candidate
@@ -334,6 +350,8 @@ impl App {
                 generation: 0,
                 cancel: Arc::default(),
                 tree: None,
+                scanned_at: String::new(),
+                imported: None,
                 summary: None,
                 found: Vec::new(),
                 pending: Vec::new(),
@@ -469,6 +487,7 @@ impl App {
         st.pending.clear();
         // The old tree goes first, so two trees never sit in memory together.
         st.tree = None;
+        st.imported = None;
         st.summary = None;
         st.found.clear();
         st.marked.clear();
@@ -594,6 +613,7 @@ impl App {
                         duration_ms: millis(started.elapsed()),
                     });
                     st.tree = Some(tree);
+                    st.scanned_at = rfc3339(SystemTime::now());
                     st.found = found;
                     st.outcome = Some(ScanOutcome::Finished);
                     st.update_summary();
@@ -618,6 +638,61 @@ impl App {
 
     pub fn cancel_scan(&self) {
         self.lock().cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// The last scan as a scan export (docs/api.md, Scan export). With `path` (`~/` expands), it
+    /// writes the export to that file with mode 0600 and returns `None`.
+    pub fn export_scan(&self, path: Option<&str>) -> Result<Option<String>, AppError> {
+        let text = {
+            let st = self.lock();
+            // ponytail: serializes under the state lock, like test_rule; move the tree into an Arc if a large export blocks other calls.
+            scan_file::write(st.tree()?, &st.scanned_at)?
+        };
+        let Some(path) = path else {
+            return Ok(Some(text));
+        };
+        let file = expand_home(path);
+        write_private(&file, text.as_bytes())
+            .map_err(|e| AppError::new(format!("{}: {e}", file.display())))?;
+        Ok(None)
+    }
+
+    /// Replaces the last scan with the scan export `text`, read-only: no candidate, and no
+    /// operation reads or reveals its paths on this machine. A running scan is cancelled. Sends
+    /// [`Event::ScanEnded`], so the views read the results again.
+    pub fn open_scan_export(&self, text: &str) -> Result<AppState, AppError> {
+        // Parsed before the old tree goes, so a refused file keeps the last scan.
+        let (tree, scanned_at) = scan_file::read::<MAX_EXPORT_NODES>(text, MAX_EXPORT_BYTES)?;
+        let state = {
+            let mut st = self.lock();
+            st.cancel.store(true, Ordering::Relaxed);
+            st.cancel = Arc::default();
+            st.generation += 1;
+            st.scanning = false;
+            st.error = None;
+            st.outcome = Some(ScanOutcome::Finished);
+            st.pending.clear();
+            st.found.clear();
+            st.summary = Some(ScanSummary {
+                total_bytes: tree.nodes[0].size,
+                entries: tree.nodes.len() as u64,
+                unreadable: tree.errors,
+                unreadable_paths: tree.unreadable.clone(),
+                cleanable_bytes: 0,
+                candidates: 0,
+                duration_ms: 0,
+            });
+            st.imported = Some(ImportedScan {
+                root: tree.root.display().to_string(),
+                scanned_at: scanned_at.clone(),
+            });
+            st.scanned_at = scanned_at;
+            st.tree = Some(tree);
+            st.update_summary();
+            st.app_state()
+        };
+        (self.0.emit)(Event::ScanEnded(state.clone()));
+        Ok(state)
     }
 
     /// The children of `node`, largest first.
@@ -653,8 +728,7 @@ impl App {
         let path = expand_home(path);
         let known = {
             let st = self.lock();
-            st.tree
-                .as_ref()
+            st.local_tree()
                 .is_some_and(|t| find_node(t, &path).is_some())
                 || st.caches.iter().any(|c| c.path == path)
                 || st.orphans.iter().any(|o| o.path == path)

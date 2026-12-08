@@ -35,7 +35,14 @@ afterEach(() => {
 
 describe('NoScan', () => {
   it('shows a cancelled scan with a Scan again button and no candidates', async () => {
-    render({ root: '/home/u', scanning: false, summary: null, error: null, outcome: 'cancelled' })
+    render({
+      root: '/home/u',
+      scanning: false,
+      summary: null,
+      error: null,
+      outcome: 'cancelled',
+      imported: null,
+    })
     const text = document.body.textContent ?? ''
     expect(text).toContain('The scan was cancelled')
     expect(text).not.toContain('node_modules')
@@ -50,7 +57,14 @@ describe('NoScan', () => {
   })
 
   it('shows no scan yet before the first scan', () => {
-    render({ root: '/home/u', scanning: false, summary: null, error: null, outcome: null })
+    render({
+      root: '/home/u',
+      scanning: false,
+      summary: null,
+      error: null,
+      outcome: null,
+      imported: null,
+    })
     expect(document.body.textContent).toContain('No scan yet')
   })
 })

@@ -37,6 +37,17 @@ pub struct AppState {
     pub error: Option<String>,
     /// How the last scan ended; null before the first scan and while a scan runs.
     pub outcome: Option<ScanOutcome>,
+    /// The scan export that the results come from; null for a scan of this machine.
+    pub imported: Option<ImportedScan>,
+}
+
+/// A scan export that `open_scan_export` opened: read-only, with what it recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ImportedScan {
+    /// The scanned folder, as the export recorded it.
+    pub root: String,
+    /// When the scan ended, RFC 3339 in UTC, as the export recorded it.
+    pub scanned_at: String,
 }
 
 /// How a scan ended.

@@ -20,6 +20,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 - [MCP link](#mcp-link)
 - [JSON documents](#json-documents)
   - [Storage reports](#storage-reports)
+  - [Scan export](#scan-export)
 - [Exit codes](#exit-codes)
 - [Errors](#errors)
 
@@ -59,6 +60,8 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `approve_rule` | `{ id: string }` | `null` | Writes a proposed rule with `enabled = true` to `rules.d/<id>.toml` and removes its `proposed-*.toml` file. |
 | `test_rule` | `{ rule: Rule }` | `RuleTest` | What a draft rule finds now, without a write: a project rule in the tree of the last scan (`scanned: false` before the first scan), a cache rule at its paths on disk. Returns the count, the bytes, and the 100 largest paths. When it finds nothing, `notes` says why: for a cache rule, each path that is missing, is a symlink, is a glob without a match, or is under `protected` or `ignored`, and the matches that `min_age_days` or `min_size` skip; for a project rule, no folder of `dirs` next to `markers` in the last scan. `home_paths` lists each absolute path below the home folder with its `~/` form. It never runs a clean command and never deletes. Refuses an invalid rule. |
 | `export_rules` | `{ ids: string[], path: string \| null }` | `string` | The rules `ids` as the TOML text of one rule file, one `[[rule]]` table each. Only the desktop app passes `path` (`~/` expands), the file of its save dialog, and then it also writes the text to that file; the HTTP route takes no `path`, and the browser downloads the text. An unknown id fails with its id before the write. A file without a rule that has a `clean_cmd` loads again through `[rules] files`; a rule with a `clean_cmd` loads only from `rules.d`. |
+| `export_scan` | `{ path: string \| null }` | `string \| null` | The last scan as a [scan export](#scan-export). Only the desktop app passes `path` (`~/` expands), the file of its save dialog: it writes the export there with mode 0600 and returns `null`. The HTTP route takes no `path` and returns the text, which the browser downloads. Fails before the first scan and while a scan runs. The UI first says that the file holds the full paths and names, then saves it. |
+| `open_scan_export` | `{ text: string }` | `AppState` | Shows the scan export `text` in place of the last scan, read-only, and sends `scan_ended`. `AppState.imported` holds the recorded root and time. A running scan is cancelled. It reads no recorded path on this machine: `list_children`, `node_path`, and `entry_at` read the export, the export has no candidate, and `reveal_path`, `clean`, `run_clean_command`, and the project matches of `test_rule` do not act on its paths, also when a path exists here. The UI shows no cleanup link and no rule action for them. A refused text keeps the last scan, and the error says why: too large, not a scan export, an unsupported `schema_version`, or a malformed tree. A new scan leaves the export. |
 | `rule_draft_from` | `{ path: string }` | `Rule` | A draft cache rule for the folder at `path`, for the author to complete: the folder as its only path (`~/...` below the home folder), the id and the name from the folder name, safety `caution`, and a `restore` text to fill in. Writes nothing. Refuses a path that is not absolute, does not exist, or is a symlink. |
 | `preview_rule_import` | `{ text: string }` | `RuleImportCheck[]` | What `import_rules` does with each `[[rule]]` of a TOML text, and writes nothing. `status` is `new`, `replaces` (with the origin of the rule with the same id in `replaces`), or `invalid` (with the reason in `reason`). A rule is invalid when `save_rule` refuses it or when the text holds its id more than once. A text over 1 MiB, a text that is not TOML, a text without a `[[rule]]`, and an unknown key or field fail the whole call. The CLI (`dclean rules import`) and the UI dialog Import TOML show this preview before they save. |
 | `import_rules` | `{ text: string, onlyValid: boolean }` | `string[]` | Checks the text as `preview_rule_import` does, then saves each rule as `save_rule` does, and returns their ids. With an invalid rule it writes nothing, unless `onlyValid` is true: then it saves only the valid rules. A text without a valid rule fails. It writes every rule to a temporary file first, so a failed write saves nothing; a failed rename after that names the rules that it saved. The UI checks that each picked file has at most 1 MiB before it reads it. |
@@ -151,7 +154,8 @@ The SSE stream sends a `state_updated` snapshot of the current state first, on e
 
 The names are the names of the Rust types; `bindings.ts` is the reference.
 
-- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null, outcome: 'finished' | 'cancelled' | 'failed' | null }`: `outcome` is null before the first scan and while a scan runs.
+- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null, outcome: 'finished' | 'cancelled' | 'failed' | null, imported: ImportedScan | null }`: `outcome` is null before the first scan and while a scan runs. `imported` is set while the results come from a scan export.
+- `ImportedScan { root, scanned_at }`: the scanned folder and the end of the scan (RFC 3339 in UTC), as the scan export recorded them.
 - `ScanSummary { total_bytes, entries, unreadable, unreadable_paths: Unreadable[], cleanable_bytes, candidates, duration_ms }`. `unreadable` counts the entries that the scan could not read; when it is above 0, the totals are incomplete and lower than the real use. `unreadable_paths` holds the first 50 of them.
 - `Unreadable { path, operation: 'read_dir' | 'metadata' | 'read', reason: 'denied' | 'missing' | 'error' }`. `read_dir` is a folder that could not be listed, `metadata` an entry whose size and type could not be read, and `read` a file whose content `find_duplicates` could not read. `denied` is a permission error, and `missing` an entry that went away during the scan. dclean never raises its privileges: the UI and `dclean scan` tell the user to give Full Disk Access on macOS or read permission on Linux.
 - `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null }`
@@ -210,6 +214,7 @@ Sizes are bytes as `number` (safe up to 2^53).
 
 - `dclean web [--port N] [--no-open]` binds `127.0.0.1` only (port 0 by default, so the OS picks one), prints the URL, and opens the browser.
 - The URL carries a random session token: `http://127.0.0.1:PORT/?token=T`. The UI keeps it in `sessionStorage` and sends it as `Authorization: Bearer T`; the SSE URL takes it as `?token=T`. A request without the right token gets 401. The server also refuses a `Host` header that is not `127.0.0.1:PORT` or `localhost:PORT` (protection against DNS rebinding).
+- A request body has the default limit of 2 MiB. Only `open_scan_export` takes a body of up to 512 MiB, twice `MAX_EXPORT_BYTES`, because a scan export comes as an escaped JSON string; that route parses `{ text }` without an intermediate JSON value.
 - The server serves the built UI (`apps/desktop/dist`, embedded in the binary at build time) at `/`.
 
 ## MCP link
@@ -260,6 +265,18 @@ The report redacts these fields: it has no unreadable path (only their count), n
 - `health` is the first of these that applies: `paused`; `running` (a run holds `schedules/NAME.lock`); `interrupted` (the last run has no `ended_at` and no run holds the lock); `failed` (`exit_code` is not 0); `missed` (the last start, or the creation when no run started, is older than the period plus one hour); `partial`; `never` (no run yet); `ok`.
 
 `dclean schedule run NAME` prints nothing when it works. When it fails, it prints the `error` document on stderr and exits with 1. A run that starts while another run of the same schedule holds the lock fails with "a run of NAME is still running" and does not change the status or the report. The schedule commands refuse to run as root.
+
+### Scan export
+
+A scan export is one completed scan as one JSON object, for a later look or for another machine. `dclean scan [PATH] --export FILE` and Export scan in the Explorer write it, and Open export in the Explorer shows it read-only (`open_scan_export`). A write goes to a temporary file that is then renamed to FILE with mode 0600.
+
+`{ schema_version, format: "dclean-scan", root, scanned_at, unreadable, unreadable_paths: Unreadable[], nodes }`:
+
+- `root` is the absolute path of the scanned folder, and `scanned_at` the end of the scan, RFC 3339 in UTC.
+- `unreadable` counts the entries that the scan could not read; above 0, the totals are incomplete. `unreadable_paths` holds the first 50, as in `ScanSummary`.
+- `nodes` is the tree in pre-order. A file is `[name, size]`, and a folder is `[name, size, descendants]`: the next `descendants` entries are its subtree. The first entry is the folder `root`, with `root` as its name; every other name is one file or folder name, without `/`. `size` is the disk usage in bytes, a folder with all of its subtree, each hard-linked file once.
+
+The export holds the full path of `root`, the name and size of every folder and file in it, and the unreadable paths. It holds no file content, rule, or candidate. `open_scan_export` refuses a text over 256 MiB (`MAX_EXPORT_BYTES`) or with more than 8,000,000 entries (`MAX_EXPORT_NODES`), both in `crates/app/src/scan_file.rs`. It also refuses a text without `"format": "dclean-scan"`, a `schema_version` other than 1, and a tree that does not hold together, such as a subtree that does not fit in its folder or a name with `/`.
 
 ## Exit codes
 

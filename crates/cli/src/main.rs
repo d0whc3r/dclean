@@ -65,6 +65,11 @@ enum Command {
         /// `scan_found` (a candidate preview), and a last `scan_ended`. Ctrl-C cancels the scan.
         #[arg(long, conflicts_with = "json")]
         stream: bool,
+        /// Also write the scan to FILE as a scan export (JSON, mode 0600): the root, the time,
+        /// the unreadable count and paths, and every folder and file name with its size. The UI
+        /// opens it read-only.
+        #[arg(long, value_name = "FILE", conflicts_with = "stream")]
+        export: Option<PathBuf>,
     },
     /// Clean artifact folders, workspace roots, or global caches. The Trash is the default.
     Clean {
@@ -495,10 +500,15 @@ fn run(cli: Cli) -> Result<()> {
             filters,
             json,
             stream: _,
+            export,
         } => {
             let state = app
                 .scan(path.map(|p| p.display().to_string()))
                 .map_err(err)?;
+            if let Some(file) = &export {
+                app.export_scan(Some(&file.display().to_string()))
+                    .map_err(err)?;
+            }
             let summary = state
                 .summary
                 .clone()

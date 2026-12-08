@@ -317,3 +317,53 @@ fn scan_stream_ctrl_c_ends_with_cancelled() {
     fs::remove_dir_all(&dir).unwrap();
     panic!("Ctrl-C never cancelled the scan");
 }
+
+#[test]
+fn scan_export_writes_the_scan_to_a_private_file_and_still_prints_the_json() {
+    let dir = temp("export");
+    let w = setup(&dir);
+    let file = dir.join("scan.json");
+    let out = dclean(
+        &dir,
+        &[
+            "scan",
+            &w.display().to_string(),
+            "--json",
+            "--export",
+            &file.display().to_string(),
+        ],
+    );
+    let export: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&file).unwrap().permissions());
+    let refused = dclean(
+        &dir,
+        &[
+            "scan",
+            &w.display().to_string(),
+            "--stream",
+            "--export",
+            "x",
+        ],
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(export["schema_version"], 1);
+    assert_eq!(export["format"], "dclean-scan");
+    assert_eq!(export["root"], body["state"]["root"]);
+    assert_eq!(
+        export["nodes"][0][1],
+        body["state"]["summary"]["total_bytes"]
+    );
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "--export needs the scan result"
+    );
+}
