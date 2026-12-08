@@ -7,6 +7,8 @@ import { useState } from 'react'
 
 import { FolderBrowser } from '@/features/shell/FolderBrowser'
 
+import { FindProgress } from './FindProgress'
+
 const MIB = 1024 * 1024
 
 export interface FindRequest {
@@ -14,7 +16,7 @@ export interface FindRequest {
   minSize: number
 }
 
-/** The folder to read and the smallest file size, and "Find duplicates". */
+/** The folder to read and the smallest file size, "Find duplicates", and the progress while it runs. */
 export function FindForm({
   root,
   pending,
@@ -95,6 +97,7 @@ export function FindForm({
           }}
         />
       )}
+      {pending && <FindProgress />}
     </form>
   )
 }

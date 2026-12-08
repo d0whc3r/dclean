@@ -145,6 +145,39 @@ pub type FoundHook<'a> = &'a (dyn Fn(&Path, u64, &Rule, &str) + Sync);
 
 pub const REPORT_EVERY_MS: u64 = 100;
 
+/// Lets a progress report through at most every `REPORT_EVERY_MS`, across threads.
+pub(crate) struct Throttle {
+    started: Instant,
+    /// Milliseconds since `started` at which the next report is due.
+    next: AtomicU64,
+}
+
+impl Throttle {
+    pub(crate) fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            next: AtomicU64::new(0),
+        }
+    }
+
+    /// True when a report is due. Only the thread that moves the deadline gets true, so reports
+    /// stay throttled.
+    pub(crate) fn due(&self) -> bool {
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let due = self.next.load(Ordering::Relaxed);
+        now >= due
+            && self
+                .next
+                .compare_exchange(
+                    due,
+                    now + REPORT_EVERY_MS,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+    }
+}
+
 /// Where a folder sits relative to the project artifacts of a scan.
 enum Place<'r> {
     Root,
@@ -166,11 +199,9 @@ struct Ctx<'a> {
     unreadable: Mutex<Vec<Unreadable>>,
     cancel: &'a AtomicBool,
     progress: Progress<'a>,
-    started: Instant,
     entries: AtomicU64,
     bytes: AtomicU64,
-    /// Milliseconds since `started` at which the next progress report is due.
-    next_report: AtomicU64,
+    throttle: Throttle,
 }
 
 impl<'a> Ctx<'a> {
@@ -183,20 +214,7 @@ impl<'a> Ctx<'a> {
     }
 
     fn report(&self, current: &Path) {
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let due = self.next_report.load(Ordering::Relaxed);
-        // Only the thread that moves the deadline reports, so reports stay throttled.
-        if now >= due
-            && self
-                .next_report
-                .compare_exchange(
-                    due,
-                    now + REPORT_EVERY_MS,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                )
-                .is_ok()
-        {
+        if self.throttle.due() {
             (self.progress)(
                 self.entries.load(Ordering::Relaxed),
                 self.bytes.load(Ordering::Relaxed),
@@ -265,10 +283,9 @@ pub fn scan_with(
         unreadable: Mutex::default(),
         cancel,
         progress,
-        started: Instant::now(),
         entries: AtomicU64::new(0),
         bytes: AtomicU64::new(0),
-        next_report: AtomicU64::new(0),
+        throttle: Throttle::new(),
     };
     let nodes = scan_dir(
         root,

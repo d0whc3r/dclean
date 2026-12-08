@@ -459,7 +459,11 @@ fn run(cli: Cli) -> Result<()> {
     {
         return stream::scan(config, dir, path.map(|p| p.display().to_string()));
     }
-    let app = App::new(config.clone(), dir.clone(), Arc::new(|_| {}));
+    let app = App::new(
+        config.clone(),
+        dir.clone(),
+        Arc::new(duplicates::show_progress),
+    );
     match cli.command {
         Command::Scan {
             path,

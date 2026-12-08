@@ -320,6 +320,8 @@ export type DuplicateFile = {
 	len: number,
 	dev: number,
 	ino: number,
+	/**  The modification time in seconds since the Unix epoch. */
+	modified_secs: number,
 };
 
 /**  Files of at least two distinct inodes with the same content. */
@@ -330,6 +332,15 @@ export type DuplicateGroup = {
 	/**  One path per inode, sorted. */
 	files: DuplicateFile[],
 };
+
+/**  The stage of a duplicate find. */
+export type DuplicatePhase = 
+/**  The walk of the roots: `files` and `bytes` count the files of at least the minimum size. */
+"listing" | 
+/**  The files are grouped by size; `files` and `bytes` are the totals of the walk. */
+"sizes" | 
+/**  The files that share a size are read: `files` of `total` are done, and `bytes` are read. */
+"hashing";
 
 export type Duplicates = {
 	/**  The real paths of the roots that were read. */
@@ -342,6 +353,20 @@ export type Duplicates = {
 	errors: number,
 	/**  The files that changed while they were read; they are in no group. */
 	changed: number,
+};
+
+/**  The progress of a duplicate find. */
+export type DuplicatesProgress = {
+	phase: DuplicatePhase,
+	files: number,
+	bytes: number,
+	/**
+	 *  The file reads of the hashing phase; 0 before it. A file above 64 KiB whose first 64 KiB
+	 *  match another file is read again in full, and `total` grows when those reads are known.
+	 */
+	total: number,
+	/**  The groups found so far. */
+	groups: number,
 };
 
 /**
@@ -364,7 +389,9 @@ export type Event = { type: "scan_progress"; data: ScanProgress } |
 /**  A request of the MCP `gui_*` tools for the UI to apply. */
 { type: "gui_command"; data: GuiRequest } | 
 /**  A job was added or changed its state, its result, or its output. */
-{ type: "job_updated"; data: Job };
+{ type: "job_updated"; data: Job } | 
+/**  The progress of a running `find_duplicates`. */
+{ type: "duplicates_progress"; data: DuplicatesProgress };
 
 export type ExcludeKind = "protect" | "ignore";
 

@@ -43,7 +43,7 @@ export function Duplicates() {
           {request !== null && <Button onClick={() => find.mutate(request)}>Try again</Button>}
         </Failure>
       )}
-      {found !== undefined && (
+      {found !== undefined && !find.isPending && (
         <>
           <DuplicateGroups key={find.submittedAt} found={found} />
           <HardLinks found={found} />

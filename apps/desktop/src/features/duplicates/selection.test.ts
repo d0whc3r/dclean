@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { canRemove, canSelect, defaultSelection, selectedBytes, toggle } from './selection'
 
 function file(path: string, ino: number): DuplicateFile {
-  return { path, len: 10, dev: 1, ino }
+  return { path, len: 10, dev: 1, ino, modified_secs: 0 }
 }
 
 const found: Duplicates = {

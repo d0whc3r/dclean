@@ -1,10 +1,13 @@
 //! `dclean duplicates`: list the groups of duplicate files, and move the chosen copies to the Trash.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::Args;
-use dclean_app::{App, Duplicates, JobAction, JobRequest, JobState};
+use dclean_app::{
+    App, DuplicatePhase, Duplicates, DuplicatesProgress, Event, JobAction, JobRequest, JobState,
+};
 use dclean_core::format_size;
 
 use crate::cleanup::parse_size;
@@ -30,9 +33,11 @@ pub struct DuplicatesArgs {
 
 pub fn run(app: &App, args: DuplicatesArgs) -> Result<()> {
     let roots = args.paths.iter().map(|p| p.display().to_string()).collect();
-    let found = app
-        .find_duplicates(roots, Some(args.min_size))
-        .map_err(err)?;
+    let found = app.find_duplicates(roots, Some(args.min_size));
+    if std::io::stderr().is_terminal() {
+        eprint!("{CLEAR_LINE}");
+    }
+    let found = found.map_err(err)?;
     if args.trash.is_empty() {
         if args.json {
             return print_json(&found);
@@ -95,6 +100,35 @@ pub fn run(app: &App, args: DuplicatesArgs) -> Result<()> {
     Ok(())
 }
 
+/// Moves to the start of the line and erases it.
+const CLEAR_LINE: &str = "\r\x1b[2K";
+
+/// The emitter of the CLI: shows the progress of a duplicate find on one line of stderr when
+/// stderr is a terminal, and ignores the other events.
+pub fn show_progress(event: Event) {
+    if let Event::DuplicatesProgress(p) = event
+        && std::io::stderr().is_terminal()
+    {
+        eprint!("{CLEAR_LINE}{}", progress_line(&p));
+    }
+}
+
+fn progress_line(p: &DuplicatesProgress) -> String {
+    match p.phase {
+        DuplicatePhase::Listing => {
+            format!("Listing files: {} files, {}", p.files, format_size(p.bytes))
+        }
+        DuplicatePhase::Sizes => format!("Comparing the sizes of {} files", p.files),
+        DuplicatePhase::Hashing => format!(
+            "Hashing: {} of {} files, {} read, {} groups so far",
+            p.files,
+            p.total,
+            format_size(p.bytes),
+            p.groups
+        ),
+    }
+}
+
 fn print_found(found: &Duplicates) {
     let wasted: u64 = found
         .groups
@@ -137,8 +171,23 @@ fn print_found(found: &Duplicates) {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
+    use dclean_app::{DuplicatePhase, DuplicatesProgress};
 
+    use super::progress_line;
     use crate::{Cli, Command};
+
+    #[test]
+    fn duplicates_progress_line_names_the_phase_and_counts() {
+        let line = progress_line(&DuplicatesProgress {
+            phase: DuplicatePhase::Hashing,
+            files: 3,
+            bytes: 2048,
+            total: 10,
+            groups: 1,
+        });
+        assert!(line.starts_with("Hashing: 3 of 10 files"), "{line}");
+        assert!(line.ends_with("1 groups so far"), "{line}");
+    }
 
     #[test]
     fn duplicates_args_parse() {

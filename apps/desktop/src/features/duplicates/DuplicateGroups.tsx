@@ -1,63 +1,46 @@
-import type { DuplicateGroup, Duplicates } from '@dclean/api'
+import type { Duplicates } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
-import { Checkbox } from '@dclean/ui/components/checkbox'
 import { useState } from 'react'
 
 import { PathText } from '@/components/data'
-import { JobState } from '@/components/JobStatus'
+import { Choice, FilterSelect } from '@/components/filters/FilterSelect'
 import { formatBytes, formatCount } from '@/lib/format'
-import { useJobsByPath } from '@/lib/job-queries'
 
 import { DuplicateActions } from './DuplicateActions'
-import { canSelect, defaultSelection, toggle, type Selection } from './selection'
+import {
+  CATEGORY_LABEL,
+  GROUP_BY_OPTIONS,
+  categoryOf,
+  sections,
+  type Category,
+  type GroupBy,
+} from './grouping'
+import { GroupList } from './GroupList'
+import { defaultSelection, toggle } from './selection'
 
-function Group({
-  group,
-  found,
-  selection,
-  onToggle,
-}: {
-  group: DuplicateGroup
-  found: Duplicates
-  selection: Selection
-  onToggle: (path: string) => void
-}) {
-  const jobs = useJobsByPath()
-  return (
-    <li className="grid gap-2 border-b py-3 last:border-b-0">
-      <p className="text-sm">
-        <span className="measured">{formatBytes(group.len)}</span> ×{' '}
-        <span className="measured">{group.files.length}</span> copies{' '}
-        <span className="measured text-xs text-muted-foreground">
-          sha256 {group.hash.slice(0, 12)}
-        </span>
-      </p>
-      <ul className="grid gap-1">
-        {group.files.map(({ path }) => {
-          const job = jobs.get(path)
-          return (
-            <li key={path} className="flex items-center gap-3 text-sm">
-              <Checkbox
-                aria-label={`Select ${path}`}
-                // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
-                checked={selection.has(path)}
-                disabled={!canSelect(found, path) || job !== undefined}
-                onCheckedChange={() => onToggle(path)}
-              />
-              <PathText path={path} className="min-w-0 flex-1" />
-              {job !== undefined && <JobState job={job} />}
-            </li>
-          )
-        })}
-      </ul>
-    </li>
-  )
-}
+const SHOWN = 200
 
-/** The groups of duplicate files, a search by path, a selection of the copies to move, and Move to Trash. */
+const CATEGORY_OPTIONS: readonly { value: Category | 'all'; label: string }[] = [
+  { value: 'all', label: 'All categories' },
+  ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({
+    // The keys of CATEGORY_LABEL are categories.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    value: value as Category,
+    label,
+  })),
+]
+
+/**
+ * The groups of duplicate files, a search by path, a category filter, a grouping, a selection of
+ * the copies to move, and Move to Trash.
+ */
 export function DuplicateGroups({ found }: { found: Duplicates }) {
   const [selection, setSelection] = useState(defaultSelection)
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<Category | 'all'>('all')
+  const [groupBy, setGroupBy] = useState<GroupBy>('none')
+  // The age of a copy counts from the end of the search, which remounts this view.
+  const [nowSecs] = useState(() => Date.now() / 1000)
   if (found.groups.length === 0) {
     return (
       <Card className="p-4 text-sm text-muted-foreground">
@@ -67,8 +50,10 @@ export function DuplicateGroups({ found }: { found: Duplicates }) {
     )
   }
   const q = query.trim().toLowerCase()
-  const shown = found.groups.filter((group) =>
-    group.files.some(({ path }) => path.toLowerCase().includes(q)),
+  const shown = found.groups.filter(
+    (group) =>
+      (category === 'all' || categoryOf(group) === category) &&
+      group.files.some(({ path }) => path.toLowerCase().includes(q)),
   )
   return (
     <Card role="region" aria-label="Duplicate groups" className="grid gap-2 p-4">
@@ -79,21 +64,41 @@ export function DuplicateGroups({ found }: { found: Duplicates }) {
         query={query}
         onQuery={setQuery}
         shown={shown.length}
+        filtered={category !== 'all'}
+        onClearAll={() => setCategory('all')}
+        filters={
+          <>
+            <FilterSelect
+              label="Category"
+              value={category}
+              options={CATEGORY_OPTIONS}
+              onChange={setCategory}
+              clearValue="all"
+            />
+            <Choice
+              label="Group by"
+              value={groupBy}
+              options={GROUP_BY_OPTIONS}
+              onChange={setGroupBy}
+            />
+          </>
+        }
       />
       {shown.length === 0 && (
-        <p className="text-sm text-muted-foreground">No duplicate group matches the search.</p>
+        <p className="text-sm text-muted-foreground">No duplicate group matches the filters.</p>
       )}
-      <ul>
-        {shown.slice(0, 200).map((group) => (
-          <Group
-            key={group.hash}
-            group={group}
-            found={found}
-            selection={selection}
-            onToggle={(path) => setSelection((current) => toggle(current, path))}
-          />
-        ))}
-      </ul>
+      {shown.length > SHOWN && (
+        <p className="text-sm text-muted-foreground">
+          The <span className="measured">{SHOWN}</span> groups with the most bytes to reclaim, of{' '}
+          <span className="measured">{formatCount(shown.length)}</span>.
+        </p>
+      )}
+      <GroupList
+        sections={sections(shown, groupBy, nowSecs, SHOWN)}
+        found={found}
+        selection={selection}
+        onToggle={(path) => setSelection((current) => toggle(current, path))}
+      />
       {(found.errors > 0 || found.changed > 0) && (
         <p className="text-xs text-muted-foreground">
           {formatCount(found.errors)} entries could not be read, and {formatCount(found.changed)}{' '}

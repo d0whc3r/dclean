@@ -31,7 +31,9 @@ use dclean_core::{
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
-pub use dclean_core::{DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet};
+pub use dclean_core::{
+    DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress, HardLinkSet,
+};
 pub use docker::{DockerCategory, DockerKind, DockerState, DockerStorage, docker_storage};
 pub use editor::edit_in_editor;
 pub use folders::{Folder, FolderList, list_folders};

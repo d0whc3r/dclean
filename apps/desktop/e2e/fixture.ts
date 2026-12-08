@@ -47,6 +47,8 @@ export interface Workspace {
   root: string
   /** The scanned folder, `~/projects`. */
   projects: string
+  /** `~/dupes`: two photos and two documents with the same content, outside the scan. */
+  dupes: string
 }
 
 /** A HOME with four projects, and the config that scans `scanRoot`. */
@@ -59,6 +61,16 @@ export function makeWorkspace(scanRoot = '~/projects'): Workspace {
     writeFileSync(join(projects, p.name, p.marker), '{}')
     writeFileSync(file, Buffer.alloc(p.kib * 1024, 1))
   }
+  const dupes = join(root, 'home/dupes')
+  for (const [path, byte] of [
+    ['photos/a.jpg', 2],
+    ['backup/a.jpg', 2],
+    ['docs/r.pdf', 3],
+    ['mail/r.pdf', 3],
+  ] as const) {
+    mkdirSync(dirname(join(dupes, path)), { recursive: true })
+    writeFileSync(join(dupes, path), Buffer.alloc(64 * 1024, byte))
+  }
   writeApp(join(root, 'home'))
   const config = join(root, 'config/dclean')
   mkdirSync(join(config, 'rules.d'), { recursive: true })
@@ -66,7 +78,7 @@ export function makeWorkspace(scanRoot = '~/projects'): Workspace {
   for (const [file, text] of Object.entries(RULES)) {
     writeFileSync(join(config, 'rules.d', file), text)
   }
-  return { root, projects }
+  return { root, projects, dupes }
 }
 
 function write(path: string, text: string) {

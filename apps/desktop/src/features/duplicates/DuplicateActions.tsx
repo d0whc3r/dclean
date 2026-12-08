@@ -11,7 +11,7 @@ import {
 } from '@dclean/ui/components/alert-dialog'
 import { Button } from '@dclean/ui/components/button'
 import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import { FilterBar } from '@/components/filters/FilterBar'
 import { formatBytes, formatCount } from '@/lib/format'
@@ -19,7 +19,7 @@ import { useStartJobs } from '@/lib/job-queries'
 
 import { canRemove, selectedBytes, type Selection } from './selection'
 
-/** The search by path, the selected copies, Move to Trash, and its confirmation. Each copy becomes a job. */
+/** The search by path, the filters, the selected copies, Move to Trash, and its confirmation. Each copy becomes a job. */
 export function DuplicateActions({
   found,
   selection,
@@ -27,14 +27,22 @@ export function DuplicateActions({
   query,
   onQuery,
   shown,
+  filters,
+  filtered,
+  onClearAll,
 }: {
   found: Duplicates
   selection: Selection
   onStarted: () => void
   query: string
   onQuery: (query: string) => void
-  /** The number of groups that the search shows. */
+  /** The number of groups that the search and the filters show. */
   shown: number
+  /** The filters and the grouping, after the search. */
+  filters: ReactNode
+  /** Whether a filter of `filters` differs from its default. */
+  filtered: boolean
+  onClearAll: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
   const start = useStartJobs()
@@ -47,6 +55,8 @@ export function DuplicateActions({
         query={query}
         onQuery={onQuery}
         shown={shown}
+        active={filtered}
+        onClearAll={onClearAll}
         actions={
           <>
             <p role="status">
@@ -60,7 +70,9 @@ export function DuplicateActions({
             </Button>
           </>
         }
-      />
+      >
+        {filters}
+      </FilterBar>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>

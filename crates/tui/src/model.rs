@@ -1476,7 +1476,9 @@ impl Model {
                 }
                 effects
             }
-            Event::GuiCommand(_) => Vec::new(),
+            // ponytail: the TUI has no duplicates view, so it shows no find progress; read it here
+            // when one comes.
+            Event::GuiCommand(_) | Event::DuplicatesProgress(_) => Vec::new(),
         }
     }
 

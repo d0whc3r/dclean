@@ -19,7 +19,8 @@ pub use config::{
     init as init_config,
 };
 pub use duplicates::{
-    DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet, find_duplicates, verify_duplicate,
+    DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,
+    DuplicatesReport, HardLinkSet, find_duplicates, verify_duplicate,
 };
 pub use measure::{
     Measure, RunError, SizeNote, local_snapshots, measure, measure_paths, mount_point,

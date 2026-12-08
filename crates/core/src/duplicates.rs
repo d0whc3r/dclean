@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use rayon::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::tree::UNREADABLE_SAMPLE;
+use crate::tree::{Throttle, UNREADABLE_SAMPLE};
 use crate::{Config, Error, ReadOp, Unreadable};
 
 /// The head of a file that the second stage hashes.
@@ -33,6 +33,8 @@ pub struct DuplicateFile {
     #[serde(skip)]
     #[specta(skip)]
     pub modified: SystemTime,
+    /// The modification time in seconds since the Unix epoch.
+    pub modified_secs: u64,
 }
 
 impl DuplicateFile {
@@ -43,6 +45,7 @@ impl DuplicateFile {
             dev: meta.dev(),
             ino: meta.ino(),
             modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            modified_secs: u64::try_from(meta.mtime()).unwrap_or(0),
         }
     }
 
@@ -87,14 +90,81 @@ pub struct Duplicates {
     pub changed: u64,
 }
 
-#[derive(Default)]
-struct Log {
+/// The stage of a duplicate find.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicatePhase {
+    /// The walk of the roots: `files` and `bytes` count the files of at least the minimum size.
+    Listing,
+    /// The files are grouped by size; `files` and `bytes` are the totals of the walk.
+    Sizes,
+    /// The files that share a size are read: `files` of `total` are done, and `bytes` are read.
+    Hashing,
+}
+
+/// The progress of a duplicate find.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct DuplicatesProgress {
+    pub phase: DuplicatePhase,
+    pub files: u64,
+    pub bytes: u64,
+    /// The file reads of the hashing phase; 0 before it. A file above 64 KiB whose first 64 KiB
+    /// match another file is read again in full, and `total` grows when those reads are known.
+    pub total: u64,
+    /// The groups found so far.
+    pub groups: u64,
+}
+
+/// Receives the progress of a duplicate find: at most every `REPORT_EVERY_MS` during a phase,
+/// and once at each phase change and at the end.
+pub type DuplicatesReport<'a> = &'a (dyn Fn(DuplicatesProgress) + Sync);
+
+struct Log<'a> {
     errors: AtomicU64,
     changed: AtomicU64,
     unreadable: Mutex<Vec<Unreadable>>,
+    report: DuplicatesReport<'a>,
+    throttle: Throttle,
+    files: AtomicU64,
+    bytes: AtomicU64,
+    total: AtomicU64,
+    groups: AtomicU64,
 }
 
-impl Log {
+impl<'a> Log<'a> {
+    fn new(report: DuplicatesReport<'a>) -> Self {
+        Self {
+            errors: AtomicU64::default(),
+            changed: AtomicU64::default(),
+            unreadable: Mutex::default(),
+            report,
+            throttle: Throttle::new(),
+            files: AtomicU64::default(),
+            bytes: AtomicU64::default(),
+            total: AtomicU64::default(),
+            groups: AtomicU64::default(),
+        }
+    }
+
+    /// Counts one file of `bytes`, and reports when a report is due.
+    fn count(&self, phase: DuplicatePhase, bytes: u64) {
+        self.files.fetch_add(1, Ordering::Relaxed);
+        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        if self.throttle.due() {
+            self.send(phase);
+        }
+    }
+
+    fn send(&self, phase: DuplicatePhase) {
+        (self.report)(DuplicatesProgress {
+            phase,
+            files: self.files.load(Ordering::Relaxed),
+            bytes: self.bytes.load(Ordering::Relaxed),
+            total: self.total.load(Ordering::Relaxed),
+            groups: self.groups.load(Ordering::Relaxed),
+        });
+    }
+
     fn unreadable(&self, path: &Path, operation: ReadOp, error: &std::io::Error) {
         self.errors.fetch_add(1, Ordering::Relaxed);
         let mut sample = self.unreadable.lock().unwrap();
@@ -106,11 +176,13 @@ impl Log {
 
 /// Finds the groups of duplicate files of at least `min_size` bytes (and never empty files)
 /// under `roots`. Does not follow symlinks, stays on the device of each root, and skips the
-/// protected and ignored paths of `config`. A root inside another root is read once.
+/// protected and ignored paths of `config`. A root inside another root is read once. Reports
+/// its progress to `report`.
 pub fn find_duplicates(
     roots: &[PathBuf],
     min_size: u64,
     config: &Config,
+    report: DuplicatesReport<'_>,
 ) -> Result<Duplicates, Error> {
     let mut real = roots
         .iter()
@@ -123,7 +195,8 @@ pub fn find_duplicates(
         .filter(|r| !real.iter().any(|o| o != *r && r.starts_with(o)))
         .cloned()
         .collect();
-    let log = Log::default();
+    let log = Log::new(report);
+    log.send(DuplicatePhase::Listing);
     let mut files = Vec::new();
     for root in &real {
         let dev = fs::symlink_metadata(root)
@@ -189,6 +262,7 @@ fn walk(dir: &Path, dev: u64, min: u64, config: &Config, log: &Log) -> Vec<Dupli
         if meta.is_dir() && meta.dev() == dev {
             subdirs.push(path);
         } else if meta.is_file() && meta.len() >= min {
+            log.count(DuplicatePhase::Listing, meta.len());
             files.push(DuplicateFile::new(path, &meta));
         }
     }
@@ -203,6 +277,7 @@ fn walk(dir: &Path, dev: u64, min: u64, config: &Config, log: &Log) -> Vec<Dupli
 // ponytail: every file of at least the minimum size stays in memory until the size stage; memory
 // grows with their count. Walk once per size range if huge trees with a small minimum matter.
 fn group(files: Vec<DuplicateFile>, log: &Log) -> (Vec<DuplicateGroup>, Vec<HardLinkSet>) {
+    log.send(DuplicatePhase::Sizes);
     let mut by_len: HashMap<u64, Vec<DuplicateFile>> = HashMap::new();
     for file in files {
         by_len.entry(file.len).or_default().push(file);
@@ -229,11 +304,24 @@ fn group(files: Vec<DuplicateFile>, log: &Log) -> (Vec<DuplicateGroup>, Vec<Hard
             same_len.push(inodes);
         }
     }
+    log.files.store(0, Ordering::Relaxed);
+    log.bytes.store(0, Ordering::Relaxed);
+    log.total.store(
+        same_len.iter().map(|f| f.len() as u64).sum(),
+        Ordering::Relaxed,
+    );
+    log.send(DuplicatePhase::Hashing);
     let heads = split_by_hash(same_len, |len| len.min(PARTIAL), log);
     let (mut done, rest): (Vec<_>, Vec<_>) =
         heads.into_iter().partition(|(_, f)| f[0].len <= PARTIAL);
-    let rest = rest.into_iter().map(|(_, f)| f).collect();
+    let rest: Vec<Vec<_>> = rest.into_iter().map(|(_, f)| f).collect();
+    log.groups.store(done.len() as u64, Ordering::Relaxed);
+    log.total
+        .fetch_add(rest.iter().map(|f| f.len() as u64).sum(), Ordering::Relaxed);
+    log.send(DuplicatePhase::Hashing);
     done.extend(split_by_hash(rest, |len| len, log));
+    log.groups.store(done.len() as u64, Ordering::Relaxed);
+    log.send(DuplicatePhase::Hashing);
 
     let mut groups: Vec<DuplicateGroup> = done
         .into_iter()
@@ -264,15 +352,19 @@ fn split_by_hash(
         .enumerate()
         .flat_map(|(i, set)| set.into_iter().map(move |f| (i, f)))
         .par_bridge()
-        .filter_map(|(i, file)| match hash(&file, limit(file.len)) {
-            Ok(Some(hash)) => Some((i, hash, file)),
-            Ok(None) => {
-                log.changed.fetch_add(1, Ordering::Relaxed);
-                None
-            }
-            Err(e) => {
-                log.unreadable(&file.path, ReadOp::Read, &e);
-                None
+        .filter_map(|(i, file)| {
+            let hashed = hash(&file, limit(file.len));
+            log.count(DuplicatePhase::Hashing, limit(file.len));
+            match hashed {
+                Ok(Some(hash)) => Some((i, hash, file)),
+                Ok(None) => {
+                    log.changed.fetch_add(1, Ordering::Relaxed);
+                    None
+                }
+                Err(e) => {
+                    log.unreadable(&file.path, ReadOp::Read, &e);
+                    None
+                }
             }
         })
         .collect();
@@ -323,7 +415,7 @@ mod tests {
     }
 
     fn find(dir: &Path, min_size: u64) -> Duplicates {
-        find_duplicates(&[dir.to_path_buf()], min_size, &Config::default()).unwrap()
+        find_duplicates(&[dir.to_path_buf()], min_size, &Config::default(), &|_| {}).unwrap()
     }
 
     fn paths(group: &DuplicateGroup) -> Vec<PathBuf> {
@@ -342,7 +434,12 @@ mod tests {
 
         let found = find(&dir, 5);
         // A root inside another root is read once.
-        let nested = find_duplicates(&[dir.clone(), dir.join("sub")], 5, &Config::default());
+        let nested = find_duplicates(
+            &[dir.clone(), dir.join("sub")],
+            5,
+            &Config::default(),
+            &|_| {},
+        );
         fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(found.groups.len(), 1, "{found:?}");
@@ -355,6 +452,98 @@ mod tests {
         );
         assert_eq!(nested.unwrap().groups[0].files.len(), 2);
         assert_eq!(found.roots, [dir.display().to_string()]);
+    }
+
+    #[test]
+    fn duplicates_progress_reports_each_phase_and_the_groups() {
+        let dir = fixture("progress");
+        fs::write(dir.join("a"), "same content").unwrap();
+        fs::write(dir.join("b"), "same content").unwrap();
+        fs::write(dir.join("c"), "other").unwrap();
+        let reports = Mutex::new(Vec::new());
+
+        let found = find_duplicates(std::slice::from_ref(&dir), 1, &Config::default(), &|p| {
+            reports.lock().unwrap().push(p);
+        })
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let reports = reports.into_inner().unwrap();
+        let mut phases: Vec<DuplicatePhase> = reports.iter().map(|p| p.phase).collect();
+        phases.dedup();
+        assert_eq!(
+            phases,
+            [
+                DuplicatePhase::Listing,
+                DuplicatePhase::Sizes,
+                DuplicatePhase::Hashing
+            ]
+        );
+        let sizes = reports
+            .iter()
+            .find(|p| p.phase == DuplicatePhase::Sizes)
+            .unwrap();
+        assert_eq!((sizes.files, sizes.bytes), (3, 29));
+        let last = reports.last().unwrap();
+        assert_eq!(found.groups.len(), 1);
+        assert_eq!(
+            *last,
+            DuplicatesProgress {
+                phase: DuplicatePhase::Hashing,
+                files: 2,
+                bytes: 24,
+                total: 2,
+                groups: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn duplicates_progress_counts_the_full_reads_of_large_files() {
+        let dir = fixture("progress-large");
+        let content = vec![7; 70 * 1024];
+        fs::write(dir.join("a"), &content).unwrap();
+        fs::write(dir.join("b"), &content).unwrap();
+        let reports = Mutex::new(Vec::new());
+
+        let found = find_duplicates(std::slice::from_ref(&dir), 1, &Config::default(), &|p| {
+            reports.lock().unwrap().push(p);
+        })
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let reports = reports.into_inner().unwrap();
+        assert_eq!(found.groups.len(), 1);
+        assert!(
+            reports
+                .iter()
+                .any(|p| p.phase == DuplicatePhase::Hashing && p.total == 2),
+            "{reports:?}"
+        );
+        // Two head reads of 64 KiB, then two full reads of 70 KiB.
+        assert_eq!(
+            *reports.last().unwrap(),
+            DuplicatesProgress {
+                phase: DuplicatePhase::Hashing,
+                files: 4,
+                bytes: 2 * 64 * 1024 + 2 * 70 * 1024,
+                total: 4,
+                groups: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn duplicates_progress_stays_throttled() {
+        let reports = AtomicU64::new(0);
+        let report = |_| {
+            reports.fetch_add(1, Ordering::Relaxed);
+        };
+        let log = Log::new(&report);
+        for _ in 0..1000 {
+            log.count(DuplicatePhase::Listing, 1);
+        }
+        assert!(reports.into_inner() < 5);
     }
 
     #[test]
@@ -468,7 +657,7 @@ mod tests {
         for name in ["a", "b", "c"] {
             fs::write(dir.join(name), "content").unwrap();
         }
-        let log = Log::default();
+        let log = Log::new(&|_| {});
         let files = walk(
             &dir,
             fs::metadata(&dir).unwrap().dev(),

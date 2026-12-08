@@ -583,6 +583,8 @@ pub enum Event {
     GuiCommand(GuiRequest),
     /// A job was added or changed its state, its result, or its output.
     JobUpdated(Job),
+    /// The progress of a running `find_duplicates`.
+    DuplicatesProgress(dclean_core::DuplicatesProgress),
 }
 
 /// The version of every JSON document of the CLI and the MCP server. docs/api.md has the

@@ -16,6 +16,7 @@ import type {
   DiskUsage,
   DockerStorage,
   Duplicates,
+  DuplicatesProgress,
   Event,
   ExcludeKind,
   FolderList,
@@ -338,6 +339,8 @@ export const api = {
   onStateUpdated: (callback: (state: AppState) => void) => subscribe('state_updated', callback),
   onGuiCommand: (callback: (request: GuiRequest) => void) => subscribe('gui_command', callback),
   onJobUpdated: (callback: (job: Job) => void) => subscribe('job_updated', callback),
+  onDuplicatesProgress: (callback: (progress: DuplicatesProgress) => void) =>
+    subscribe('duplicates_progress', callback),
 }
 
 export type Api = typeof api

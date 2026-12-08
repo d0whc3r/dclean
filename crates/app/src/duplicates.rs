@@ -8,7 +8,7 @@ use dclean_core::{
 };
 
 use crate::jobs::Outcome;
-use crate::{App, AppError, HistoryMethod, JobState, history};
+use crate::{App, AppError, Event, HistoryMethod, JobState, history};
 
 /// The smallest file that `find_duplicates` reads when the request names no size.
 const DEFAULT_MIN_SIZE: u64 = 1024 * 1024;
@@ -16,7 +16,8 @@ const DEFAULT_MIN_SIZE: u64 = 1024 * 1024;
 impl App {
     /// The groups of duplicate files of at least `min_size` bytes (1 MiB when `None`) under
     /// `roots`, or under the root of the last scan when `roots` is empty. Blocks until the files
-    /// are read. It replaces the last result; a duplicate job accepts only its members.
+    /// are read, and sends the progress as [`Event::DuplicatesProgress`]. It replaces the last
+    /// result; a duplicate job accepts only its members.
     pub fn find_duplicates(
         &self,
         roots: Vec<String>,
@@ -31,8 +32,13 @@ impl App {
             };
             (roots, st.config.clone())
         };
-        let found =
-            dclean_core::find_duplicates(&roots, min_size.unwrap_or(DEFAULT_MIN_SIZE), &config)?;
+        let emit = &self.0.emit;
+        let found = dclean_core::find_duplicates(
+            &roots,
+            min_size.unwrap_or(DEFAULT_MIN_SIZE),
+            &config,
+            &|p| emit(Event::DuplicatesProgress(p)),
+        )?;
         self.lock().duplicates = Some(found.clone());
         Ok(found)
     }
@@ -108,12 +114,12 @@ impl App {
 mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::SystemTime;
 
-    use dclean_core::Config;
+    use dclean_core::{Config, DuplicatePhase};
 
-    use crate::{App, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState};
+    use crate::{App, Event, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState};
 
     /// A fresh folder with the duplicate files `a` and `b`, and the file `other`.
     fn fixture(name: &str) -> (PathBuf, App) {
@@ -138,6 +144,31 @@ mod tests {
 
     fn error(job: &Job) -> String {
         job.error.clone().unwrap_or_default()
+    }
+
+    #[test]
+    fn duplicates_progress_reaches_the_emitter() {
+        let (dir, _) = fixture("progress");
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        let app = App::new(
+            Config::default(),
+            dir.join("config"),
+            Arc::new(move |e| sink.lock().unwrap().push(e)),
+        );
+        let found = app
+            .find_duplicates(vec![dir.join("files").display().to_string()], Some(1))
+            .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let events = events.lock().unwrap();
+        let Some(Event::DuplicatesProgress(last)) = events.last() else {
+            panic!("no progress: {events:?}");
+        };
+        assert_eq!(last.phase, DuplicatePhase::Hashing);
+        assert_eq!(last.groups, found.groups.len() as u64);
+        // The three files have one size, so each is read.
+        assert_eq!((last.files, last.total), (3, 3));
     }
 
     #[test]
