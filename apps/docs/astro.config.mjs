@@ -1,5 +1,6 @@
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
+import starlightChangelogs, { makeChangelogsSidebarLinks } from 'starlight-changelogs'
 import starlightImageZoom from 'starlight-image-zoom'
 import starlightLinksValidator from 'starlight-links-validator'
 import starlightLlmsTxt from 'starlight-llms-txt'
@@ -34,6 +35,7 @@ export default defineConfig({
           // docs/api.md renders inside reference/api.mdx, so the validator does not see its headings.
           exclude: ({ file, link }) => file.endsWith('/docs/api.md') && link.startsWith('#'),
         }),
+        starlightChangelogs(),
         starlightImageZoom(),
         starlightLlmsTxt(),
         starlightSidebarTopics(
@@ -57,10 +59,16 @@ export default defineConfig({
               ],
             },
             {
+              id: 'reference',
               label: 'Reference',
               link: '/reference/cli/',
               icon: 'document',
-              items: [{ autogenerate: { directory: 'reference' } }],
+              items: [
+                { autogenerate: { directory: 'reference' } },
+                ...makeChangelogsSidebarLinks([
+                  { type: 'all', base: 'changelog', label: 'Changelog' },
+                ]),
+              ],
             },
             {
               label: 'Contributor guide',
@@ -69,7 +77,8 @@ export default defineConfig({
               items: [{ autogenerate: { directory: 'contributing' } }],
             },
           ],
-          { exclude: ['/'] },
+          // The changelog pages come from starlight-changelogs, outside the sidebar items.
+          { exclude: ['/'], topics: { reference: ['/changelog/**'] } },
         ),
       ],
     }),

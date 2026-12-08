@@ -2,7 +2,7 @@ name: Docs
 
 # Builds the docs site (apps/docs) and deploys it to GitHub Pages.
 # Repository setting: Settings > Pages > Source: "GitHub Actions".
-# The site also reads crates/core/src/rules.toml and docs/api.md, so a change there deploys too.
+# The site also reads crates/core/src/rules.toml, docs/api.md, and CHANGELOG.md, so a change there deploys too.
 on:
   push:
     branches: [main]
@@ -10,6 +10,7 @@ on:
       - apps/docs/**
       - crates/core/src/rules.toml
       - docs/api.md
+      - CHANGELOG.md
       - pnpm-lock.yaml
       - .github/workflows/docs.yml
   workflow_dispatch:

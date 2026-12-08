@@ -16,6 +16,7 @@
     "astro": "7.4.14",
     "sharp": "0.35.6",
     "smol-toml": "1.9.1",
+    "starlight-changelogs": "0.7.2",
     "starlight-image-zoom": "0.16.3",
     "starlight-links-validator": "0.27.1",
     "starlight-llms-txt": "0.12.0",
