@@ -32,6 +32,7 @@ import type {
   Rule,
   RuleTest,
   RuleView,
+  ScanDiff,
   ScanProgress,
   TrashStatus,
   TreeEntry,
@@ -288,6 +289,7 @@ export const api = {
   trashStatus: (refresh = false) => call<TrashStatus>('trash_status', { refresh }),
   history: (filter: HistoryFilter = {}) => call<HistoryEntry[]>('history', { filter }),
   analysis: (filter: AnalysisFilter = {}) => call<Analysis>('analysis', { filter }),
+  scanDiff: (root: string | null = null) => call<ScanDiff>('scan_diff', { root }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
   pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),

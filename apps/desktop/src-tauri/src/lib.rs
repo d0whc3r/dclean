@@ -7,7 +7,8 @@ use dclean_app::ipc::GuiState;
 use dclean_app::{
     Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult, CommandOutput,
     ConfigView, DiskUsage, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
-    HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, TreeEntry,
+    HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, ScanDiff,
+    TreeEntry,
 };
 use dclean_apps::AppSize;
 use dclean_core::{Method, Rule, TrashStatus};
@@ -236,6 +237,12 @@ async fn analysis(
 
 #[tauri::command]
 #[specta::specta]
+async fn scan_diff(app: State<'_, App>, root: Option<String>) -> Result<ScanDiff, AppError> {
+    blocking(&app, move |a| a.scan_diff(root.as_deref())).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<FolderList, AppError> {
     blocking(&app, move |_| dclean_app::list_folders(path.as_deref())).await
 }
@@ -283,6 +290,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             trash_status,
             history,
             analysis,
+            scan_diff,
             list_folders,
             report_ui_state,
         ])

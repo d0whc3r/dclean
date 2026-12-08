@@ -1,4 +1,4 @@
-import type { Analysis, Recommendation } from '@dclean/api'
+import type { Analysis, Delta, GroupDelta, Recommendation, ScanDiff } from '@dclean/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@dclean/ui/components/card'
 import type { ReactNode } from 'react'
 
@@ -188,5 +188,99 @@ export function DaysTable({ data }: { data: Analysis }) {
         ],
       }))}
     />
+  )
+}
+
+function signOf(n: number): string {
+  if (n > 0) {
+    return '+'
+  }
+  return n < 0 ? '−' : ''
+}
+
+/** A change in bytes with its sign, and its percent when the previous value is not 0. */
+function change(d: Delta): string {
+  const sign = signOf(d.change)
+  const bytes = `${sign}${formatBytes(Math.abs(d.change))}`
+  return d.percent === null ? bytes : `${bytes} (${sign}${Math.abs(d.percent).toFixed(0)}%)`
+}
+
+/** "gone" says only that the scan did not find it: it can be cleaned, moved, or renamed. */
+const STATUS = {
+  new: 'new',
+  gone: 'not found now',
+  grown: 'grew',
+  reduced: 'shrank',
+  unchanged: 'same',
+} as const
+
+function GroupTable({
+  caption,
+  head,
+  groups,
+  kind,
+}: {
+  caption: string
+  head: string
+  groups: GroupDelta[]
+  kind: 'ecosystem' | 'project'
+}) {
+  return (
+    <SimpleTable
+      caption={caption}
+      head={[head, 'Now', 'Before', 'Change']}
+      empty={`No ${head.toLowerCase()} changed.`}
+      rows={groups
+        .filter((g) => g.status !== 'unchanged')
+        .map((g) => ({
+          key: g.key,
+          cells: [
+            kind === 'ecosystem' ? (
+              <EcosystemLink key="e" ecosystem={g.key} />
+            ) : (
+              <ProjectLink key="p" project={g.key} />
+            ),
+            formatBytes(g.delta.current),
+            formatBytes(g.delta.previous),
+            `${change(g.delta)}, ${STATUS[g.status]}`,
+          ],
+        }))}
+    />
+  )
+}
+
+/** The newest scan of the current folder against the scan before it. */
+export function ScanDiffView({ diff }: { diff: ScanDiff | undefined }) {
+  if (diff === undefined) {
+    return <p className="text-muted-foreground">Reading the scans.</p>
+  }
+  if (diff.reason !== null || diff.cleanable === null || diff.total === null) {
+    return <p className="text-muted-foreground">{diff.reason}</p>
+  }
+  return (
+    <div className="grid gap-3">
+      <p>
+        Cleanable now {formatBytes(diff.cleanable.current)}, {change(diff.cleanable)} since the scan
+        of {diff.previous_at?.slice(0, 10)}. Scanned size {formatBytes(diff.total.current)},{' '}
+        {change(diff.total)}.
+      </p>
+      {diff.caution !== null && (
+        <p role="note" className="text-sm text-muted-foreground">
+          {diff.caution}
+        </p>
+      )}
+      <GroupTable
+        caption="Cleanable bytes by ecosystem since the previous scan"
+        head="Ecosystem"
+        groups={diff.by_ecosystem}
+        kind="ecosystem"
+      />
+      <GroupTable
+        caption="Cleanable bytes by project since the previous scan"
+        head="Project"
+        groups={diff.by_project}
+        kind="project"
+      />
+    </div>
   )
 }

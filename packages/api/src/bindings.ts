@@ -36,6 +36,7 @@ export const commands = {
 	trashStatus: (refresh: boolean, options?: InvokeOptions) => typedError<TrashStatus, AppError>(__TAURI_INVOKE("trash_status", { refresh }, options)),
 	history: (filter: HistoryFilter | null, options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", { filter }, options)),
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
+	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };
@@ -167,6 +168,22 @@ export type DayFreed = {
 	failures: number,
 };
 
+/**  A value in the newest scan against the scan before it. */
+export type Delta = {
+	current: number,
+	previous: number,
+	/**  `current - previous`: negative when the value went down. */
+	change: number,
+	/**  The change as a percent of `previous`; null when `previous` is 0. */
+	percent: number | null,
+};
+
+export type DeltaStatus = 
+/**  Only in the newest scan. */
+"new" | 
+/**  Not found in the newest scan: it was cleaned, moved, renamed, or a rule no longer matches. */
+"gone" | "grown" | "reduced" | "unchanged";
+
 export type DiskUsage = {
 	total_bytes: number,
 	used_bytes: number,
@@ -213,6 +230,13 @@ export type FolderList = {
 	/**  `None` at `/`. */
 	parent: string | null,
 	folders: Folder[],
+};
+
+/**  The cleanable bytes of one ecosystem or one project folder in the two scans. */
+export type GroupDelta = {
+	key: string,
+	status: DeltaStatus,
+	delta: Delta,
 };
 
 /**  The cleanups of one ecosystem or one project. */
@@ -480,6 +504,23 @@ export type Safety = "safe" | "caution" | "dangerous";
 
 export type ScanConfig = {
 	roots?: string[],
+};
+
+/**  The result of `scan_diff`: the newest scan of a folder against the scan before it. */
+export type ScanDiff = {
+	root: string,
+	/**  RFC 3339 times of the two scans; null when the scan does not exist. */
+	current_at: string | null,
+	previous_at: string | null,
+	/**  Why there is no comparison; then the totals are null and the groups are empty. */
+	reason: string | null,
+	/**  Why the numbers can come from a change of the rules and not of the disk. */
+	caution: string | null,
+	total: Delta | null,
+	cleanable: Delta | null,
+	/**  Largest change first. */
+	by_ecosystem: GroupDelta[],
+	by_project: GroupDelta[],
 };
 
 export type ScanProgress = {

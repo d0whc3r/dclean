@@ -11,6 +11,8 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 
 - [Operations](#operations)
   - [Rule validation](#rule-validation)
+- [History store](#history-store)
+  - [Scan comparison](#scan-comparison)
 - [Events](#events)
 - [Types](#types)
 - [HTTP transport](#http-transport)
@@ -54,6 +56,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `trash_status` | `{ refresh: boolean }` | `TrashStatus` | The size and item count of the Trash: the home Trash, and the Trash of the volume of the scan root when it is another volume. A folder that cannot be read, for example without Full Disk Access on macOS, gives `accessible: false`. Measured once, and again after a `trash`, `uninstall`, or `empty_trash` job, or when `refresh` is true. |
 | `history` | `{ filter: HistoryFilter \| null }` | `HistoryEntry[]` | The cleanups that match the filter, newest first. The app, the CLI, and the MCP server record each cleanup in `history.db` in the config folder (see [History store](#history-store)). |
 | `analysis` | `{ filter: AnalysisFilter \| null }` | `Analysis` | The metrics of the Analysis section, computed from `history.db` (see [Analysis metrics](#analysis-metrics)). Each filter field narrows the cleanups: `since` and `until` (Unix seconds), `method`, `ecosystem`, `rule_id`, `ok`, and `project` (text that the project folder contains). |
+| `scan_diff` | `{ root: string \| null }` | `ScanDiff` | The newest scan snapshot of the root (the current root when `null`) against the snapshot before it (see [Scan comparison](#scan-comparison)). A root that does not exist is an error. `dclean diff` prints it. |
 | `list_folders` | `{ path: string \| null }` | `FolderList` | The sub-folders of an absolute path (the home folder when `null`), sorted by name, for the folder browser of the web UI. It lists no files and does not follow symlinks: it skips a symlink to a folder and refuses a symlink as `path`. The desktop app picks a folder with the native dialog of `tauri-plugin-dialog` (`api.pickFolder`) and does not need it. |
 | `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
 
@@ -66,7 +69,16 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 `history.db` is an SQLite database in the config folder, in WAL mode, so the app, `dclean web`, the CLI, and the MCP server can write at the same time. `PRAGMA user_version` holds the schema version; `crates/app/src/history.rs` migrates an older file when it opens it. When the file cannot open, the app writes the error to stderr and keeps the history of that run in memory.
 
 - `events`: one row for each cleanup: `at` (Unix seconds), `path`, `method`, `freed_bytes`, `ok`, `error`, `rule_id`, `ecosystem`, and `project`.
-- `scan_snapshots`: one row for each finished scan: `at`, `root`, `total_bytes`, `cleanable_bytes`, `candidates`, and `ecosystems` (a JSON object of the cleanable bytes for each ecosystem), and `projects` (a JSON object that maps each project folder to `[cleanable bytes, newest mtime]`; the mtime is the newest of the project folder and its marker files, in Unix seconds).
+- `scan_snapshots`: one row for each finished scan: `at`, `root`, `total_bytes`, `cleanable_bytes`, `candidates`, and `ecosystems` (a JSON object of the cleanable bytes for each ecosystem), `projects` (a JSON object that maps each project folder to `[cleanable bytes, newest mtime]`; the mtime is the newest of the project folder and its marker files, in Unix seconds), and `rules_hash` (the SHA-256 of the enabled rules and the protected and ignored folders of the scan; empty in a snapshot from before schema version 3). Snapshots hold totals only, no file names or contents, and dclean keeps every row.
+
+### Scan comparison
+
+`scan_diff` reads the two newest snapshots of one root. Snapshots of another root never count, so a scan of a sub-folder does not compare with a scan of its parent.
+
+- With no snapshot or one snapshot, `reason` says so, the totals are `null`, and the groups are empty.
+- `total` and `cleanable` compare the scanned size and the cleanable bytes. Each `Delta` has `current`, `previous`, `change` (negative when the value went down), and `percent` (`null` when `previous` is 0).
+- `by_ecosystem` and `by_project` hold each ecosystem and each project folder of either snapshot, largest change first, with a status: `new` (only in the newest scan), `gone` (not in the newest scan: cleaned, moved, renamed, or no rule matches it now), `grown`, `reduced`, or `unchanged`. The UI and the CLI show `gone` as "not found now" and hide `unchanged`.
+- `caution` is set when the `rules_hash` of the two snapshots differ, or when the previous snapshot has none: then a change can come from the rules and not from the disk.
 
 ### Analysis metrics
 
@@ -116,6 +128,7 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `TrashStatus { bytes, items, accessible: boolean, dirs: string[] }`
 - `FolderList { path, parent: string | null, folders: Folder[] }` and `Folder { name, path, readable: boolean }`. `parent` is `null` at `/`; `readable` is `false` when dclean cannot list the folder.
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean, error: string | null, rule_id, ecosystem, project: string | null }`
+- `ScanDiff { root, current_at: string \| null, previous_at: string \| null, reason: string \| null, caution: string \| null, total: Delta \| null, cleanable: Delta \| null, by_ecosystem: GroupDelta[], by_project: GroupDelta[] }`, `Delta { current, previous, change, percent: number \| null }`, and `GroupDelta { key, status: 'new' \| 'gone' \| 'grown' \| 'reduced' \| 'unchanged', delta: Delta }`. The times are RFC 3339.
 - `HistoryFilter { since?: number (Unix seconds), method?: 'trash' | 'delete' | 'command', ok?: boolean, limit?: number }`: each field is optional, and a missing or null field does not filter.
 - `JobRequest { path: string, action: 'trash' | 'delete' | 'command' | 'uninstall' | 'empty_trash' }`
 - `Job { id: number, path, action, state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled', freed_bytes, error: string | null, output: string[] }`. `output` holds the last 200 lines of a clean command, stdout and stderr together.

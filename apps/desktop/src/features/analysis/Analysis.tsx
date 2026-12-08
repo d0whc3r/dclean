@@ -9,13 +9,14 @@ import { AnalysisFilters } from './AnalysisFilters'
 import { EcosystemChart, FreedChart } from './charts'
 import { EMPTY_FORM, toFilter } from './filters'
 import * as P from './Panels'
-import { analysisQuery } from './queries'
+import { analysisQuery, scanDiffQuery } from './queries'
 
 /** The history of cleanups and scans: space freed, regrowth, stale projects, and failures. */
 export function Analysis() {
   const [form, setForm] = useState(EMPTY_FORM)
   const filter = toFilter(useDeferredValue(form))
   const data = useQuery(analysisQuery(filter)).data
+  const diff = useQuery(scanDiffQuery()).data
   if (data === undefined) {
     return <SectionPending label="Reading the history" />
   }
@@ -41,6 +42,9 @@ export function Analysis() {
         </P.Panel>
         <P.Panel title="Recommendations">
           <P.Recommendations items={data.recommendations} />
+        </P.Panel>
+        <P.Panel title="Since the previous scan">
+          <P.ScanDiffView diff={diff} />
         </P.Panel>
         <P.Panel title="By ecosystem">
           <EcosystemChart groups={data.by_ecosystem} />

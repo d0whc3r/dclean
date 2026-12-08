@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { Analysis as Data } from '@dclean/api'
+import type { Analysis as Data, ScanDiff } from '@dclean/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
@@ -49,6 +49,18 @@ const DATA: Data = {
   rule_ids: ['node'],
 }
 
+const NO_DIFF: ScanDiff = {
+  root: '/src',
+  current_at: null,
+  previous_at: null,
+  reason: 'No scan of this folder yet.',
+  caution: null,
+  total: null,
+  cleanable: null,
+  by_ecosystem: [],
+  by_project: [],
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 async function settle() {
@@ -63,7 +75,10 @@ it('shows each metric with a text equivalent and sends the filters', async () =>
   const bodies: string[] = []
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>((_url, init) => {
+    vi.fn<typeof fetch>((url, init) => {
+      if (url === '/api/scan_diff') {
+        return Promise.resolve(new Response(JSON.stringify(NO_DIFF)))
+      }
       bodies.push(typeof init?.body === 'string' ? init.body : '')
       return Promise.resolve(new Response(JSON.stringify(DATA)))
     }),
@@ -85,6 +100,8 @@ it('shows each metric with a text equivalent and sends the filters', async () =>
     await router.load()
   })
   await settle()
+  // The panel of the scan comparison loads after the metrics.
+  await settle()
 
   const text = host.textContent
   expect(text).toContain('700.0 MiB freed by 3 cleanups')
@@ -92,6 +109,7 @@ it('shows each metric with a text equivalent and sends the filters', async () =>
   expect(text).toContain('Freed by ecosystem: JavaScript 700.0 MiB.')
   expect(text).toContain('regrew 300.0 MiB after its last clean')
   expect(text).toContain('did not change for 90 days')
+  expect(text).toContain('No scan of this folder yet.')
   expect(host.querySelectorAll('table caption')).toHaveLength(6)
   expect(host.querySelector('svg')).not.toBeNull()
   const hrefs = [...host.querySelectorAll('a')].map((a) => a.getAttribute('href'))

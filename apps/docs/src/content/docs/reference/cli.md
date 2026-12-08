@@ -22,6 +22,7 @@ Commands:
   history   Show the cleanups of the app, the CLI, and the MCP server, newest first
   analysis  Show the space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations, from the history of the cleanups
   df        Show the total, used, free, used %, and reclaimable space of the volume of a folder
+  diff      Compare the newest scan of a folder with the scan before it: the total, the cleanable bytes, and the cleanable bytes of each ecosystem and project
   mcp       Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web       Serve the dclean UI on 127.0.0.1 and open it in the browser
   tui       Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
@@ -363,6 +364,21 @@ Options:
 Show the total, used, free, used %, and reclaimable space of the volume of a folder
 
 Usage: dclean df [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Defaults to the start folder of `dclean scan`
+
+Options:
+      --json  Print JSON
+  -h, --help  Print help
+```
+
+### `dclean diff`
+
+```text
+Compare the newest scan of a folder with the scan before it: the total, the cleanable bytes, and the cleanable bytes of each ecosystem and project
+
+Usage: dclean diff [OPTIONS] [PATH]
 
 Arguments:
   [PATH]  Defaults to the start folder of `dclean scan`

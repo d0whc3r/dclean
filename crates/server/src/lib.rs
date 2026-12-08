@@ -352,6 +352,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "analysis" => {
             reply(app.analysis(&args::<AnalysisArgs>(value)?.filter.unwrap_or_default())?)
         }
+        "scan_diff" => reply(app.scan_diff(args::<RootArgs>(value)?.root.as_deref())?),
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
         )?),
@@ -470,6 +471,24 @@ mod tests {
         ] {
             assert_eq!(
                 status(post("analysis", "localhost:4321", Some(TOKEN), body)).await,
+                code,
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn scan_diff_accepts_no_root_and_refuses_a_missing_root() {
+        for (body, code) in [
+            ("", StatusCode::OK),
+            (r#"{"root":null}"#, StatusCode::OK),
+            (
+                r#"{"root":"/no/such/dclean/diff/root"}"#,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        ] {
+            assert_eq!(
+                status(post("scan_diff", "localhost:4321", Some(TOKEN), body)).await,
                 code,
                 "{body}"
             );

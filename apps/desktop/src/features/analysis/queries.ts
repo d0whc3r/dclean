@@ -11,3 +11,11 @@ export const analysisQuery = (filter: AnalysisFilter) =>
     placeholderData: keepPreviousData,
     throwOnError: throwWhenEmpty,
   })
+
+/** The newest scan of the current root against the scan before it. */
+export const scanDiffQuery = () =>
+  queryOptions({
+    queryKey: ['scan_diff'],
+    queryFn: () => api.scanDiff(),
+    throwOnError: throwWhenEmpty,
+  })

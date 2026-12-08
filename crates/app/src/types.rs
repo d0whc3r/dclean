@@ -299,6 +299,55 @@ pub struct Recommendation {
     pub count: u32,
 }
 
+/// A value in the newest scan against the scan before it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+pub struct Delta {
+    pub current: u64,
+    pub previous: u64,
+    /// `current - previous`: negative when the value went down.
+    pub change: i64,
+    /// The change as a percent of `previous`; null when `previous` is 0.
+    pub percent: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum DeltaStatus {
+    /// Only in the newest scan.
+    New,
+    /// Not found in the newest scan: it was cleaned, moved, renamed, or a rule no longer matches.
+    Gone,
+    Grown,
+    Reduced,
+    Unchanged,
+}
+
+/// The cleanable bytes of one ecosystem or one project folder in the two scans.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct GroupDelta {
+    pub key: String,
+    pub status: DeltaStatus,
+    pub delta: Delta,
+}
+
+/// The result of `scan_diff`: the newest scan of a folder against the scan before it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ScanDiff {
+    pub root: String,
+    /// RFC 3339 times of the two scans; null when the scan does not exist.
+    pub current_at: Option<String>,
+    pub previous_at: Option<String>,
+    /// Why there is no comparison; then the totals are null and the groups are empty.
+    pub reason: Option<String>,
+    /// Why the numbers can come from a change of the rules and not of the disk.
+    pub caution: Option<String>,
+    pub total: Option<Delta>,
+    pub cleanable: Option<Delta>,
+    /// Largest change first.
+    pub by_ecosystem: Vec<GroupDelta>,
+    pub by_project: Vec<GroupDelta>,
+}
+
 /// The result of `analysis`. `docs/api.md` defines each metric.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Analysis {

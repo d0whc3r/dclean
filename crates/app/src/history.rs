@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, params};
 
 mod analysis;
+mod diff;
 
 use crate::{HistoryEntry, HistoryFilter, HistoryMethod, rfc3339};
 
@@ -43,6 +44,9 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE scan_snapshots ADD COLUMN projects TEXT NOT NULL DEFAULT '{}';
 ",
+    "
+    ALTER TABLE scan_snapshots ADD COLUMN rules_hash TEXT NOT NULL DEFAULT '';
+",
 ];
 
 /// One cleanup to record.
@@ -67,6 +71,8 @@ pub(crate) struct Snapshot<'a> {
     /// By project folder: the cleanable bytes and the newest mtime (Unix seconds) of the
     /// folder and its marker.
     pub projects: Projects,
+    /// The fingerprint of the rules and the exclusions of the scan; see `rules_hash`.
+    pub rules_hash: String,
 }
 
 /// By project folder: the cleanable bytes and the newest mtime (Unix seconds) of the folder and
@@ -134,8 +140,8 @@ impl Store {
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))
             .and_then(|(ecosystems, projects)| {
                 db.execute(
-                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                     params![
                         now(),
                         s.root.display().to_string(),
@@ -144,6 +150,7 @@ impl Store {
                         s.candidates,
                         ecosystems,
                         projects,
+                        s.rules_hash,
                     ],
                 )
             });
@@ -355,6 +362,7 @@ mod tests {
             candidates: 2,
             ecosystems: BTreeMap::from([("Rust".into(), 30), ("JavaScript".into(), 10)]),
             projects: BTreeMap::new(),
+            rules_hash: String::new(),
         });
         let row: (String, u64, String) = store
             .db
@@ -373,6 +381,36 @@ mod tests {
             row,
             ("/r".into(), 40, r#"{"JavaScript":10,"Rust":30}"#.into())
         );
+    }
+
+    #[test]
+    fn history_migrates_a_version_2_database_and_keeps_its_snapshots() {
+        let dir = temp_dir("migrate");
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = Connection::open(dir.join("history.db")).unwrap();
+        old.execute_batch(&MIGRATIONS[..2].concat()).unwrap();
+        old.pragma_update(None, "user_version", 2).unwrap();
+        old.execute(
+            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems)
+             VALUES (1, '/r', 100, 40, 2, '{}')",
+            [],
+        )
+        .unwrap();
+        drop(old);
+
+        let store = Store::open(&dir);
+        let db = store.db.as_ref().unwrap();
+        let version: usize = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        let hash: String = db
+            .query_row("SELECT rules_hash FROM scan_snapshots", [], |r| r.get(0))
+            .unwrap();
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(version, MIGRATIONS.len());
+        assert_eq!(hash, "", "an old snapshot has no fingerprint");
     }
 
     #[test]

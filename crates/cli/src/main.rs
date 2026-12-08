@@ -135,6 +135,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Compare the newest scan of a folder with the scan before it: the total, the cleanable
+    /// bytes, and the cleanable bytes of each ecosystem and project.
+    Diff {
+        /// Defaults to the start folder of `dclean scan`.
+        path: Option<PathBuf>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config.
     Mcp,
     /// Serve the dclean UI on 127.0.0.1 and open it in the browser.
@@ -788,6 +797,14 @@ fn main() -> Result<()> {
             }
             println!("{}", format_df_report(&report));
         }
+        Command::Diff { path, json } => {
+            let arg = path.map(|p| p.to_string_lossy().into_owned());
+            let diff = app.scan_diff(arg.as_deref()).map_err(err)?;
+            if json {
+                return print_json(&diff);
+            }
+            print!("{}", format_scan_diff(&diff));
+        }
         Command::Mcp => dclean_mcp::run(config, dir)?,
         Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
             println!("dclean web: {url}");
@@ -844,6 +861,72 @@ fn used_percent(used_bytes: u64, total_bytes: u64) -> f64 {
         return 0.0;
     }
     ((used_bytes as f64 / total_bytes as f64) * 1000.0).round() / 10.0
+}
+
+/// A signed size, and its percent when the previous value is not 0.
+fn format_change(d: &dclean_app::Delta) -> String {
+    let sign = match d.change.signum() {
+        1 => "+",
+        -1 => "-",
+        _ => "",
+    };
+    let bytes = format!("{sign}{}", format_size(d.change.unsigned_abs()));
+    match d.percent {
+        Some(p) => format!("{bytes} ({sign}{:.0}%)", p.abs()),
+        None => bytes,
+    }
+}
+
+fn format_scan_diff(diff: &dclean_app::ScanDiff) -> String {
+    use std::fmt::Write as _;
+    let (Some(total), Some(cleanable), None) = (&diff.total, &diff.cleanable, &diff.reason) else {
+        return format!("{}\n", diff.reason.as_deref().unwrap_or_default());
+    };
+    let mut out = format!(
+        "{}: scanned {} and {}\n",
+        diff.root,
+        diff.previous_at.as_deref().unwrap_or_default(),
+        diff.current_at.as_deref().unwrap_or_default()
+    );
+    for (name, d) in [("Cleanable", cleanable), ("Scanned size", total)] {
+        let _ = writeln!(
+            out,
+            "{name:<13} {:>10}  {}",
+            format_size(d.current),
+            format_change(d)
+        );
+    }
+    if let Some(caution) = &diff.caution {
+        let _ = writeln!(out, "Caution: {caution}");
+    }
+    for (title, groups) in [
+        ("Ecosystem", &diff.by_ecosystem),
+        ("Project", &diff.by_project),
+    ] {
+        let changed: Vec<_> = groups
+            .iter()
+            .filter(|g| g.status != dclean_app::DeltaStatus::Unchanged)
+            .collect();
+        if changed.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "\n{title}:");
+        for g in changed {
+            let _ = writeln!(
+                out,
+                "{:>10}  {:<22} {:<10} {}",
+                format_size(g.delta.current),
+                format_change(&g.delta),
+                match g.status {
+                    // Not found by this scan: cleaned, moved, renamed, or no rule matches now.
+                    dclean_app::DeltaStatus::Gone => "not found".into(),
+                    status => apps::lower(status),
+                },
+                g.key
+            );
+        }
+    }
+    out
 }
 
 fn build_df_report(app: &App, path: Option<&str>) -> Result<DfReport> {

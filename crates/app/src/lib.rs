@@ -460,7 +460,7 @@ impl App {
                     st.tree = Some(tree);
                     st.found = found;
                     st.update_summary();
-                    snapshot = Some(snapshot_of(&st, &rules, &root, projects));
+                    snapshot = Some(snapshot_of(&st, &rules, &config, &root, projects));
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {
                     st.error = Some("scan cancelled".into());
@@ -825,6 +825,20 @@ impl App {
         Ok(self.history_store().analysis(filter, now)?)
     }
 
+    /// The newest scan of `root` (or of the current root) against the scan before it, from
+    /// `history.db`.
+    pub fn scan_diff(&self, root: Option<&str>) -> Result<ScanDiff, AppError> {
+        // A snapshot holds the canonical root, as `prepare_scan` resolves it.
+        let path = match root {
+            Some(r) => expand_home(r),
+            None => self.lock().root.clone(),
+        };
+        let root = path
+            .canonicalize()
+            .map_err(|e| AppError::new(format!("{}: {e}", path.display())))?;
+        Ok(self.history_store().scan_diff(&root)?)
+    }
+
     /// The cleanups that match `filter`, newest first, from `history.db`.
     pub fn history(&self, filter: &HistoryFilter) -> Result<Vec<HistoryEntry>, AppError> {
         Ok(self.history_store().list(filter)?)
@@ -870,6 +884,7 @@ pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
 fn snapshot_of<'a>(
     st: &State,
     rules: &[Rule],
+    config: &Config,
     root: &'a Path,
     projects: history::Projects,
 ) -> history::Snapshot<'a> {
@@ -889,7 +904,20 @@ fn snapshot_of<'a>(
         candidates: summary.map_or(0, |s| s.candidates),
         ecosystems,
         projects,
+        rules_hash: rules_hash(rules, config),
     }
+}
+
+/// A fingerprint of what decides the candidates of a scan: the enabled rules and the protected
+/// and ignored folders. Two scans with the same fingerprint compare as equals.
+fn rules_hash(rules: &[Rule], config: &Config) -> String {
+    use sha2::{Digest, Sha256};
+    let input = serde_json::to_vec(&(rules, &config.protected, &config.ignored))
+        .expect("rules and folder lists serialize to JSON");
+    Sha256::digest(input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// By project folder: the cleanable bytes of its candidates, and the newest mtime of the
