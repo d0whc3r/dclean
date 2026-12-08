@@ -21,9 +21,27 @@ export type SelectionPreset = 'safe' | 'stale' | 'visible' | 'invert' | 'clear'
 /** Why the checkbox of a guarded candidate is off; the inspector shows the evidence. */
 export const GUARDED_TITLE = 'dclean does not select it: open the details to see why'
 
-/** False when Git tracks files in the candidate, a tool uses it, or its check could not run. */
+/**
+ * False when Git tracks files in the candidate, a tool uses it, its check could not run, or it is
+ * an Xcode DeviceSupport version or archive.
+ */
 export function bulkSelectable(candidate: Candidate): boolean {
   return candidate.guard === null || candidate.guard.kind === 'clear'
+}
+
+/** Why dclean refuses to clean an Xcode archive or a kept DeviceSupport version; null otherwise. */
+export function xcodeRefusal(candidate: Candidate): string | null {
+  const guard = candidate.guard
+  if (guard?.kind === 'archive') {
+    return 'An Xcode archive holds the dSYMs of a shipped build: dclean only lists it'
+  }
+  if (guard?.kind !== 'device_support') {
+    return null
+  }
+  if (guard.version === null) {
+    return `dclean cannot read the ${guard.family} version: it only reports this folder`
+  }
+  return guard.newest ? `dclean keeps the newest ${guard.family} DeviceSupport version` : null
 }
 
 export interface CandidateGroup {

@@ -28,6 +28,8 @@ const CANDIDATE: Candidate = {
   guard: null,
 }
 
+function noop() {}
+
 afterEach(() => vi.unstubAllGlobals())
 
 it('reveals the path in the file manager and shows a refusal without other changes', async () => {
@@ -79,4 +81,58 @@ it('reveals the path in the file manager and shows a refusal without other chang
     expect(action).not.toHaveBeenCalled()
   }
   act(() => root.unmount())
+})
+
+/** The Trash and delete buttons of the actions of `candidate`. */
+function buttons(candidate: Candidate) {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  act(() => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <InspectorActions
+          candidate={candidate}
+          busy={false}
+          onTrash={noop}
+          onRun={noop}
+          onIgnore={noop}
+          onProtect={noop}
+          onDelete={noop}
+        />
+      </QueryClientProvider>,
+    )
+  })
+  const found = [...host.querySelectorAll('button')].filter((b) =>
+    ['Move to Trash', 'Delete permanently'].includes(b.textContent ?? ''),
+  )
+  act(() => root.unmount())
+  return found
+}
+
+it('disables the Trash and delete buttons of a kept Xcode entry, with the reason as the title', () => {
+  const kept: Candidate = {
+    ...CANDIDATE,
+    path: '/x/iOS DeviceSupport/17.4 (21E213)',
+    project: null,
+    guard: { kind: 'device_support', family: 'iOS', version: '17.4', newest: true },
+  }
+  const older: Candidate = {
+    ...kept,
+    guard: { kind: 'device_support', family: 'iOS', version: '16.4', newest: false },
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(() => Promise.resolve(new Response('[]'))),
+  )
+
+  const keptButtons = buttons(kept)
+  const olderButtons = buttons(older)
+
+  expect(keptButtons).toHaveLength(2)
+  for (const button of keptButtons) {
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe('dclean keeps the newest iOS DeviceSupport version')
+  }
+  expect(olderButtons.map((b) => b.disabled)).toEqual([false, false])
 })

@@ -8,6 +8,7 @@ mod trash;
 mod tree;
 mod user_rules;
 mod worktree;
+mod xcode;
 
 use std::path::{Path, PathBuf};
 
@@ -23,7 +24,7 @@ pub use duplicates::{
     DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,
     DuplicatesReport, HardLinkSet, find_duplicates, verify_duplicate,
 };
-pub use guard::{Guard, artifact_guard, set_guards};
+pub use guard::{Guard, XcodeArchive, artifact_guard, set_guards};
 pub use measure::{
     Measure, RunError, SizeNote, local_snapshots, measure, measure_paths, mount_point,
     run_with_timeout,

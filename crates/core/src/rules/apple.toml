@@ -73,21 +73,29 @@ safety = "safe"
 paths = ["~/Library/Developer/Xcode/DerivedData"]
 restore = "Xcode builds and indexes the projects again."
 
+# Each version folder is a candidate, and dclean keeps the newest of each OS (src/xcode.rs).
+# Layout: https://github.com/vashpan/xcode-dev-cleaner/blob/master/DevCleaner/Model/XcodeFiles.swift
 [[rule]]
 id = "xcode-device-support"
-name = "Xcode iOS DeviceSupport"
+name = "Xcode DeviceSupport"
 ecosystem = "apple"
 safety = "caution"
-paths = ["~/Library/Developer/Xcode/iOS DeviceSupport"]
-restore = "Xcode copies the symbols again from a connected device."
+paths = [
+  "~/Library/Developer/Xcode/iOS DeviceSupport",
+  "~/Library/Developer/Xcode/watchOS DeviceSupport",
+  "~/Library/Developer/Xcode/tvOS DeviceSupport",
+  "~/Library/Developer/Xcode/macOS DeviceSupport",
+]
+restore = "Xcode copies the symbols of that OS version again when you connect a device that runs it."
 
+# Each archive is listed, and dclean never cleans it (src/xcode.rs).
 [[rule]]
 id = "xcode-archives"
 name = "Xcode Archives"
 ecosystem = "apple"
 safety = "dangerous"
 paths = ["~/Library/Developer/Xcode/Archives"]
-restore = "Archives do not come back. You need them to symbolicate crash reports of shipped builds."
+restore = "Archives do not come back. Their dSYMs symbolicate the crash reports of shipped builds."
 
 [[rule]]
 id = "cocoapods-cache"
@@ -196,8 +204,6 @@ safety = "safe"
 paths = [
   "~/Library/Developer/Xcode/DocumentationCache",
   "~/Library/Developer/Xcode/UserData/Previews",
-  "~/Library/Developer/Xcode/watchOS DeviceSupport",
-  "~/Library/Developer/Xcode/tvOS DeviceSupport",
   "~/Library/Caches/com.apple.dt.Xcode",
 ]
 enabled = false

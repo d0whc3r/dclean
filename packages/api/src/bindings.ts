@@ -230,7 +230,8 @@ export type Candidate = {
 	project: string | null,
 	/**
 	 *  Project artifact: Git-tracked files in it, a build or install that uses it, or why the
-	 *  check could not run. Null for a global cache and a worktree entry.
+	 *  check could not run. Xcode DeviceSupport version or archive: its version or identity and
+	 *  whether dclean keeps it. Null for another global cache and a worktree entry.
 	 */
 	guard: Guard | null,
 };
@@ -495,16 +496,25 @@ export type GroupTotal = {
 	failures: number,
 };
 
-/**  What the guard of a project artifact found. */
+/**  What the guard of a project artifact or of an Xcode entry found. */
 export type Guard = 
 /**  Git tracks no file in it, and no supported tool uses it. */
-{ kind: "clear" } | 
+({ kind: "clear" }) & { count?: never; examples?: never; family?: never; newest?: never; reason?: never; scope?: never; tool?: never; version?: never } | 
 /**  Git tracks `count` files in it; `examples` holds the first few, relative to the repository. */
-{ kind: "tracked"; count: number; examples: string[] } | 
+({ kind: "tracked"; count: number; examples: string[] }) & { family?: never; newest?: never; reason?: never; scope?: never; tool?: never; version?: never } | 
 /**  `tool` holds the lock file `scope`: a build or an install runs in the artifact now. */
-{ kind: "busy"; tool: string; scope: string } | 
+({ kind: "busy"; tool: string; scope: string }) & { count?: never; examples?: never; family?: never; newest?: never; reason?: never; version?: never } | 
 /**  A check could not run. */
-{ kind: "unknown"; reason: string };
+({ kind: "unknown"; reason: string }) & { count?: never; examples?: never; family?: never; newest?: never; scope?: never; tool?: never; version?: never } | 
+/**
+ *  A version folder of an Xcode DeviceSupport folder of the OS `family`. `version` is null
+ *  when dclean cannot read it from the folder name. dclean keeps the newest version.
+ */
+({ kind: "device_support"; family: string; version: string | null; newest: boolean }) & { count?: never; examples?: never; reason?: never; scope?: never; tool?: never } | 
+/**  An Xcode archive, which dclean only lists. */
+{
+	kind: "archive",
+} & XcodeArchive;
 
 export type GuiRequest = { cmd: "state" } | 
 /**  `section` is the id of a section of the UI, one of [`GuiState::sections`]. */
@@ -1085,6 +1095,14 @@ export type UnreadableReason =
 "denied" | 
 /**  The entry went away during the scan. */
 "missing" | "error";
+
+/**  What the `Info.plist` or the date folder of an Xcode archive tells. */
+export type XcodeArchive = {
+	name: string | null,
+	version: string | null,
+	build: string | null,
+	date: string | null,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

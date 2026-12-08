@@ -2444,4 +2444,53 @@ mod tests {
 
         assert_eq!(after, ["/pre"]);
     }
+
+    #[test]
+    fn device_support_guard_app_keeps_the_newest_of_a_user_rule_and_refuses_the_parent() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-app-devsupport-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ios = dir.join("iOS DeviceSupport");
+        for name in ["17.10 (21X10)", "17.9 (21H9)", "16.4 (20E247)"] {
+            std::fs::create_dir_all(ios.join(name)).unwrap();
+            std::fs::write(ios.join(name).join("Symbols"), vec![1u8; 4096]).unwrap();
+        }
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        std::fs::write(
+            dir.join("config/rules.d/xcode.toml"),
+            format!(
+                "[[rule]]\nid = \"my-ds\"\nname = \"My DS\"\nsafety = \"caution\"\npaths = [\"{}\"]\n",
+                ios.display()
+            ),
+        )
+        .unwrap();
+        let config = Config {
+            protected: vec!["~".into()],
+            ..Config::default()
+        };
+        let app = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        let at = |name: &str| ios.join(name).display().to_string();
+        let listed = app.list_caches().unwrap();
+        let parent = app.add_candidate(&ios.display().to_string());
+        let newest = app.clean(&[at("17.10 (21X10)")], Method::Delete);
+        let older = app.clean(&[at("16.4 (20E247)")], Method::Delete);
+        // 17.9 becomes the newest after the review: the cleanup refuses it.
+        std::fs::remove_dir_all(ios.join("17.10 (21X10)")).unwrap();
+        let became_newest = app.clean(&[at("17.9 (21H9)")], Method::Delete);
+        let kept = ios.join("17.9 (21H9)").exists();
+        let older_gone = !ios.join("16.4 (20E247)").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(listed.len(), 3, "{listed:?}");
+        assert!(listed.iter().all(|c| !c.bulk_selectable()));
+        assert!(
+            parent.is_err(),
+            "the DeviceSupport folder is not a candidate"
+        );
+        assert!(newest[0].error.as_deref().unwrap().contains("newest"));
+        assert!(older[0].ok && older_gone, "{:?}", older[0].error);
+        assert!(!became_newest[0].ok && kept, "{:?}", became_newest[0].error);
+    }
 }

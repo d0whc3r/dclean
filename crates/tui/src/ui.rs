@@ -1369,6 +1369,10 @@ fn guard_tag(c: &Candidate) -> &'static str {
         Some(Guard::Tracked { .. }) => " [tracked]",
         Some(Guard::Busy { .. }) => " [busy]",
         Some(Guard::Unknown { .. }) => " [unknown]",
+        Some(Guard::DeviceSupport { version: None, .. }) => " [report]",
+        Some(Guard::DeviceSupport { newest: true, .. }) => " [keep]",
+        Some(Guard::DeviceSupport { .. }) => " [older]",
+        Some(Guard::Archive(_)) => " [archive]",
         Some(Guard::Clear) | None => "",
     }
 }
@@ -2055,7 +2059,43 @@ mod tests {
         });
         let mut clear = candidate("/home/u/code/api/node_modules", "Node.js", 1 << 30, None);
         clear.guard = Some(Guard::Clear);
-        let mut candidates = vec![tracked, busy, unknown, clear];
+        let ds = "/home/u/Library/Developer/Xcode/iOS DeviceSupport";
+        let device = |name: &str, version: Option<&str>, newest| {
+            let mut c = candidate(
+                &format!("{ds}/{name}"),
+                "Xcode DeviceSupport",
+                1 << 20,
+                None,
+            );
+            c.guard = Some(Guard::DeviceSupport {
+                family: "iOS".into(),
+                version: version.map(str::to_owned),
+                newest,
+            });
+            c
+        };
+        let mut archive = candidate(
+            "/home/u/Xcode/Archives/d/Shop.xcarchive",
+            "Xcode Archives",
+            1 << 20,
+            None,
+        );
+        archive.guard = Some(Guard::Archive(Box::new(dclean_core::XcodeArchive {
+            name: Some("Shop".into()),
+            version: Some("2.1".into()),
+            build: Some("45".into()),
+            date: Some("2026-03-01".into()),
+        })));
+        let mut candidates = vec![
+            tracked,
+            busy,
+            unknown,
+            clear,
+            device("17.4 (21E213)", Some("17.4"), true),
+            device("16.4 (20E247)", Some("16.4"), false),
+            device("Latest", None, false),
+            archive,
+        ];
         for c in &mut candidates {
             c.project = std::path::Path::new(&c.path)
                 .parent()
@@ -2094,7 +2134,15 @@ mod tests {
         press(&mut m, " ");
         let group_mark = m.marked.clone();
 
-        for mark in ["[tracked]", "[busy]", "[unknown]"] {
+        for mark in [
+            "[tracked]",
+            "[busy]",
+            "[unknown]",
+            "[keep]",
+            "[older]",
+            "[report]",
+            "[archive]",
+        ] {
             assert!(text.contains(mark), "{mark}: {text}");
         }
         // The details pane wraps the evidence.

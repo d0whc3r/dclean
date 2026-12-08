@@ -8,6 +8,8 @@ import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 import { splitPath } from '@/lib/format'
 import { usePathJob } from '@/lib/job-queries'
 
+import { xcodeRefusal } from './grouping'
+
 export interface InspectorActionsProps {
   candidate: Candidate
   busy: boolean
@@ -27,6 +29,7 @@ export function InspectorActions(props: InspectorActionsProps) {
   const project = candidate.project === null ? null : splitPath(candidate.project).name
   const { job, active } = usePathJob(candidate.path)
   const busy = props.busy || active
+  const refusal = xcodeRefusal(candidate)
   // Revealing only opens the file manager: it changes no selection and starts no job.
   const reveal = useMutation({ mutationFn: () => api.revealPath(candidate.path) })
   return (
@@ -35,7 +38,8 @@ export function InspectorActions(props: InspectorActionsProps) {
         <Button
           variant="default"
           className="w-full justify-start"
-          disabled={busy}
+          disabled={busy || refusal !== null}
+          title={refusal ?? undefined}
           onClick={props.onTrash}
         >
           <Trash2 aria-hidden="true" />
@@ -90,7 +94,8 @@ export function InspectorActions(props: InspectorActionsProps) {
         <Button
           variant="destructive"
           className="w-full justify-start"
-          disabled={busy}
+          disabled={busy || refusal !== null}
+          title={refusal ?? undefined}
           onClick={props.onDelete}
         >
           Delete permanently

@@ -12,6 +12,7 @@ import {
   buildGroups,
   groupCheckState,
   toggleGroupSelection,
+  xcodeRefusal,
 } from './grouping'
 import { useCandidateTable } from './use-candidate-table'
 import { getRowSelection, setRowSelection } from './view'
@@ -58,6 +59,14 @@ const ITEMS = [
 ]
 const SELECTABLE = { '/p/api/node_modules': true, '/p/cache': true }
 
+function refusal(guard: Guard) {
+  return xcodeRefusal(candidate('/x', guard))
+}
+
+function show(guard: Guard) {
+  return mount(<ArtifactGuard guard={guard} />).textContent
+}
+
 function mount(node: React.ReactNode) {
   const host = document.createElement('div')
   document.body.append(host)
@@ -86,6 +95,37 @@ describe('ArtifactGuard', () => {
     expect(busy).toContain('/p/crate/target/debug/.cargo-lock')
     expect(unknown).toContain('dclean could not check this folder: not in a Git repository')
     expect(clear).toBe('')
+  })
+
+  it('shows the Xcode version that dclean keeps, an older one, and an archive with its build', () => {
+    const device = { kind: 'device_support', family: 'iOS' } as const
+
+    expect(show({ ...device, version: '17.4', newest: true })).toContain(
+      'iOS 17.4 is the newest iOS DeviceSupport version. dclean keeps it',
+    )
+    expect(show({ ...device, version: '16.4', newest: false })).toContain('you can clean it here')
+    expect(show({ ...device, version: null, newest: false })).toContain('It only reports')
+    const archive = show({
+      kind: 'archive',
+      name: 'Shop',
+      version: '2.1',
+      build: '45',
+      date: '2026-03-01',
+    })
+    expect(archive).toContain('dSYMs')
+    expect(archive).toContain('Shop 2.1 (45) 2026-03-01')
+  })
+
+  it('refuses to clean an archive and a kept or unread DeviceSupport version', () => {
+    const device = { kind: 'device_support', family: 'iOS' } as const
+
+    expect(refusal({ ...device, version: '17.4', newest: true })).toContain('keeps the newest iOS')
+    expect(refusal({ ...device, version: null, newest: false })).toContain('only reports')
+    expect(
+      refusal({ kind: 'archive', name: null, version: null, build: null, date: null }),
+    ).toContain('dSYMs')
+    expect(refusal({ ...device, version: '16.4', newest: false })).toBeNull()
+    expect(refusal(TRACKED)).toBeNull()
   })
 
   it('keeps tracked, busy, and unknown candidates out of every bulk selection', () => {

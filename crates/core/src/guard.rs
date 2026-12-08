@@ -1,5 +1,7 @@
-//! The guard of a project artifact: files that Git tracks in it, or a build or install that uses
-//! it now. A scan reads it for review, and a cleanup reads it again when it starts.
+//! The guard of a candidate: for a project artifact, files that Git tracks in it, or a build or
+//! install that uses it now; for an Xcode entry, its version or archive identity and whether
+//! dclean keeps it. A scan or cache list reads it for review, and a cleanup reads it again when
+//! it starts.
 
 use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
@@ -13,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Candidate, RunError, run_with_timeout};
 
-/// What the guard of a project artifact found.
+/// What the guard of a project artifact or of an Xcode entry found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Guard {
@@ -25,10 +27,30 @@ pub enum Guard {
     Busy { tool: String, scope: String },
     /// A check could not run.
     Unknown { reason: String },
+    /// A version folder of an Xcode DeviceSupport folder of the OS `family`. `version` is null
+    /// when dclean cannot read it from the folder name. dclean keeps the newest version.
+    #[serde(rename = "device_support")]
+    DeviceSupport {
+        family: String,
+        version: Option<String>,
+        newest: bool,
+    },
+    /// An Xcode archive, which dclean only lists.
+    Archive(Box<XcodeArchive>),
+}
+
+/// What the `Info.plist` or the date folder of an Xcode archive tells.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct XcodeArchive {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub build: Option<String>,
+    pub date: Option<String>,
 }
 
 impl Guard {
-    /// Why a cleanup must not start: Git tracks files in the artifact, or a tool uses it.
+    /// Why a cleanup must not start: Git tracks files in the artifact, a tool uses it, it is the
+    /// newest DeviceSupport version or one whose version dclean cannot read, or it is an archive.
     pub fn refusal(&self) -> Option<String> {
         match self {
             Self::Tracked { count, examples } => Some(format!(
@@ -36,7 +58,26 @@ impl Guard {
                 examples.join(", ")
             )),
             Self::Busy { tool, scope } => Some(format!("{tool} is using it now ({scope})")),
-            Self::Clear | Self::Unknown { .. } => None,
+            Self::DeviceSupport {
+                family,
+                version: None,
+                ..
+            } => Some(format!(
+                "dclean cannot read the {family} version from the folder name, so it only reports it"
+            )),
+            Self::DeviceSupport {
+                family,
+                newest: true,
+                ..
+            } => Some(format!(
+                "it is the newest {family} DeviceSupport version, which dclean keeps"
+            )),
+            Self::Archive(_) => Some(
+                "an Xcode archive holds the app and the dSYMs that symbolicate the crash reports of \
+                 that build, so dclean only lists it"
+                    .into(),
+            ),
+            Self::Clear | Self::Unknown { .. } | Self::DeviceSupport { .. } => None,
         }
     }
 
@@ -44,6 +85,13 @@ impl Guard {
     pub fn describe(&self) -> Option<String> {
         match self {
             Self::Unknown { reason } => Some(format!("dclean could not check it: {reason}")),
+            Self::DeviceSupport {
+                family,
+                version: Some(version),
+                newest: false,
+            } => Some(format!(
+                "{family} {version}, older than the newest {family} version that dclean keeps"
+            )),
             other => other.refusal(),
         }
     }
@@ -64,13 +112,18 @@ const YARN_LOCK: &str = ".yarn-single-instance.lock";
 const YARN_STALE: Duration = Duration::from_secs(10);
 
 /// Sets the guard of each candidate: one `git ls-files` for each repository, and a check of
-/// the lock files of Cargo and Yarn in each artifact.
+/// the lock files of Cargo and Yarn in each artifact. Only for project artifacts: an Xcode entry
+/// gets its guard from [`artifact_guard`] or the cache list.
 pub fn set_guards(candidates: &mut [Candidate]) {
     set_guards_with(&|| Command::new("git"), candidates);
 }
 
-/// The guard of `candidate` now, for the start of a cleanup.
+/// The guard of `candidate` now, for the start of a cleanup: an Xcode entry is read again, and a
+/// project artifact is checked again.
 pub fn artifact_guard(candidate: &Candidate) -> Guard {
+    if let Some(guard) = crate::xcode::guard(&candidate.path) {
+        return guard;
+    }
     let mut one = [candidate.clone()];
     set_guards(&mut one);
     one[0].guard.take().unwrap_or(Guard::Clear)

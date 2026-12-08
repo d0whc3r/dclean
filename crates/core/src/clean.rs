@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::rules::find_artifacts;
+use crate::xcode;
 use crate::{
     Config, Error, Guard, Measure, Method, Rule, Safety, SizeNote, Tree, measure, set_guards,
 };
@@ -38,7 +39,8 @@ pub struct Candidate {
     /// The rule cleans only with its command: [`clean`] refuses this candidate.
     #[serde(default)]
     pub command_only: bool,
-    /// Project artifact: Git-tracked files in it, or a build or install that uses it.
+    /// Project artifact: Git-tracked files in it, or a build or install that uses it. Xcode entry:
+    /// its version or archive identity, and whether dclean keeps it.
     #[serde(default)]
     pub guard: Option<Guard>,
 }
@@ -128,12 +130,17 @@ pub fn measure_candidates(found: &mut [Candidate]) {
 pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = rules
         .iter()
-        .flat_map(|rule| rule.global_paths(config).map(move |path| (path, rule)))
+        .flat_map(|rule| {
+            rule.global_paths(config)
+                .flat_map(xcode::entries)
+                .map(move |path| (path, rule))
+        })
         .filter(|(path, _)| !config.is_excluded(path))
         .filter_map(|(path, rule)| {
             let m = measure(&path);
             let mut c = Candidate::new(path, m.disk_bytes, rule, None)?;
             c.set_measure(m);
+            c.guard = xcode::guard(&c.path);
             Some(c)
         })
         .collect();
@@ -171,6 +178,7 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
         .iter()
         .find_map(|r| {
             if r.global_paths(config)
+                .flat_map(xcode::entries)
                 .any(|p| real_parent(&p).as_ref() == Some(&path))
             {
                 return Some((r, None));
@@ -190,6 +198,8 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     candidate.marker = marker;
     if candidate.marker.is_some() {
         set_guards(std::slice::from_mut(&mut candidate));
+    } else {
+        candidate.guard = xcode::guard(&candidate.path);
     }
     Ok(candidate)
 }
