@@ -223,3 +223,36 @@ fn caches_reports_reclaimable_bytes_in_json_and_text() {
         text(&text_out.stdout)
     );
 }
+
+#[test]
+fn json_contract_ctrl_c_prints_one_complete_report() {
+    let dir = temp("ctrl-c-json");
+    let arts = setup(&dir, 3, "touch started; sleep 2; rm -rf art");
+    let paths: Vec<String> = arts.iter().map(|a| a.display().to_string()).collect();
+    let mut args = vec!["--jobs", "1", "--command", "--json"];
+    args.extend(paths.iter().map(String::as_str));
+
+    let child = clean(&dir, &args).spawn().unwrap();
+    let start = Instant::now();
+    while !arts[0].with_file_name("started").exists() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no job started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema_version"], 1, "{report}");
+    let cancelled = report["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["ok"] == false && r["error"] == "cancelled")
+        .count();
+    assert_eq!(cancelled, 2, "{report}");
+}

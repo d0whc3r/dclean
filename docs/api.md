@@ -18,6 +18,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 - [HTTP transport](#http-transport)
 - [MCP link](#mcp-link)
 - [JSON documents](#json-documents)
+- [Exit codes](#exit-codes)
 - [Errors](#errors)
 
 ## Operations
@@ -176,6 +177,16 @@ A cleanup uses two documents, in the same types for every interface:
 - `CleanReport { results: CleanItemReport[], freed_bytes, trashed_bytes, remaining_reclaimable_bytes, failed }` and `CleanItemReport { path, method: 'trash' | 'delete' | 'command', ok: boolean, freed_bytes, trashed_bytes, error? }`: what `dclean clean --json` prints. `trashed_bytes` is in the Trash and is freed only when the Trash is emptied.
 
 With `--group-by`, both documents also have `groups`.
+
+A run prints at most one document. When a command fails with `--json`, the CLI prints `{ schema_version, "error": { message } }` on stdout, prints nothing on stderr, and exits with 1. A cleanup that fails for some items prints only its `CleanReport`, with `failed` above 0, and no `error` document. A scan that Ctrl-C stops prints no document. The `error` document is part of version 1.
+
+## Exit codes
+
+The CLI exits with one of three codes. A script branches on the code first and then reads the document.
+
+- `0`: the command is done.
+- `1`: the command failed, a cleanup is partial (`failed` above 0), or Ctrl-C cancelled it. `dclean clean --jobs` reports each cancelled item with `ok: false` and `error: "cancelled"`.
+- `2`: a usage error from the argument parser. Stderr has the usage text, and stdout is empty, also with `--json`.
 
 ## Errors
 

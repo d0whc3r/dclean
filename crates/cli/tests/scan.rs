@@ -135,3 +135,40 @@ fn scan_reports_an_unreadable_folder_and_marks_the_scan_incomplete() {
     assert!(shown.contains("Full Disk Access"), "{shown}");
     assert!(shown.contains("never asks for root"), "{shown}");
 }
+
+#[test]
+fn json_contract_scan_missing_folder_prints_an_error_document() {
+    let dir = temp("missing");
+    let missing = dir.join("no-such-folder").display().to_string();
+    let out = dclean(&dir, &["scan", &missing, "--json"]);
+    let _ = fs::remove_dir_all(&dir);
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(body["schema_version"], 1, "{body}");
+    assert!(
+        !body["error"]["message"].as_str().unwrap().is_empty(),
+        "{body}"
+    );
+    assert_eq!(body.as_object().unwrap().len(), 2, "{body}");
+}
+
+#[test]
+fn json_contract_usage_error_exits_2() {
+    let dir = temp("usage");
+    let out = dclean(&dir, &["scan", "--json", "--top", "nope"]);
+    let _ = fs::remove_dir_all(&dir);
+
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(!out.stderr.is_empty());
+}

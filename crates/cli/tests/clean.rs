@@ -190,3 +190,19 @@ fn delete_without_a_terminal_or_yes_refuses_and_keeps_the_folder() {
     );
     assert!(kept);
 }
+
+#[test]
+fn json_contract_partial_clean_prints_only_the_report() {
+    let dir = temp("partial");
+    let home = setup(&dir);
+    let art = home.join("bad/art").display().to_string();
+    let out = dclean(&dir, &["clean", "--command", "--json", &art]);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stderr.is_empty(), "{}", text(&out.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema_version"], 1, "{report}");
+    assert_eq!(report["failed"], 1, "{report}");
+    assert!(report.get("error").is_none(), "{report}");
+}

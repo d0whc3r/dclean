@@ -9,6 +9,7 @@ mod update;
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -393,11 +394,26 @@ fn job_report(job: Job) -> CleanItemReport {
     }
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    // ponytail: a path named `--json` (given after `--`) also makes the error JSON; read the
+    // parsed flag of each command if that matters.
+    let json = std::env::args().any(|a| a == "--json");
+    let Err(e) = run(Cli::parse()) else {
+        return ExitCode::SUCCESS;
+    };
+    if json {
+        let _ = print_json(&serde_json::json!({ "error": { "message": format!("{e:#}") } }));
+    } else {
+        eprintln!("Error: {e:?}");
+    }
+    ExitCode::FAILURE
+}
+
+fn run(cli: Cli) -> Result<()> {
     let dir = config_dir();
     let config = Config::load_from(&dir)?;
     let app = App::new(config.clone(), dir.clone(), Arc::new(|_| {}));
-    match Cli::parse().command {
+    match cli.command {
         Command::Scan {
             path,
             at,
@@ -685,6 +701,9 @@ fn main() -> Result<()> {
                     body["groups"] = serde_json::to_value(groups)?;
                 }
                 print_json(&body)?;
+                if failed > 0 {
+                    std::process::exit(1);
+                }
             } else {
                 println!(
                     "Freed immediately: {}  Moved to Trash (pending empty): {}  Remaining reclaimable: {}",

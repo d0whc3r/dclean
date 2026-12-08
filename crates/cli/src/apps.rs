@@ -258,6 +258,9 @@ pub fn run(app: &App, action: AppsAction) -> Result<()> {
                 print_json(&serde_json::json!({ "plan": plan, "jobs": jobs }))?;
             }
             let failed = jobs.iter().filter(|j| j.state != JobState::Done).count();
+            if failed > 0 && json {
+                std::process::exit(1);
+            }
             if failed > 0 {
                 bail!("{failed} of {} items failed", jobs.len());
             }
