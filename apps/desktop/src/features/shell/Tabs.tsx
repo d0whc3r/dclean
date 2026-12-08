@@ -33,7 +33,12 @@ export function Tabs() {
       className="flex [scrollbar-width:none] gap-1 overflow-x-auto border-b bg-muted px-6"
     >
       {sections.map((section) => (
-        <Link key={section.id} to={section.path} activeOptions={{ exact: true }} className={TAB}>
+        <Link
+          key={section.id}
+          to={section.path}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={TAB}
+        >
           {section.label}
           {section.count && <Count query={section.count} />}
         </Link>
