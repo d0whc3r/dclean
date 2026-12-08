@@ -77,6 +77,34 @@ An external rule file is one `*.toml` file in the [rule format](/dclean/referenc
 | `allow_trash` | boolean | `false` | Lets an AI client move candidates to the Trash. It can never delete permanently. |
 | `gui_link` | boolean | `true` | Lets an AI client see and drive the open desktop app or web UI. |
 
+## `[[alerts]]`
+
+An alert rule reports growth between two scans of a folder. An alert never cleans, and there are no alerts until you add a rule. Each `[[alerts]]` table is one rule.
+
+| Key | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `id` | string | required | The name of the rule in the output. |
+| `enabled` | boolean | `true` | Set it to `false` to keep the rule but switch it off. |
+| `scope` | `total`, `cleanable`, `ecosystem`, or `project` | `total` | What the rule measures: the scanned size, the cleanable bytes, or the cleanable bytes of one ecosystem or one project folder. |
+| `key` | string | none | The ecosystem of a rule (for example `rust` or `js`) or the project path. Only the scopes `ecosystem` and `project` take it, and they need it. |
+| `root` | path | none | The scan folder that the rule checks. Without it, the rule checks every scanned folder. |
+| `growth_bytes` | integer | none | Fires when the growth is at least this many bytes. |
+| `growth_percent` | number | none | Fires when the growth is at least this percent. |
+
+A rule needs `growth_bytes`, `growth_percent`, or both; either one fires it. dclean refuses a rule without a threshold or without a needed `key`, and the error names the rule.
+
+```toml
+[[alerts]]
+id = "rust-growth"
+scope = "ecosystem"
+key = "rust"
+root = "~/projects"
+growth_bytes = 5368709120 # 5 GiB
+growth_percent = 25
+```
+
+dclean compares the newest scan of the folder with the newest earlier scan of it under the same rules. Without such a scan, nothing alerts. `dclean scan` prints an `Alerts:` block when a rule fires, `dclean alerts list` prints the rules, and `dclean alerts check` compares again. The Overview of the app shows the alerts with a link to the matching candidates.
+
 ## The default file
 
 ```toml

@@ -957,6 +957,20 @@ impl App {
         Ok(self.history_store().scan_diff(&root)?)
     }
 
+    /// The alert rules of `config.toml` against the newest scan of `root` (or of the current
+    /// root), from `history.db`. It reads the config again, so an edit applies at once.
+    pub fn check_alerts(&self, root: Option<&str>) -> Result<AlertCheck, AppError> {
+        let path = match root {
+            Some(r) => expand_home(r),
+            None => self.lock().root.clone(),
+        };
+        let root = path
+            .canonicalize()
+            .map_err(|e| AppError::new(format!("{}: {e}", path.display())))?;
+        let rules = Config::load_from(&self.0.dir)?.alerts;
+        Ok(self.history_store().check_alerts(&root, &rules)?)
+    }
+
     /// The cleanups that match `filter`, newest first, from `history.db`.
     pub fn history(&self, filter: &HistoryFilter) -> Result<Vec<HistoryEntry>, AppError> {
         Ok(self.history_store().list(filter)?)

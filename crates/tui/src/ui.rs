@@ -1,8 +1,8 @@
 //! Draws the [`Model`]. Every name from the disk goes through [`clean`] first.
 
-use dclean_app::{Candidate, JobAction, JobState, Recommendation, RecommendationKind};
+use dclean_app::{Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind};
 use dclean_apps::{Plan, Scope};
-use dclean_core::{RuleOrigin, Safety, format_size};
+use dclean_core::{AlertScope, RuleOrigin, Safety, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -308,13 +308,19 @@ fn overview_rows(m: &Model) -> Vec<Line<'static>> {
             OverviewRow::Ecosystem {
                 artifacts, caches, ..
             } => artifacts + caches,
-            OverviewRow::Advice(_) => 0,
+            OverviewRow::Advice(_) | OverviewRow::Alert(_) => 0,
         })
         .max()
         .unwrap_or(0);
     let mut heading = None;
     for (i, row) in rows.iter().enumerate() {
         let (title, text) = match row {
+            OverviewRow::Alert(n) => (
+                "Growth alerts (Enter opens what grew):",
+                m.alerts
+                    .get(*n)
+                    .map_or_else(String::new, |a| format!("  {}", alert_line(m, a))),
+            ),
             OverviewRow::Ecosystem {
                 key,
                 artifacts,
@@ -345,6 +351,30 @@ fn overview_rows(m: &Model) -> Vec<Line<'static>> {
         lines.push(if i == m.sel() { line.reversed() } else { line });
     }
     lines
+}
+
+/// The rule, its scope, baseline -> current, and the thresholds of one alert.
+fn alert_line(m: &Model, a: &Alert) -> String {
+    let scope = match (&a.key, a.scope) {
+        (Some(key), AlertScope::Project) => format!("project {}", m.path(key)),
+        (Some(key), _) => format!("ecosystem {}", clean(key)),
+        (None, AlertScope::Total) => "total".into(),
+        (None, _) => "cleanable".into(),
+    };
+    let threshold = [
+        a.growth_bytes.map(|b| format!("+{}", format_size(b))),
+        a.growth_percent.map(|p| format!("+{p}%")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" or ");
+    format!(
+        "{}  {scope}  {} -> {}  (threshold {threshold})",
+        clean(&a.rule_id),
+        format_size(a.baseline),
+        format_size(a.current)
+    )
 }
 
 fn advice(m: &Model, r: &Recommendation) -> String {

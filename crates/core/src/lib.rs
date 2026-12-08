@@ -15,7 +15,8 @@ pub use clean::{
     project_candidates, run_clean_cmd,
 };
 pub use config::{
-    Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir, init as init_config,
+    AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,
+    init as init_config,
 };
 pub use duplicates::{
     DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet, find_duplicates, verify_duplicate,

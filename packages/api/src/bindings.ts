@@ -40,6 +40,7 @@ export const commands = {
 	history: (filter: HistoryFilter | null, options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", { filter }, options)),
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
+	checkAlerts: (root: string | null, options?: InvokeOptions) => typedError<AlertCheck, AppError>(__TAURI_INVOKE("check_alerts", { root }, options)),
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
 	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
@@ -52,6 +53,61 @@ export const events = {
 };
 
 /* Types */
+/**  An alert rule whose growth reached a threshold. It only reports: it never cleans. */
+export type Alert = {
+	rule_id: string,
+	scope: AlertScope,
+	/**  The ecosystem of the rule, or its project path with `~/` expanded. */
+	key: string | null,
+	/**  Bytes in the baseline scan and in the newest scan. */
+	baseline: number,
+	current: number,
+	change: number,
+	/**  Null when the baseline is zero. */
+	percent: number | null,
+	/**  The thresholds of the rule. */
+	growth_bytes: number | null,
+	growth_percent: number | null,
+	/**  The command that shows what grew. */
+	command: string,
+};
+
+/**
+ *  The result of `check_alerts`: the alert rules of `config.toml` against the newest scan of a
+ *  folder and the newest earlier scan of it under the same rules.
+ */
+export type AlertCheck = {
+	root: string,
+	/**  RFC 3339 times of the two scans; null when the scan does not exist. */
+	current_at: string | null,
+	baseline_at: string | null,
+	/**  Why nothing was compared; then `alerts` is empty. */
+	reason: string | null,
+	alerts: Alert[],
+};
+
+/**
+ *  A growth alert: it fires when a scan grows by at least one of the thresholds since the last
+ *  comparable scan of the same root.
+ */
+export type AlertRule = {
+	id?: string,
+	enabled?: boolean,
+	scope?: AlertScope,
+	/**  The ecosystem name or the project path; only for the `ecosystem` and `project` scopes. */
+	key?: string | null,
+	/**  The scan root the rule applies to; `~/` is home. Every root when absent. */
+	root?: string | null,
+	growth_bytes?: number | null,
+	growth_percent?: number | null,
+};
+
+/**
+ *  What an alert measures: the size of the root, its cleanable bytes, or the cleanable bytes of
+ *  one ecosystem or one project.
+ */
+export type AlertScope = "total" | "cleanable" | "ecosystem" | "project";
+
 /**  The result of `analysis`. `docs/api.md` defines each metric. */
 export type Analysis = {
 	freed_bytes: number,
@@ -163,6 +219,8 @@ export type Config = {
 	ignored?: string[],
 	rules?: RulesConfig,
 	mcp?: McpConfig,
+	/**  Growth alerts, checked against the scan history. Read-only: an alert never cleans. */
+	alerts?: AlertRule[],
 };
 
 export type ConfigView = {

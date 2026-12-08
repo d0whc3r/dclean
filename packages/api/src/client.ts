@@ -7,6 +7,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { check } from '@tauri-apps/plugin-updater'
 
 import type {
+  AlertCheck,
   Analysis,
   AnalysisFilter,
   AppState,
@@ -330,6 +331,7 @@ export const api = {
   history: (filter: HistoryFilter = {}) => call<HistoryEntry[]>('history', { filter }),
   analysis: (filter: AnalysisFilter = {}) => call<Analysis>('analysis', { filter }),
   scanDiff: (root: string | null = null) => call<ScanDiff>('scan_diff', { root }),
+  checkAlerts: (root: string | null = null) => call<AlertCheck>('check_alerts', { root }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
   pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),

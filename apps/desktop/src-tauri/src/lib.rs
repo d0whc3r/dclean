@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use dclean_app::ipc::GuiState;
 use dclean_app::{
-    Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult, CommandOutput,
-    ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
-    HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, ScanDiff,
-    SelectionSize, TreeEntry,
+    AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
+    CommandOutput, ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, FolderList,
+    GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest,
+    RuleView, ScanDiff, SelectionSize, TreeEntry,
 };
 use dclean_apps::AppSize;
 use dclean_core::{Method, Rule, TrashStatus};
@@ -284,6 +284,12 @@ async fn scan_diff(app: State<'_, App>, root: Option<String>) -> Result<ScanDiff
 
 #[tauri::command]
 #[specta::specta]
+async fn check_alerts(app: State<'_, App>, root: Option<String>) -> Result<AlertCheck, AppError> {
+    blocking(&app, move |a| a.check_alerts(root.as_deref())).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<FolderList, AppError> {
     blocking(&app, move |_| dclean_app::list_folders(path.as_deref())).await
 }
@@ -335,6 +341,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             history,
             analysis,
             scan_diff,
+            check_alerts,
             reveal_path,
             open_rule_docs,
             list_folders,

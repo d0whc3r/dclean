@@ -1,6 +1,6 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::{Config, RuleOrigin, Safety, SizeNote};
+use dclean_core::{AlertScope, Config, RuleOrigin, Safety, SizeNote};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -388,6 +388,39 @@ pub struct ScanDiff {
     /// Largest change first.
     pub by_ecosystem: Vec<GroupDelta>,
     pub by_project: Vec<GroupDelta>,
+}
+
+/// The result of `check_alerts`: the alert rules of `config.toml` against the newest scan of a
+/// folder and the newest earlier scan of it under the same rules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AlertCheck {
+    pub root: String,
+    /// RFC 3339 times of the two scans; null when the scan does not exist.
+    pub current_at: Option<String>,
+    pub baseline_at: Option<String>,
+    /// Why nothing was compared; then `alerts` is empty.
+    pub reason: Option<String>,
+    pub alerts: Vec<Alert>,
+}
+
+/// An alert rule whose growth reached a threshold. It only reports: it never cleans.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct Alert {
+    pub rule_id: String,
+    pub scope: AlertScope,
+    /// The ecosystem of the rule, or its project path with `~/` expanded.
+    pub key: Option<String>,
+    /// Bytes in the baseline scan and in the newest scan.
+    pub baseline: u64,
+    pub current: u64,
+    pub change: i64,
+    /// Null when the baseline is zero.
+    pub percent: Option<f64>,
+    /// The thresholds of the rule.
+    pub growth_bytes: Option<u64>,
+    pub growth_percent: Option<f64>,
+    /// The command that shows what grew.
+    pub command: String,
 }
 
 /// The result of `analysis`. `docs/api.md` defines each metric.

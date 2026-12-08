@@ -35,3 +35,15 @@ enabled = false
 allow_trash = false
 # Lets an AI client see and drive the open desktop app (tabs, filters, selection).
 gui_link = true
+
+# Growth alerts: dclean compares each scan of a root with the last scan of that root under the
+# same rules, and reports a rule whose growth reaches a threshold. An alert never cleans.
+# scope is total, cleanable, ecosystem (key = "rust", the ecosystem of a rule), or project (key = "/path/to/project").
+# root limits the rule to one scan root; without it, the rule checks every root.
+# [[alerts]]
+# id = "rust-growth"
+# scope = "ecosystem"
+# key = "rust"
+# growth_bytes = 5368709120
+# growth_percent = 25
+# enabled = true

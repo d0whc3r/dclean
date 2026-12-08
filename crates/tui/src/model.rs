@@ -7,8 +7,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use dclean_app::{
-    Analysis, Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job, JobAction, JobRequest,
-    RuleTest, RuleView, ScanProgress, ScanSummary, SelectionSize, TreeEntry,
+    Alert, AlertCheck, Analysis, Candidate, DiskUsage, Event, ExcludeKind, HistoryEntry, Job,
+    JobAction, JobRequest, RuleTest, RuleView, ScanProgress, ScanSummary, SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{RuleOrigin, Safety, TrashStatus};
@@ -149,6 +149,7 @@ pub enum Load {
     Disk,
     Trash,
     Analysis,
+    Alerts,
     Children(u32),
     Apps,
     AppSizes,
@@ -164,6 +165,7 @@ pub enum Loaded {
     Disk(DiskUsage),
     Trash(TrashStatus),
     Analysis(Box<Analysis>),
+    Alerts(AlertCheck),
     Children(u32, Vec<TreeEntry>),
     RuleTest(String, RuleTest),
     Apps(Vec<InstalledApp>),
@@ -309,6 +311,8 @@ pub struct Model {
     pub history: Option<Vec<HistoryEntry>>,
     /// `None` until the history of the cleanups is read, after a scan.
     pub analysis: Option<Box<Analysis>>,
+    /// The growth alerts of the last scan, read with the analysis.
+    pub alerts: Vec<Alert>,
     /// `None` until the apps are read.
     pub apps: Option<Vec<InstalledApp>>,
     /// `None` until the apps are measured.
@@ -381,6 +385,7 @@ impl Model {
             collapsed_groups: BTreeSet::new(),
             stale_projects: BTreeMap::new(),
             analysis: None,
+            alerts: Vec::new(),
             command_only_rules: BTreeSet::new(),
             confirm: None,
             help: false,
@@ -1376,6 +1381,7 @@ impl Model {
                     Effect::Load(Load::Disk),
                     Effect::Load(Load::Trash),
                     Effect::Load(Load::Analysis),
+                    Effect::Load(Load::Alerts),
                 ]);
                 effects.extend(self.switch(self.tab));
                 effects
@@ -1462,6 +1468,7 @@ impl Model {
                 self.entries = entries;
             }
             Loaded::Children(..) => {}
+            Loaded::Alerts(check) => self.alerts = check.alerts,
             Loaded::Apps(apps) => self.apps = Some(apps),
             Loaded::AppSizes(sizes) => self.app_sizes = Some(sizes),
             Loaded::Plan(plan) => self.plan = Some(plan),

@@ -16,6 +16,76 @@ pub struct Config {
     pub ignored: Vec<String>,
     pub rules: RulesConfig,
     pub mcp: McpConfig,
+    /// Growth alerts, checked against the scan history. Read-only: an alert never cleans.
+    pub alerts: Vec<AlertRule>,
+}
+
+/// A growth alert: it fires when a scan grows by at least one of the thresholds since the last
+/// comparable scan of the same root.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
+#[serde(default, deny_unknown_fields)]
+pub struct AlertRule {
+    pub id: String,
+    pub enabled: bool,
+    pub scope: AlertScope,
+    /// The ecosystem name or the project path; only for the `ecosystem` and `project` scopes.
+    pub key: Option<String>,
+    /// The scan root the rule applies to; `~/` is home. Every root when absent.
+    pub root: Option<String>,
+    pub growth_bytes: Option<u64>,
+    pub growth_percent: Option<f64>,
+}
+
+/// What an alert measures: the size of the root, its cleanable bytes, or the cleanable bytes of
+/// one ecosystem or one project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertScope {
+    #[default]
+    Total,
+    Cleanable,
+    Ecosystem,
+    Project,
+}
+
+impl Default for AlertRule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            enabled: true,
+            scope: AlertScope::Total,
+            key: None,
+            root: None,
+            growth_bytes: None,
+            growth_percent: None,
+        }
+    }
+}
+
+impl AlertRule {
+    /// Refuses a rule without an id, without a threshold, or with a `key` that its scope does
+    /// not take or misses.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("an alert needs an id".into());
+        }
+        let id = &self.id;
+        if self.growth_bytes.is_none() && self.growth_percent.is_none() {
+            return Err(format!(
+                "the alert {id} needs growth_bytes or growth_percent"
+            ));
+        }
+        let keyed = matches!(self.scope, AlertScope::Ecosystem | AlertScope::Project);
+        match (keyed, &self.key) {
+            (true, None) => Err(format!(
+                "the alert {id} needs a key: the ecosystem or the project path"
+            )),
+            (false, Some(_)) => Err(format!(
+                "the alert {id} takes a key only with scope ecosystem or project"
+            )),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, specta::Type)]
@@ -117,7 +187,13 @@ impl Config {
     pub fn load_from(dir: &Path) -> Result<Self, Error> {
         let file = dir.join("config.toml");
         match std::fs::read_to_string(&file) {
-            Ok(text) => toml::from_str(&text).map_err(|e| Error::parse(&file, e)),
+            Ok(text) => {
+                let config: Self = toml::from_str(&text).map_err(|e| Error::parse(&file, e))?;
+                for rule in &config.alerts {
+                    rule.validate().map_err(|e| Error::parse(&file, e))?;
+                }
+                Ok(config)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(Error::io(&file, e)),
         }
@@ -240,6 +316,55 @@ mod tests {
             home.join("dev")
         );
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn alert_rules_parse_with_defaults() {
+        let config: Config = toml::from_str(
+            "[[alerts]]\nid = \"rust\"\nscope = \"ecosystem\"\nkey = \"Rust\"\nroot = \"~/code\"\ngrowth_bytes = 1000\n\n[[alerts]]\nid = \"all\"\ngrowth_percent = 10.5\nenabled = false",
+        )
+        .unwrap();
+        let [rust, all] = config.alerts.as_slice() else {
+            panic!("two rules")
+        };
+        assert_eq!(
+            rust,
+            &AlertRule {
+                id: "rust".into(),
+                scope: AlertScope::Ecosystem,
+                key: Some("Rust".into()),
+                root: Some("~/code".into()),
+                growth_bytes: Some(1000),
+                ..AlertRule::default()
+            }
+        );
+        assert!(rust.enabled, "a rule is on by default");
+        assert_eq!(
+            (all.scope, all.enabled, all.growth_percent),
+            (AlertScope::Total, false, Some(10.5))
+        );
+        assert!(rust.validate().is_ok() && all.validate().is_ok());
+        assert!(toml::from_str::<Config>(EXAMPLE).unwrap().alerts.is_empty());
+    }
+
+    #[test]
+    fn alert_rules_refuse_a_rule_without_threshold_or_key() {
+        let dir = std::env::temp_dir().join(format!("dclean-alerts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |text: &str| {
+            std::fs::write(dir.join("config.toml"), text).unwrap();
+            Config::load_from(&dir).unwrap_err().to_string()
+        };
+        let no_threshold = load("[[alerts]]\nid = \"quiet\"\nscope = \"cleanable\"");
+        let no_key = load("[[alerts]]\nid = \"eco\"\nscope = \"project\"\ngrowth_bytes = 1");
+        let stray_key = load("[[alerts]]\nid = \"tot\"\nkey = \"Rust\"\ngrowth_bytes = 1");
+        let bad_scope = load("[[alerts]]\nid = \"x\"\nscope = \"disk\"\ngrowth_bytes = 1");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(no_threshold.contains("quiet") && no_threshold.contains("growth_bytes"));
+        assert!(no_key.contains("eco") && no_key.contains("key"));
+        assert!(stray_key.contains("tot"));
+        assert!(bad_scope.contains("disk"));
     }
 
     #[test]

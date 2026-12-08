@@ -1,3 +1,4 @@
+mod alerts;
 mod analysis;
 mod apps;
 mod cleanup;
@@ -148,6 +149,12 @@ enum Command {
         /// Print JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// List the growth alert rules of config.toml, or check them against the scan history.
+    /// An alert only reports growth: it never cleans.
+    Alerts {
+        #[command(subcommand)]
+        action: alerts::AlertsAction,
     },
     /// Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config.
     Mcp,
@@ -456,12 +463,14 @@ fn run(cli: Cli) -> Result<()> {
             });
             let mut candidates = all_candidates;
             candidates.truncate(top);
+            let alerts = app.check_alerts(Some(&state.root)).map_err(err)?.alerts;
             if json {
                 let mut body = serde_json::json!({
                     "state": state,
                     "entry": shown,
                     "entries": entries,
                     "candidates": candidates,
+                    "alerts": alerts,
                 });
                 if let Some(groups) = groups {
                     body["groups"] = serde_json::to_value(groups)?;
@@ -513,6 +522,9 @@ fn run(cli: Cli) -> Result<()> {
                         c.path
                     );
                 }
+            }
+            if !alerts.is_empty() {
+                print!("\nAlerts:\n{}", alerts::format_alerts(&alerts));
             }
         }
         Command::Clean {
@@ -861,6 +873,7 @@ fn run(cli: Cli) -> Result<()> {
             }
             print!("{}", format_scan_diff(&diff));
         }
+        Command::Alerts { action } => alerts::run(&app, &config, &dir, action)?,
         Command::Mcp => dclean_mcp::run(config, dir)?,
         Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
             println!("dclean web: {url}");

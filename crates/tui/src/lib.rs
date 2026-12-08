@@ -388,6 +388,7 @@ fn load(app: &App, load: Load) -> Loaded {
         Load::Analysis => app
             .analysis(&AnalysisFilter::default())
             .map(|a| Loaded::Analysis(Box::new(a))),
+        Load::Alerts => app.check_alerts(None).map(Loaded::Alerts),
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
         Load::Apps => Ok(Loaded::Apps(app.list_apps())),
         Load::AppSizes => Ok(Loaded::AppSizes(app.app_sizes())),

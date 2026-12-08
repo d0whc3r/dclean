@@ -9,19 +9,33 @@ use rusqlite::params;
 use super::{Projects, Store};
 use crate::{Delta, DeltaStatus, GroupDelta, ScanDiff, rfc3339};
 
-const NO_SCAN: &str = "No scan of this folder yet.";
+pub(super) const NO_SCAN: &str = "No scan of this folder yet.";
 const NO_PREVIOUS: &str = "Only one scan of this folder: scan it again later to compare.";
 const RULES_CHANGED: &str = "The rules or the protected and ignored folders changed between the two scans, so a change can come from the rules and not from the disk.";
 const RULES_UNKNOWN: &str = "The previous scan has no record of its rules, so a change can come from the rules and not from the disk.";
 
 /// One row of `scan_snapshots`.
-struct Row {
-    at: u64,
-    total_bytes: u64,
-    cleanable_bytes: u64,
-    ecosystems: BTreeMap<String, u64>,
-    projects: Projects,
-    rules_hash: String,
+pub(super) struct Row {
+    pub at: u64,
+    pub total_bytes: u64,
+    pub cleanable_bytes: u64,
+    pub ecosystems: BTreeMap<String, u64>,
+    pub projects: Projects,
+    pub rules_hash: String,
+}
+
+impl Row {
+    /// The columns `at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash`.
+    pub(super) fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            at: r.get(0)?,
+            total_bytes: r.get(1)?,
+            cleanable_bytes: r.get(2)?,
+            ecosystems: json_column(r, 3)?,
+            projects: json_column(r, 4)?,
+            rules_hash: r.get(5)?,
+        })
+    }
 }
 
 impl Store {
@@ -34,16 +48,7 @@ impl Store {
                     "SELECT at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash
                      FROM scan_snapshots WHERE root = ?1 ORDER BY at DESC, id DESC LIMIT 2",
                 )?
-                .query_map(params![root_text], |r| {
-                    Ok(Row {
-                        at: r.get(0)?,
-                        total_bytes: r.get(1)?,
-                        cleanable_bytes: r.get(2)?,
-                        ecosystems: json_column(r, 3)?,
-                        projects: json_column(r, 4)?,
-                        rules_hash: r.get(5)?,
-                    })
-                })?
+                .query_map(params![root_text], Row::read)?
                 .collect::<Result<_, _>>()?,
         };
         Ok(compare(root_text, &rows))
@@ -111,7 +116,7 @@ fn compare(root: String, rows: &[Row]) -> ScanDiff {
     }
 }
 
-fn delta(current: u64, previous: u64) -> Delta {
+pub(super) fn delta(current: u64, previous: u64) -> Delta {
     let change = i64::try_from(i128::from(current) - i128::from(previous)).unwrap_or(i64::MAX);
     Delta {
         current,

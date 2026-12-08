@@ -1,9 +1,10 @@
-//! The rows of the Overview tab that `j`, `k`, and Enter use: the ecosystems and the
-//! recommendations.
+//! The rows of the Overview tab that `j`, `k`, and Enter use: the growth alerts, the
+//! ecosystems, and the recommendations.
 
 use std::collections::BTreeMap;
 
 use dclean_app::RecommendationKind;
+use dclean_core::AlertScope;
 
 use crate::model::{Effect, Model, Tab};
 
@@ -12,6 +13,8 @@ pub const ECO_FILTER: &str = "eco:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OverviewRow {
+    /// An index into the growth alerts.
+    Alert(usize),
     /// The reclaimable bytes of an ecosystem in projects and in tool caches.
     Ecosystem {
         key: String,
@@ -23,7 +26,7 @@ pub enum OverviewRow {
 }
 
 impl Model {
-    /// The ecosystems, largest first, then the recommendations.
+    /// The alerts, the ecosystems, largest first, then the recommendations.
     pub fn overview_rows(&self) -> Vec<OverviewRow> {
         let mut totals: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
         for c in &self.candidates {
@@ -42,24 +45,40 @@ impl Model {
             .analysis
             .as_ref()
             .map_or(0, |a| a.recommendations.len());
-        ecosystems
-            .into_iter()
-            .map(|(key, artifacts, caches)| OverviewRow::Ecosystem {
-                key: key.to_owned(),
-                artifacts,
-                caches,
-            })
+        (0..self.alerts.len())
+            .map(OverviewRow::Alert)
+            .chain(
+                ecosystems
+                    .into_iter()
+                    .map(|(key, artifacts, caches)| OverviewRow::Ecosystem {
+                        key: key.to_owned(),
+                        artifacts,
+                        caches,
+                    }),
+            )
             .chain((0..advice).map(OverviewRow::Advice))
             .collect()
     }
 
     /// Opens the selected row: Cleanup or Tool caches for an ecosystem or a project, Rules for
-    /// a failing rule.
+    /// a failing rule, and for an alert the tab that shows what grew.
     pub(crate) fn open_overview_row(&mut self) -> Vec<Effect> {
         let Some(row) = self.overview_rows().into_iter().nth(self.sel()) else {
             return Vec::new();
         };
         let (tab, filter) = match row {
+            OverviewRow::Alert(i) => {
+                let Some(a) = self.alerts.get(i) else {
+                    return Vec::new();
+                };
+                let key = a.key.as_deref().unwrap_or_default();
+                match a.scope {
+                    AlertScope::Total => (Tab::Explorer, String::new()),
+                    AlertScope::Cleanable => (Tab::Cleanup, String::new()),
+                    AlertScope::Ecosystem => (Tab::Cleanup, format!("{ECO_FILTER}{key}")),
+                    AlertScope::Project => (Tab::Cleanup, key.to_owned()),
+                }
+            }
             OverviewRow::Ecosystem { key, artifacts, .. } => {
                 let tab = if artifacts > 0 {
                     Tab::Cleanup
@@ -110,7 +129,7 @@ pub fn sparkline(values: &[u64], ascii: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dclean_app::{Analysis, Recommendation};
+    use dclean_app::{Alert, AlertCheck, Analysis, Recommendation};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -191,6 +210,59 @@ mod tests {
         }
         m.update(Action::Enter);
         assert_eq!((m.tab, m.filter.as_str()), (Tab::Rules, "cargo"));
+    }
+
+    #[test]
+    fn alert_row_comes_first_and_enter_opens_cleanup_for_its_ecosystem() {
+        let mut m = model();
+        let alert = |rule_id: &str, scope, key: Option<&str>| Alert {
+            rule_id: rule_id.into(),
+            scope,
+            key: key.map(Into::into),
+            baseline: 100,
+            current: 300,
+            change: 200,
+            percent: Some(200.0),
+            growth_bytes: Some(50),
+            growth_percent: None,
+            command: String::new(),
+        };
+        m.update(Action::Loaded(Loaded::Alerts(AlertCheck {
+            root: "/home/u".into(),
+            current_at: None,
+            baseline_at: None,
+            reason: None,
+            alerts: vec![
+                alert("js-growth", AlertScope::Ecosystem, Some("js")),
+                alert("app", AlertScope::Project, Some("/home/u/api")),
+                alert("all", AlertScope::Total, None),
+            ],
+        })));
+        let mut terminal = Terminal::new(TestBackend::new(80, 40)).expect("test terminal");
+        terminal
+            .draw(|f| crate::ui::render(f, &mut m))
+            .expect("draw");
+        let text = terminal.backend().to_string();
+        let line = |want: &str| text.lines().position(|l| l.contains(want));
+
+        assert_eq!(m.overview_rows()[0], OverviewRow::Alert(0));
+        let alert_line = line("js-growth");
+        assert!(alert_line.is_some() && alert_line < line("rust"), "{text}");
+        assert!(text.contains("threshold +50 B"), "{text}");
+
+        m.update(Action::Enter);
+        assert_eq!((m.tab, m.filter.as_str()), (Tab::Cleanup, "eco:js"));
+        let paths: Vec<&str> = m
+            .visible()
+            .iter()
+            .map(|&i| m.candidates[i].path.as_str())
+            .collect();
+        assert_eq!(paths, ["/home/u/web/node_modules"]);
+
+        m.update(Action::Tab(Tab::Overview));
+        m.update(Action::Down);
+        m.update(Action::Enter);
+        assert_eq!((m.tab, m.filter.as_str()), (Tab::Cleanup, "/home/u/api"));
     }
 
     #[test]

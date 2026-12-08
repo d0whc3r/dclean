@@ -2,8 +2,8 @@ import { Link } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { formatBytes, sumSizes } from '@/lib/format'
-import { sessionJobTotals } from '@/lib/jobs'
 
+import { AlertBanner } from './AlertBanner'
 import { EcosystemPanel } from './EcosystemPanel'
 import { LargestPanel } from './LargestPanel'
 import { bySafety, diskParts } from './parts'
@@ -13,7 +13,7 @@ import { IncompleteScan, Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
 export function Overview() {
-  const { state, candidates, caches, disk, trash, jobs } = useOverview()
+  const { state, candidates, caches, disk, trash, session, alerts } = useOverview()
 
   if (state?.summary == null) {
     return <NoScan />
@@ -23,14 +23,11 @@ export function Overview() {
   }
   const artifactBytes = sumSizes(candidates)
   const cacheBytes = sumSizes(caches)
-  const { activeJobs, reclaimingBytes, freedBytes, trashedBytes } = sessionJobTotals(
-    jobs,
-    candidates,
-    caches,
-  )
+  const { activeJobs, reclaimingBytes, freedBytes, trashedBytes } = session
 
   return (
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 max-xl:grid-cols-2 max-md:grid-cols-1">
+      <AlertBanner alerts={alerts} />
       <IncompleteScan summary={state.summary} />
       <Summary
         artifactBytes={artifactBytes}

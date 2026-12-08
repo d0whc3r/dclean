@@ -4,6 +4,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { useJobs } from '@/lib/job-queries'
+import { sessionJobTotals } from '@/lib/jobs'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
 /** Prefix of every disk query key, used to invalidate all disk entries at once. */
@@ -33,19 +34,28 @@ export const trashQuery = queryOptions({
   queryFn: () => api.trashStatus(),
 })
 
-/** The data of the overview: the state, the candidates, the caches, the disk, the Trash, and the jobs. */
+/** The growth alerts of the current root; a scan event refetches them. */
+export const alertsQuery = queryOptions({
+  queryKey: ['alerts'],
+  queryFn: () => api.checkAlerts(),
+})
+
+/** The data of the overview: the state, the candidates, the caches, the disk, the Trash, the totals of the jobs of this session, and the alerts. */
 export function useOverview() {
   const state = useQuery(stateQuery).data
+  const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
+  const caches = useQuery({ ...cachesQuery, throwOnError: throwWhenEmpty }).data
   return {
     state,
-    candidates: useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data,
-    caches: useQuery({ ...cachesQuery, throwOnError: throwWhenEmpty }).data,
+    candidates,
+    caches,
     disk: useQuery({
       ...diskQuery(state?.root ?? ''),
       enabled: state !== undefined,
       throwOnError: throwWhenEmpty,
     }).data,
     trash: useQuery(trashQuery).data,
-    jobs: useJobs(),
+    session: sessionJobTotals(useJobs(), candidates ?? [], caches ?? []),
+    alerts: useQuery(alertsQuery).data?.alerts,
   }
 }

@@ -13,6 +13,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
   - [Rule validation](#rule-validation)
 - [History store](#history-store)
   - [Scan comparison](#scan-comparison)
+  - [Growth alerts](#growth-alerts)
 - [Events](#events)
 - [Types](#types)
 - [HTTP transport](#http-transport)
@@ -63,6 +64,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `history` | `{ filter: HistoryFilter \| null }` | `HistoryEntry[]` | The cleanups that match the filter, newest first. The app, the CLI, and the MCP server record each cleanup in `history.db` in the config folder (see [History store](#history-store)). |
 | `analysis` | `{ filter: AnalysisFilter \| null }` | `Analysis` | The metrics of the Analysis section, computed from `history.db` (see [Analysis metrics](#analysis-metrics)). Each filter field narrows the cleanups: `since` and `until` (Unix seconds), `method`, `ecosystem`, `rule_id`, `ok`, and `project` (text that the project folder contains). |
 | `scan_diff` | `{ root: string \| null }` | `ScanDiff` | The newest scan snapshot of the root (the current root when `null`) against the snapshot before it (see [Scan comparison](#scan-comparison)). A root that does not exist is an error. `dclean diff` prints it. |
+| `check_alerts` | `{ root: string \| null }` | `AlertCheck` | The `[[alerts]]` rules of `config.toml` against the newest scan snapshot of the root (the current root when `null`) and the newest earlier snapshot of it with the same rules (see [Growth alerts](#growth-alerts)). It reads `config.toml` again on each call. A root that does not exist is an error. `dclean alerts check` prints it. |
 | `list_folders` | `{ path: string \| null }` | `FolderList` | The sub-folders of an absolute path (the home folder when `null`), sorted by name, for the folder browser of the web UI. It lists no files and does not follow symlinks: it skips a symlink to a folder and refuses a symlink as `path`. The desktop app picks a folder with the native dialog of `tauri-plugin-dialog` (`api.pickFolder`) and does not need it. |
 | `report_ui_state` | `{ state: GuiState }` | `null` | The UI tells the app what it shows. See [MCP link](#mcp-link). |
 
@@ -85,6 +87,17 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 - `total` and `cleanable` compare the scanned size and the cleanable bytes. Each `Delta` has `current`, `previous`, `change` (negative when the value went down), and `percent` (`null` when `previous` is 0).
 - `by_ecosystem` and `by_project` hold each ecosystem and each project folder of either snapshot, largest change first, with a status: `new` (only in the newest scan), `gone` (not in the newest scan: cleaned, moved, renamed, or no rule matches it now), `grown`, `reduced`, or `unchanged`. The UI and the CLI show `gone` as "not found now" and hide `unchanged`.
 - `caution` is set when the `rules_hash` of the two snapshots differ, or when the previous snapshot has none: then a change can come from the rules and not from the disk.
+
+### Growth alerts
+
+`check_alerts` reports each enabled `[[alerts]]` rule of `config.toml` whose growth reached a threshold. It only reads `scan_snapshots`: it writes nothing and never cleans.
+
+- The current snapshot is the newest snapshot of the root. The baseline is the newest earlier snapshot of the same root with the same non-empty `rules_hash`. A snapshot under other rules never counts, so a change of the rules does not alert.
+- With no snapshot, with no baseline, or when the newest snapshot has no `rules_hash`, `reason` says so and `alerts` is empty.
+- `scope` selects the bytes: `total` (the scanned size), `cleanable`, `ecosystem` (the cleanable bytes of the ecosystem in `key`), or `project` (the cleanable bytes of the project folder in `key`). A key that is in neither snapshot does not alert.
+- A rule fires when the growth reaches `growth_bytes` or `growth_percent` (at least one of them is set). Only growth counts. A baseline of 0 has no percent, so only `growth_bytes` can fire then.
+- A rule with `root` applies only to that root; a rule without it applies to every root. A rule with `enabled = false` never fires.
+- Each check compares two snapshots only, so the next scan without growth clears the alert.
 
 ### Analysis metrics
 
@@ -143,6 +156,7 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `FolderList { path, parent: string | null, folders: Folder[] }` and `Folder { name, path, readable: boolean }`. `parent` is `null` at `/`; `readable` is `false` when dclean cannot list the folder.
 - `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean, error: string | null, rule_id, ecosystem, project: string | null, safety: 'safe' | 'caution' | 'dangerous', command: string | null }`: `safety` is the safety level of the rule when the cleanup ran (`caution` for an app uninstall, `dangerous` for emptying the Trash), and `command` is the exact command of a cleanup by command
 - `ScanDiff { root, current_at: string \| null, previous_at: string \| null, reason: string \| null, caution: string \| null, total: Delta \| null, cleanable: Delta \| null, by_ecosystem: GroupDelta[], by_project: GroupDelta[] }`, `Delta { current, previous, change, percent: number \| null }`, and `GroupDelta { key, status: 'new' \| 'gone' \| 'grown' \| 'reduced' \| 'unchanged', delta: Delta }`. The times are RFC 3339.
+- `AlertCheck { root, current_at: string \| null, baseline_at: string \| null, reason: string \| null, alerts: Alert[] }` and `Alert { rule_id, scope: 'total' \| 'cleanable' \| 'ecosystem' \| 'project', key: string \| null, baseline, current, change, percent: number \| null, growth_bytes: number \| null, growth_percent: number \| null, command }`. `baseline` and `current` are bytes, and `growth_bytes` and `growth_percent` are the thresholds of the rule. `command` is the CLI command that shows what grew: `dclean scan <root> --ecosystem <key>`, `dclean scan <project>`, or `dclean diff <root>`.
 - `HistoryFilter { since?: number (Unix seconds), method?: 'trash' | 'delete' | 'command', ok?: boolean, limit?: number }`: each field is optional, and a missing or null field does not filter.
 - `JobRequest { path: string, action: 'trash' | 'delete' | 'command' | 'uninstall' | 'empty_trash' | 'duplicate' }`
 - `Job { id: number, path, action, state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled', freed_bytes, error: string | null, output: string[] }`. `output` holds the last 200 lines of a clean command, stdout and stderr together.
@@ -175,7 +189,7 @@ The UI also calls `report_ui_state` 150 ms after the section, the filters, or th
 
 ## JSON documents
 
-Each `--json` output of the CLI and each JSON result of an MCP tool is one JSON object with `schema_version` at the top level. `json_document` in `crates/app/src/types.rs` adds it, from `JSON_SCHEMA_VERSION`. A list is under a named key: `rules --json` prints `{ schema_version, rules }`, `history --json` prints `{ schema_version, history }`, `apps list --json` prints `{ schema_version, apps }`, and `rules add --json` prints `{ schema_version, ids }`. The MCP tools `list_caches`, `list_rules`, `list_apps`, and `uninstall` return `{ schema_version, caches }`, `{ schema_version, rules }`, `{ schema_version, apps }`, and `{ schema_version, jobs }`.
+Each `--json` output of the CLI and each JSON result of an MCP tool is one JSON object with `schema_version` at the top level. `json_document` in `crates/app/src/types.rs` adds it, from `JSON_SCHEMA_VERSION`. A list is under a named key: `rules --json` prints `{ schema_version, rules }`, `history --json` prints `{ schema_version, history }`, `apps list --json` prints `{ schema_version, apps }`, `alerts list --json` prints `{ schema_version, config, rules }`, and `rules add --json` prints `{ schema_version, ids }`. The MCP tools `list_caches`, `list_rules`, `list_apps`, and `uninstall` return `{ schema_version, caches }`, `{ schema_version, rules }`, `{ schema_version, apps }`, and `{ schema_version, jobs }`.
 
 The version is 1. A script reads `schema_version` first and stops on a version that it does not know.
 

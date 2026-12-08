@@ -23,6 +23,7 @@ Commands:
   analysis    Show the space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations, from the history of the cleanups
   df          Show the total, used, free, used %, and reclaimable space of the volume of a folder
   diff        Compare the newest scan of a folder with the scan before it: the total, the cleanable bytes, and the cleanable bytes of each ecosystem and project
+  alerts      List the growth alert rules of config.toml, or check them against the scan history. An alert only reports growth: it never cleans
   mcp         Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web         Serve the dclean UI on 127.0.0.1 and open it in the browser
   tui         Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
@@ -401,6 +402,49 @@ Arguments:
 
 Options:
       --json  Print JSON
+  -h, --help  Print help
+```
+
+### `dclean alerts`
+
+```text
+List the growth alert rules of config.toml, or check them against the scan history. An alert only reports growth: it never cleans
+
+Usage: dclean alerts <COMMAND>
+
+Commands:
+  list   List the alert rules of config.toml
+  check  Compare the newest scan of a folder with the newest earlier scan under the same rules, and show each rule whose growth reached its threshold. Exits 0 also when one fires
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean alerts list`
+
+```text
+List the alert rules of config.toml
+
+Usage: dclean alerts list [OPTIONS]
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+#### `dclean alerts check`
+
+```text
+Compare the newest scan of a folder with the newest earlier scan under the same rules, and show each rule whose growth reached its threshold. Exits 0 also when one fires
+
+Usage: dclean alerts check [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Defaults to the start folder of `dclean scan`
+
+Options:
+      --json
   -h, --help  Print help
 ```
 
