@@ -16,6 +16,7 @@ import type {
   CommandOutput,
   ConfigView,
   DiskUsage,
+  DockerStorage,
   Duplicates,
   Event,
   ExcludeKind,
@@ -333,6 +334,8 @@ export const api = {
   analysis: (filter: AnalysisFilter = {}) => call<Analysis>('analysis', { filter }),
   scanDiff: (root: string | null = null) => call<ScanDiff>('scan_diff', { root }),
   checkAlerts: (root: string | null = null) => call<AlertCheck>('check_alerts', { root }),
+  /** What the local Docker engine reports; read-only. */
+  dockerStorage: () => call<DockerStorage>('docker_storage'),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
   scanRoots: () => call<ScanRoot[]>('scan_roots'),
   addScanRoot: (path: string) => call<ScanRoot[]>('add_scan_root', { path }),

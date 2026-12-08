@@ -381,6 +381,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "scan_diff" => reply(app.scan_diff(args::<RootArgs>(value)?.root.as_deref())?),
         "check_alerts" => reply(app.check_alerts(args::<RootArgs>(value)?.root.as_deref())?),
+        "docker_storage" => reply(dclean_app::docker_storage()),
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
         )?),

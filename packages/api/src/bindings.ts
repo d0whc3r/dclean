@@ -41,6 +41,7 @@ export const commands = {
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
 	checkAlerts: (root: string | null, options?: InvokeOptions) => typedError<AlertCheck, AppError>(__TAURI_INVOKE("check_alerts", { root }, options)),
+	dockerStorage: (options?: InvokeOptions) => typedError<DockerStorage, AppError>(__TAURI_INVOKE("docker_storage", undefined, options)),
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
 	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
@@ -269,6 +270,43 @@ export type DiskUsage = {
 	mount: string,
 	/**  The local snapshots of the volume; `None` when the filesystem has no snapshot analysis. */
 	local_snapshots: number | null,
+};
+
+/**  One row of `docker system df`, as the engine reports it. */
+export type DockerCategory = {
+	kind: DockerKind,
+	count: number,
+	active: number,
+	size_bytes: number,
+	/**  The engine estimate. For images it leaves out layers shared with images in use. */
+	reclaimable_bytes: number,
+};
+
+export type DockerKind = "images" | "containers" | 
+/**  Possible user data: never in `DockerStorage::reclaimable_bytes`. */
+"volumes" | "build_cache";
+
+/**  What dclean could read from Docker. */
+export type DockerState = "ok" | 
+/**  No `docker` on PATH or in the usual install folders. */
+"missing_cli" | 
+/**  `docker system df` failed: the engine is stopped or refuses access. */
+"engine_unavailable" | 
+/**  `docker system df` ran past the time limit. */
+"timeout" | 
+/**  `docker system df` printed something that is not its JSON lines. */
+"unsupported" | 
+/**  The current context is not a local unix socket: dclean does not query it. */
+"remote";
+
+export type DockerStorage = {
+	state: DockerState,
+	/**  The endpoint of the current context, for example `unix:///var/run/docker.sock`. */
+	endpoint: string | null,
+	/**  Empty unless `state` is `ok`. */
+	categories: DockerCategory[],
+	/**  The engine estimate without volumes; 0 unless `state` is `ok`. */
+	reclaimable_bytes: number,
 };
 
 /**  One regular file, as the scan saw it. */

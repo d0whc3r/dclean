@@ -1,0 +1,2 @@
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          7         2         3.341GB   1.214GB (36%)

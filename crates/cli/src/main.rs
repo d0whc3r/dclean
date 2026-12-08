@@ -2,6 +2,7 @@ mod alerts;
 mod analysis;
 mod apps;
 mod cleanup;
+mod docker;
 mod duplicates;
 mod jobs;
 mod report;
@@ -208,6 +209,13 @@ enum Command {
     Trash {
         #[command(subcommand)]
         action: trash::TrashAction,
+    },
+    /// Show what the local Docker engine reports: images, containers, volumes, and build cache,
+    /// with the engine estimate of reclaimable space. Read-only.
+    Docker {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum.
     Update(update::UpdateArgs),
@@ -928,6 +936,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Apps { action } => apps::run(&app, action)?,
         Command::Duplicates(args) => duplicates::run(&app, args)?,
         Command::Trash { action } => trash::run(&app, action)?,
+        Command::Docker { json } => docker::run(json)?,
         Command::Update(args) => update::run(args)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());

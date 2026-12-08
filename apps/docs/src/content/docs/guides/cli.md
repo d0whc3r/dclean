@@ -37,6 +37,14 @@ dclean caches
 
 The output shows each global cache that exists on this machine, with its size, safety level, rule id, and path.
 
+## Show the Docker engine storage
+
+```sh
+dclean docker
+```
+
+The output shows the images, containers, volumes, and build cache of the local Docker engine, with the count, the active count, the size, and the engine estimate of reclaimable space. dclean only reads them, with `docker system df`. The total leaves out volumes, because they can hold user data. dclean does not query a remote context; it reports the endpoint only. These are estimates of the engine, apart from the host disk usage. The Tool caches page of the app shows the same numbers in its Docker engine panel.
+
 ## List the rules
 
 ```sh
@@ -71,7 +79,7 @@ dclean diff ~/projects
 dclean alerts check ~/projects
 ```
 
-`dclean history` lists the cleanups, and `dclean df` shows the total, used, and free space of the volume of a folder. `dclean diff` compares the last two scans of a folder: the scanned size, the cleanable bytes, and the ecosystems and projects that changed. When the rules or the protected and ignored folders changed between the two scans, it says so, because a change can then come from the rules. The Analysis section of the app shows the same comparison. `dclean alerts check` reports the `[[alerts]]` rules of the [config](/dclean/reference/config/) whose growth reached a threshold, each with a `Review:` command, and `dclean alerts list` prints the rules. An alert never cleans. Add `--json` to `scan`, `clean`, `caches`, `rules`, `history`, `df`, `diff`, `alerts`, `analysis`, `trash`, and `apps` for output that a script can read. Each JSON document is an object with `schema_version` at the top level; a list is under a named key, such as `rules` or `history`. A new field keeps the version, and a removed or renamed field raises it. The JSON documents section of the [App API](/dclean/reference/api/) page describes the plan and the report of a cleanup. To call dclean from Raycast, Alfred, or a shell function, read [Use dclean from launchers and scripts](/dclean/guides/integrations/), which also lists the exit codes.
+`dclean history` lists the cleanups, and `dclean df` shows the total, used, and free space of the volume of a folder. `dclean diff` compares the last two scans of a folder: the scanned size, the cleanable bytes, and the ecosystems and projects that changed. When the rules or the protected and ignored folders changed between the two scans, it says so, because a change can then come from the rules. The Analysis section of the app shows the same comparison. `dclean alerts check` reports the `[[alerts]]` rules of the [config](/dclean/reference/config/) whose growth reached a threshold, each with a `Review:` command, and `dclean alerts list` prints the rules. An alert never cleans. Add `--json` to `scan`, `clean`, `caches`, `rules`, `history`, `df`, `diff`, `alerts`, `analysis`, `trash`, `apps`, and `docker` for output that a script can read. Each JSON document is an object with `schema_version` at the top level; a list is under a named key, such as `rules` or `history`. A new field keeps the version, and a removed or renamed field raises it. The JSON documents section of the [App API](/dclean/reference/api/) page describes the plan and the report of a cleanup. To call dclean from Raycast, Alfred, or a shell function, read [Use dclean from launchers and scripts](/dclean/guides/integrations/), which also lists the exit codes.
 
 ## Install shell completions and man pages
 

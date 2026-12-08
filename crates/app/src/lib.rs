@@ -2,6 +2,7 @@
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
 mod apps;
+mod docker;
 mod duplicates;
 mod editor;
 mod folders;
@@ -30,6 +31,7 @@ use dclean_core::{
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
 pub use dclean_core::{DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet};
+pub use docker::{DockerCategory, DockerKind, DockerState, DockerStorage, docker_storage};
 pub use editor::edit_in_editor;
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;

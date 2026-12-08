@@ -334,7 +334,7 @@ pub fn local_snapshots(path: &Path) -> Option<u32> {
         snapshot_count(fs_type(path).as_deref(), &mount, &|m| {
             let mut cmd = Command::new("/usr/bin/tmutil");
             cmd.arg("listlocalsnapshots").arg(m);
-            run_with_timeout(cmd, Duration::from_secs(2))
+            run_with_timeout(cmd, Duration::from_secs(2)).ok()
         })
     });
     cache.lock().unwrap().insert(dev, (Instant::now(), count));
@@ -362,23 +362,33 @@ fn snapshot_count(
     }
 }
 
+/// Why [`run_with_timeout`] has no output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunError {
+    /// The command did not start, exited with a failure, or printed text that is not UTF-8.
+    Failed,
+    /// The command ran past the limit and was killed.
+    Timeout,
+}
+
 /// The stdout of `cmd` when it exits with success within `limit`; kills it on a timeout.
-fn run_with_timeout(mut cmd: Command, limit: Duration) -> Option<String> {
+pub fn run_with_timeout(mut cmd: Command, limit: Duration) -> Result<String, RunError> {
+    let failed = |_| RunError::Failed;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
+        .map_err(failed)?;
     let start = Instant::now();
     loop {
-        match child.try_wait().ok()? {
+        match child.try_wait().map_err(failed)? {
             Some(status) if status.success() => break,
-            Some(_) => return None,
+            Some(_) => return Err(RunError::Failed),
             None if start.elapsed() >= limit => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return Err(RunError::Timeout);
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -387,8 +397,9 @@ fn run_with_timeout(mut cmd: Command, limit: Duration) -> Option<String> {
     // 64 KiB, some 1,000 snapshots) blocks the child until the timeout; read it on a thread if that
     // happens.
     let mut out = String::new();
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
-    Some(out)
+    let mut stdout = child.stdout.take().ok_or(RunError::Failed)?;
+    stdout.read_to_string(&mut out).map_err(failed)?;
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -587,7 +598,10 @@ mod tests {
         let mut slow = Command::new("sleep");
         slow.arg("5");
         let start = Instant::now();
-        assert_eq!(run_with_timeout(slow, Duration::from_millis(100)), None);
+        assert_eq!(
+            run_with_timeout(slow, Duration::from_millis(100)),
+            Err(RunError::Timeout)
+        );
         assert!(
             start.elapsed() < Duration::from_secs(2),
             "{:?}",
@@ -597,11 +611,11 @@ mod tests {
         fast.arg("ok");
         assert_eq!(
             run_with_timeout(fast, Duration::from_secs(2)).as_deref(),
-            Some("ok\n")
+            Ok("ok\n")
         );
         assert_eq!(
             run_with_timeout(Command::new("false"), Duration::from_secs(2)),
-            None
+            Err(RunError::Failed)
         );
     }
 

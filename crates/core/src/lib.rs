@@ -21,7 +21,10 @@ pub use config::{
 pub use duplicates::{
     DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet, find_duplicates, verify_duplicate,
 };
-pub use measure::{Measure, SizeNote, local_snapshots, measure, measure_paths, mount_point};
+pub use measure::{
+    Measure, RunError, SizeNote, local_snapshots, measure, measure_paths, mount_point,
+    run_with_timeout,
+};
 use rules::load_rules;
 pub use rules::{
     GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules,
