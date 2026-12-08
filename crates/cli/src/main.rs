@@ -960,12 +960,14 @@ fn run(cli: Cli) -> Result<()> {
             ConfigAction::Path => println!("{}", dir.display()),
             ConfigAction::Init => println!("{}", dclean_core::init_config(&dir)?.display()),
             ConfigAction::Show => print!("{}", toml::to_string_pretty(&config)?),
-            ConfigAction::Protect { path } => app
-                .exclude_path(&absolute(&path)?, ExcludeKind::Protect)
-                .map_err(err)?,
-            ConfigAction::Ignore { path } => app
-                .exclude_path(&absolute(&path)?, ExcludeKind::Ignore)
-                .map_err(err)?,
+            ConfigAction::Protect { path } => {
+                app.exclude_path(&absolute(&path)?, ExcludeKind::Protect)
+                    .map_err(err)?;
+            }
+            ConfigAction::Ignore { path } => {
+                app.exclude_path(&absolute(&path)?, ExcludeKind::Ignore)
+                    .map_err(err)?;
+            }
         },
         Command::Apps { action } => apps::run(&app, action)?,
         Command::Duplicates(args) => duplicates::run(&app, args)?,

@@ -19,6 +19,7 @@ import type {
   DuplicatesProgress,
   Event,
   ExcludeKind,
+  ExclusionChange,
   FolderList,
   GuiRequest,
   GuiState,
@@ -286,7 +287,9 @@ export const api = {
   planUninstall: (id: string) => call<Plan>('plan_uninstall', { id }),
   findDuplicates: (roots: string[], minSize: number | null) =>
     call<Duplicates>('find_duplicates', { roots, minSize }),
-  excludePath: (path: string, kind: ExcludeKind) => call<null>('exclude_path', { path, kind }),
+  excludePaths: (paths: string[], kind: ExcludeKind) =>
+    call<ExclusionChange>('exclude_paths', { paths, kind }),
+  undoExclusions: (change: ExclusionChange) => call<null>('undo_exclusions', { change }),
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   saveRule: (rule: Rule) => call<null>('save_rule', { rule }),
   deleteRule: (id: string) => call<null>('delete_rule', { id }),

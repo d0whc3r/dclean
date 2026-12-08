@@ -241,11 +241,18 @@ fn write_alone(rules_dir: &Path, name: &str, rule: &Rule) -> Result<PathBuf, Err
     let path = rules_dir.join(name);
     holds_only(&path, &rule.id)?;
     fs::create_dir_all(rules_dir).map_err(|e| Error::io(rules_dir, e))?;
-    // The `.tmp` extension keeps the half-written file out of the rule files.
-    let temp = rules_dir.join(format!(".{name}.tmp"));
-    fs::write(&temp, rule_toml(rule)?).map_err(|e| Error::io(&temp, e))?;
-    fs::rename(&temp, &path).map_err(|e| Error::io(&path, e))?;
+    write_atomic(&path, &rule_toml(rule)?)?;
     Ok(path)
+}
+
+/// Writes `text` to `path` through `.<name>.tmp` in the same folder and a rename, so a reader
+/// never sees half a file and a failed write leaves the old file whole.
+pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), Error> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // The `.tmp` extension keeps the half-written file out of the rule files.
+    let temp = path.with_file_name(format!(".{name}.tmp"));
+    fs::write(&temp, text).map_err(|e| Error::io(&temp, e))?;
+    fs::rename(&temp, path).map_err(|e| Error::io(path, e))
 }
 
 #[cfg(test)]

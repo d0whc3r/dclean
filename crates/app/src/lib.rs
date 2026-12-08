@@ -115,6 +115,8 @@ struct State {
     cache_epoch: u64,
     /// The `cache_epoch` at which `caches` was measured.
     caches_measured: Option<u64>,
+    /// Goes up at each change of `protected` or `ignored`, so an undo of an older change is refused.
+    exclusions_epoch: u64,
     /// What the UI showed in its last report; `None` until a UI reports.
     ui: Option<GuiState>,
     /// Counts the reports of the UI.
@@ -282,6 +284,13 @@ fn find_node(tree: &Tree, path: &Path) -> Option<u32> {
     })
 }
 
+fn exclusion_list(config: &mut Config, kind: ExcludeKind) -> &mut Vec<String> {
+    match kind {
+        ExcludeKind::Protect => &mut config.protected,
+        ExcludeKind::Ignore => &mut config.ignored,
+    }
+}
+
 fn node_exists(tree: &Tree, node: u32) -> Result<(), AppError> {
     if (node as usize) < tree.nodes.len() {
         Ok(())
@@ -325,6 +334,7 @@ impl App {
                 caches: Vec::new(),
                 cache_epoch: 0,
                 caches_measured: None,
+                exclusions_epoch: 0,
                 ui: None,
                 ui_reports: 0,
                 rules: None,
@@ -924,27 +934,66 @@ impl App {
         freed_bytes
     }
 
-    /// Adds `path` to `protected` or `ignored` in config.toml and drops the candidates it excludes.
-    pub fn exclude_path(&self, path: &str, kind: ExcludeKind) -> Result<(), AppError> {
+    /// Adds `path` to `protected` or `ignored` in config.toml, as [`App::exclude_paths`].
+    pub fn exclude_path(&self, path: &str, kind: ExcludeKind) -> Result<ExclusionChange, AppError> {
+        self.exclude_paths(&[path.to_owned()], kind)
+    }
+
+    /// Adds `paths` to `protected` or `ignored` in config.toml in one write, drops the candidates
+    /// they exclude, and returns the paths that were not listed yet.
+    pub fn exclude_paths(
+        &self,
+        paths: &[String],
+        kind: ExcludeKind,
+    ) -> Result<ExclusionChange, AppError> {
         let _write = self.lock_config_write();
         let mut config = self.lock().config.clone();
-        let list = match kind {
-            ExcludeKind::Protect => &mut config.protected,
-            ExcludeKind::Ignore => &mut config.ignored,
-        };
-        if !list.iter().any(|p| p == path) {
-            list.push(path.into());
+        let list = exclusion_list(&mut config, kind);
+        let mut added = Vec::new();
+        for path in paths {
+            if !list.contains(path) {
+                list.push(path.clone());
+                added.push(path.clone());
+            }
         }
         let rules = sourced_rules(&self.0.dir.join("rules.d"), &config.rules)?;
         config.save_to(&self.0.dir)?;
-        let state = {
+        let (state, epoch) = {
             let mut st = self.lock();
             st.found.retain(|c| !config.is_excluded(&c.path));
             st.caches.retain(|c| !config.is_excluded(&c.path));
             st.config = config;
             st.rules = Some(rules);
             st.cache_epoch += 1;
+            // A re-addition of a listed path counts as a change too, so it makes an older undo stale.
+            st.exclusions_epoch += 1;
             st.update_summary();
+            (st.app_state(), st.exclusions_epoch)
+        };
+        (self.0.emit)(Event::StateUpdated(state));
+        Ok(ExclusionChange { kind, added, epoch })
+    }
+
+    /// Removes the paths that `change` added, when no exclusion changed after it. The candidates
+    /// of those paths come back at the next scan; the caches at the next `list_caches`.
+    pub fn undo_exclusions(&self, change: &ExclusionChange) -> Result<(), AppError> {
+        let _write = self.lock_config_write();
+        let mut config = {
+            let st = self.lock();
+            if st.exclusions_epoch != change.epoch {
+                return Err(AppError::new(
+                    "the ignored and protected paths changed after this action, so it cannot be undone; nothing changed",
+                ));
+            }
+            st.config.clone()
+        };
+        exclusion_list(&mut config, change.kind).retain(|p| !change.added.contains(p));
+        config.save_to(&self.0.dir)?;
+        let state = {
+            let mut st = self.lock();
+            st.config = config;
+            st.cache_epoch += 1;
+            st.exclusions_epoch += 1;
             st.app_state()
         };
         (self.0.emit)(Event::StateUpdated(state));
@@ -2259,5 +2308,129 @@ mod tests {
         assert!(cleaned[0].ok, "{:?}", cleaned[0].error);
         assert!(gone);
         assert_eq!(command.unwrap().status, Some(0));
+    }
+
+    /// An app whose config lists `/pre` in `protected` and `/other` in `ignored`.
+    fn exclusion_setup(name: &str) -> (PathBuf, App) {
+        let dir = std::env::temp_dir().join(format!("dclean-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = Config {
+            protected: vec!["/pre".into()],
+            ignored: vec!["/other".into()],
+            ..Config::default()
+        };
+        (dir.clone(), App::new(config, dir, Arc::new(|_| {})))
+    }
+
+    /// The `protected` list in memory and in config.toml, which must agree.
+    fn protected(app: &App, dir: &Path) -> Vec<String> {
+        let saved = Config::load_from(dir).unwrap().protected;
+        let live = app.get_config().config.protected;
+        assert_eq!(saved, live);
+        live
+    }
+
+    #[test]
+    fn undo_exclusion_removes_only_what_the_action_added() {
+        let (dir, app) = exclusion_setup("undo-single");
+        let change = app.exclude_path("/a", ExcludeKind::Protect).unwrap();
+        assert_eq!(change.added, ["/a"]);
+        let already = app.exclude_path("/pre", ExcludeKind::Protect).unwrap();
+        assert!(already.added.is_empty());
+
+        let change = app.exclude_path("/b", ExcludeKind::Protect).unwrap();
+        app.undo_exclusions(&change).unwrap();
+        let after = protected(&app, &dir);
+        let ignored = app.get_config().config.ignored;
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(after, ["/pre", "/a"]);
+        assert_eq!(ignored, ["/other"]);
+    }
+
+    #[test]
+    fn undo_exclusion_stale_after_a_later_change_changes_nothing() {
+        let (dir, app) = exclusion_setup("undo-stale");
+        let change = app.exclude_path("/a", ExcludeKind::Protect).unwrap();
+        app.exclude_path("/b", ExcludeKind::Ignore).unwrap();
+        let edited = app.undo_exclusions(&change).unwrap_err().message;
+        let after_edit = protected(&app, &dir);
+
+        let change = app.exclude_path("/c", ExcludeKind::Protect).unwrap();
+        app.exclude_path("/c", ExcludeKind::Protect).unwrap();
+        let readded = app.undo_exclusions(&change).unwrap_err().message;
+        let after_readd = protected(&app, &dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(edited.contains("changed after this action"), "{edited}");
+        assert_eq!(after_edit, ["/pre", "/a"]);
+        assert!(readded.contains("changed after this action"), "{readded}");
+        assert_eq!(after_readd, ["/pre", "/a", "/c"]);
+    }
+
+    #[test]
+    fn undo_exclusion_stale_when_repeated() {
+        let (dir, app) = exclusion_setup("undo-repeat");
+        let change = app.exclude_path("/a", ExcludeKind::Protect).unwrap();
+        app.undo_exclusions(&change).unwrap();
+        let again = app.undo_exclusions(&change).unwrap_err().message;
+        // The same path added again by hand stays: the old undo must not remove it.
+        app.exclude_path("/a", ExcludeKind::Protect).unwrap();
+        let repeated = app.undo_exclusions(&change).unwrap_err().message;
+        let after = protected(&app, &dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(again.contains("changed after this action"), "{again}");
+        assert!(repeated.contains("changed after this action"), "{repeated}");
+        assert_eq!(after, ["/pre", "/a"]);
+    }
+
+    #[test]
+    fn undo_exclusion_lists_the_cache_again() {
+        let (dir, cache, app) = cache_setup("undo-cache");
+        let change = app
+            .exclude_path(&cache.display().to_string(), ExcludeKind::Protect)
+            .unwrap();
+        let hidden = !has_tmp_cache(&app);
+        app.undo_exclusions(&change).unwrap();
+        let listed = has_tmp_cache(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(hidden);
+        assert!(listed);
+    }
+
+    #[test]
+    fn undo_exclusion_failed_write_changes_nothing() {
+        let (dir, app) = exclusion_setup("undo-write");
+        let change = app.exclude_path("/a", ExcludeKind::Protect).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::write(&dir, "").unwrap();
+        let failed = app.undo_exclusions(&change);
+        let live = app.get_config().config.protected;
+        std::fs::remove_file(&dir).unwrap();
+        let retried = app.undo_exclusions(&change);
+        let after = protected(&app, &dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(failed.is_err());
+        assert_eq!(live, ["/pre", "/a"]);
+        assert!(retried.is_ok(), "{retried:?}");
+        assert_eq!(after, ["/pre"]);
+    }
+
+    #[test]
+    fn undo_exclusion_stale_check_lets_a_partial_batch_undo_only_its_entries() {
+        let (dir, app) = exclusion_setup("undo-batch");
+        let paths = ["/pre", "/a", "/b", "/a"].map(String::from);
+        let change = app.exclude_paths(&paths, ExcludeKind::Protect).unwrap();
+        assert_eq!(change.added, ["/a", "/b"]);
+        assert_eq!(protected(&app, &dir), ["/pre", "/a", "/b"]);
+
+        app.undo_exclusions(&change).unwrap();
+        let after = protected(&app, &dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(after, ["/pre"]);
     }
 }

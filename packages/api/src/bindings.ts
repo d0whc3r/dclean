@@ -25,7 +25,8 @@ export const commands = {
 	startApps: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_apps", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
 	findDuplicates: (roots: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, minSize }, options)),
-	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
+	excludePaths: (paths: string[], kind: ExcludeKind, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("exclude_paths", { paths, kind }, options)),
+	undoExclusions: (change: ExclusionChange, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("undo_exclusions", { change }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	saveRule: (rule: Rule, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("save_rule", { rule }, options)),
 	deleteRule: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("delete_rule", { id }, options)),
@@ -437,6 +438,15 @@ export type Event = { type: "scan_progress"; data: ScanProgress } |
 { type: "apps_ended"; data: AppsEnded };
 
 export type ExcludeKind = "protect" | "ignore";
+
+/**  What one Protect or Ignore added. `undo_exclusions` takes it back. */
+export type ExclusionChange = {
+	kind: ExcludeKind,
+	/**  The paths that the action added; a path that was already listed is not here. */
+	added: string[],
+	/**  The `exclusions_epoch` right after the action; an undo needs it unchanged. */
+	epoch: number,
+};
 
 /**
  *  The filters of the Cleanup tab. `None` in a request leaves that filter unchanged. The GUI

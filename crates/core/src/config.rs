@@ -204,7 +204,7 @@ impl Config {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         let file = dir.join("config.toml");
         let text = toml::to_string_pretty(self).map_err(|e| Error::Other(e.to_string()))?;
-        std::fs::write(&file, text).map_err(|e| Error::io(&file, e))
+        crate::user_rules::write_atomic(&file, &text)
     }
 
     /// The enabled rules: built-in rules merged with `rules.d/*.toml` in `dir`.

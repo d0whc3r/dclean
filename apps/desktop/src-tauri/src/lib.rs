@@ -7,9 +7,9 @@ use dclean_app::ipc::GuiState;
 use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, DockerStorage, Duplicates, Emit, Event, ExcludeKind,
-    FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job, JobRequest, McpCall,
-    McpStats, McpStatus, PathCrumb, Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot,
-    SelectionSize, TreeEntry,
+    ExclusionChange, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job,
+    JobRequest, McpCall, McpStats, McpStatus, PathCrumb, Plan, RuleImportCheck, RuleTest, RuleView,
+    ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
@@ -180,12 +180,18 @@ async fn plan_uninstall(app: State<'_, App>, id: String) -> Result<Plan, AppErro
 
 #[tauri::command]
 #[specta::specta]
-async fn exclude_path(
+async fn exclude_paths(
     app: State<'_, App>,
-    path: String,
+    paths: Vec<String>,
     kind: ExcludeKind,
-) -> Result<(), AppError> {
-    blocking(&app, move |a| a.exclude_path(&path, kind)).await
+) -> Result<ExclusionChange, AppError> {
+    blocking(&app, move |a| a.exclude_paths(&paths, kind)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn undo_exclusions(app: State<'_, App>, change: ExclusionChange) -> Result<(), AppError> {
+    blocking(&app, move |a| a.undo_exclusions(&change)).await
 }
 
 #[tauri::command]
@@ -387,7 +393,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             start_apps,
             plan_uninstall,
             find_duplicates,
-            exclude_path,
+            exclude_paths,
+            undo_exclusions,
             set_rule_enabled,
             save_rule,
             delete_rule,

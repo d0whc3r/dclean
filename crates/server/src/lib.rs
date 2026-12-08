@@ -16,7 +16,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
-use dclean_app::{AnalysisFilter, App, AppError, Event, ExcludeKind, HistoryFilter, JobRequest};
+use dclean_app::{
+    AnalysisFilter, App, AppError, Event, ExcludeKind, ExclusionChange, HistoryFilter, JobRequest,
+};
 use dclean_core::{Config, McpConfig, Method, Rule};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -272,8 +274,13 @@ struct FolderArgs {
 
 #[derive(Deserialize)]
 struct ExcludeArgs {
-    path: String,
+    paths: Vec<String>,
     kind: ExcludeKind,
+}
+
+#[derive(Deserialize)]
+struct UndoExclusionsArgs {
+    change: ExclusionChange,
 }
 
 #[derive(Deserialize)]
@@ -372,9 +379,12 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             let a: DuplicatesArgs = args(value)?;
             reply(app.find_duplicates(a.roots, a.min_size)?)
         }
-        "exclude_path" => {
+        "exclude_paths" => {
             let a: ExcludeArgs = args(value)?;
-            reply(app.exclude_path(&a.path, a.kind)?)
+            reply(app.exclude_paths(&a.paths, a.kind)?)
+        }
+        "undo_exclusions" => {
+            reply(app.undo_exclusions(&args::<UndoExclusionsArgs>(value)?.change)?)
         }
         "set_rule_enabled" => {
             let a: RuleEnabledArgs = args(value)?;

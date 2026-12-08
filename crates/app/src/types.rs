@@ -266,6 +266,16 @@ pub enum ExcludeKind {
     Ignore,
 }
 
+/// What one Protect or Ignore added. `undo_exclusions` takes it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ExclusionChange {
+    pub kind: ExcludeKind,
+    /// The paths that the action added; a path that was already listed is not here.
+    pub added: Vec<String>,
+    /// The `exclusions_epoch` right after the action; an undo needs it unchanged.
+    pub epoch: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct ConfigView {
     pub dir: String,

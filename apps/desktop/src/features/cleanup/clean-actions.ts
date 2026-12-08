@@ -1,4 +1,11 @@
-import { api, type Candidate, type ExcludeKind, type JobAction, type JobRequest } from '@dclean/api'
+import {
+  api,
+  type Candidate,
+  type ExcludeKind,
+  type ExclusionChange,
+  type JobAction,
+  type JobRequest,
+} from '@dclean/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -71,18 +78,61 @@ export function useCleanItems() {
   return { cleanItems, cleanPreferCommand, queueing: start.isPending }
 }
 
+function listName(kind: ExcludeKind): string {
+  return kind === 'ignore' ? 'ignored' : 'protected'
+}
+
+function count(n: number, kind: ExcludeKind): string {
+  const noun = kind === 'ignore' ? 'folder' : 'project'
+  return n === 1 ? `1 ${noun}` : `${n} ${noun}s`
+}
+
+/** Removes the paths that one Protect or Ignore added, when no exclusion changed after it. */
+function useUndoExclusion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (change: ExclusionChange) => api.undoExclusions(change),
+    onSuccess: (_result, { added, kind }) =>
+      toast(
+        `Undone: ${count(added.length, kind)} ${added.length === 1 ? 'is' : 'are'} no longer ${listName(kind)}. A rescan shows their candidates again.`,
+      ),
+    onError: (error) => toast(`Undo did not run: ${error.message}`),
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** Shows `text` with an Undo of the paths that `change` added, when it added any. */
+function useExclusionToast() {
+  const undo = useUndoExclusion()
+  return (text: string, change: ExclusionChange) =>
+    toast(
+      text,
+      change.added.length === 0
+        ? undefined
+        : { action: { label: 'Undo', onClick: () => undo.mutate(change) } },
+    )
+}
+
 /** Adds a path to `ignored` or `protected` in config.toml. */
 export function useExclude() {
   const queryClient = useQueryClient()
+  const show = useExclusionToast()
   return useMutation({
     mutationFn: ({ path, kind }: { path: string; kind: ExcludeKind }) =>
-      api.excludePath(path, kind),
-    onSuccess: (_result, { path, kind }) =>
-      toast(
-        kind === 'ignore'
-          ? `dclean will not propose ${splitPath(path).name} again.`
-          : `dclean keeps ${splitPath(path).name} out of every scan.`,
-      ),
+      api.excludePaths([path], kind),
+    onSuccess: (change, { path, kind }) => {
+      const { name } = splitPath(path)
+      if (change.added.length === 0) {
+        show(`${name} is already ${listName(kind)}.`, change)
+      } else {
+        show(
+          kind === 'ignore'
+            ? `dclean will not propose ${name} again.`
+            : `dclean keeps ${name} out of every scan.`,
+          change,
+        )
+      }
+    },
     onError: (error) => toast(`The config did not change: ${error.message}`),
     onSettled: () => queryClient.invalidateQueries(),
   })
@@ -91,25 +141,28 @@ export function useExclude() {
 /** Adds multiple paths to `ignored` or `protected` in config.toml and clears them from selection. */
 export function useBulkExclude() {
   const queryClient = useQueryClient()
+  const show = useExclusionToast()
   return useMutation({
-    mutationFn: async ({
+    mutationFn: ({
       paths,
       kind,
     }: {
       paths: string[]
       kind: ExcludeKind
       deselectPaths?: string[]
-    }) => {
-      const unique = [...new Set(paths)]
-      await Promise.all(unique.map((path) => api.excludePath(path, kind)))
-      return unique.length
-    },
-    onSuccess: (count, { kind, paths, deselectPaths }) => {
+    }) => api.excludePaths([...new Set(paths)], kind),
+    onSuccess: (change, { kind, paths, deselectPaths }) => {
       deselect(deselectPaths ?? paths)
-      const noun = kind === 'ignore' ? 'folder' : 'project'
       const verb = kind === 'ignore' ? 'Ignored' : 'Protected'
-      const plural = count === 1 ? noun : `${noun}s`
-      toast(`${verb} ${count} ${plural}.`)
+      const listed = new Set(paths).size - change.added.length
+      const was = listed === 1 ? 'was' : 'were'
+      const already = `${count(listed, kind)} ${was} already ${listName(kind)}.`
+      const done = `${verb} ${count(change.added.length, kind)}.`
+      if (change.added.length === 0) {
+        show(already, change)
+      } else {
+        show(listed === 0 ? done : `${done} ${already}`, change)
+      }
     },
     onError: (error) => toast(`The config did not change: ${error.message}`),
     onSettled: () => queryClient.invalidateQueries(),
