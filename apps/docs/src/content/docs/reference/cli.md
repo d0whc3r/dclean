@@ -28,6 +28,7 @@ Commands:
   config    Show or change the configuration
   apps      Find installed apps and their leftovers, and move an app with its leftovers to the Trash
   trash     Show the size of the Trash, and empty it
+  update    Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum
   help      Print this message or the help of the given subcommand(s)
 
 Options:
@@ -617,4 +618,16 @@ Options:
       --dry-run  Show what would be deleted, and delete nothing
       --json
   -h, --help     Print help
+```
+
+### `dclean update`
+
+```text
+Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum
+
+Usage: dclean update [OPTIONS]
+
+Options:
+      --check  Only print the current and the latest version. Install nothing
+  -h, --help   Print help
 ```

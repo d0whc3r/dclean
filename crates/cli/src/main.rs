@@ -4,6 +4,7 @@ mod cleanup;
 mod jobs;
 mod rules;
 mod trash;
+mod update;
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
@@ -166,6 +167,8 @@ enum Command {
         #[command(subcommand)]
         action: trash::TrashAction,
     },
+    /// Replace this binary with the CLI of the latest GitHub release, after a check of its SHA-256 sum.
+    Update(update::UpdateArgs),
     /// Print the shell completion script, for example: `dclean completions zsh`.
     #[command(hide = true)]
     Completions { shell: clap_complete::Shell },
@@ -829,6 +832,7 @@ fn main() -> Result<()> {
         },
         Command::Apps { action } => apps::run(&app, action)?,
         Command::Trash { action } => trash::run(&app, action)?,
+        Command::Update(args) => update::run(args)?,
         Command::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());
         }

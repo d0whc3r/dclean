@@ -29,6 +29,7 @@ Before 1.0.0, a breaking change bumps the minor version.
    - the AppImage and the `.deb` for Linux,
    - the macOS app as a `.dmg` and an `.app.tar.gz`,
    - `install.sh`.
+5. The `updater` job signs the macOS `.app.tar.gz` files and the AppImage with the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and attaches their `.sig` files and `latest.json`. The desktop app reads `latest.json` of the latest release (`.github/scripts/updater-manifest.sh` writes it), and checks the signature with the public key in `tauri.conf.json`. Each signature carries the version, because `requireSignedVersion` is on.
 
 All builds run on Linux. The macOS builds use cargo-zigbuild and a macOS SDK.
 

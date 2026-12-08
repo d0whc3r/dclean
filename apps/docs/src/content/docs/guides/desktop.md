@@ -7,6 +7,10 @@ sidebar:
 
 The desktop app is a Tauri app with the dclean UI. The [web UI](/dclean/guides/web-ui/) is the same UI in a browser.
 
+## Update the app
+
+At start, the app checks the latest GitHub release. When a newer version exists, a toast shows **Install and restart**. The update is signed, and the app refuses an update whose signature does not match. The macOS app and the AppImage update this way; the `.deb` does not.
+
 ## Start a scan
 
 Start a scan from the top bar. Without a folder, the app scans the first folder of `scan.roots` in the config. The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.

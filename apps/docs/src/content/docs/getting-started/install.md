@@ -56,6 +56,10 @@ The script supports these platforms:
 | Linux x86_64         | `x86_64-unknown-linux-gnu`  |
 | Linux arm64          | `aarch64-unknown-linux-gnu` |
 
+## Update the CLI
+
+Run `dclean update`. It downloads the CLI of the latest release, checks its SHA-256 sum, and replaces the `dclean` binary. Run `dclean update --check` to only compare the versions.
+
 ## Install the desktop app
 
 Download the file for your platform from the [GitHub releases](https://github.com/d0whc3r/dclean/releases).
@@ -66,6 +70,8 @@ Download the file for your platform from the [GitHub releases](https://github.co
 | Linux x86_64 | `dclean-desktop-<tag>-x86_64.AppImage` or `dclean-desktop-<tag>-x86_64.deb` |
 
 Each file has a `.sha256` file next to it.
+
+The macOS app and the AppImage update themselves: at start, the app checks the latest release and shows a toast with **Install and restart** when a newer version exists. The `.deb` does not update itself; install the new `.deb` of the release.
 
 ## Build from source
 

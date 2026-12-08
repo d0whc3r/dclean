@@ -115,3 +115,31 @@ describe('the HTTP transport', () => {
     })
   })
 })
+
+describe('checkUpdate', () => {
+  afterEach(() => {
+    vi.doUnmock('@tauri-apps/plugin-updater')
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
+  })
+
+  it('finds no update under dclean web, without a call to the updater', async () => {
+    const check = vi.fn()
+    vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
+    vi.resetModules()
+    const { checkUpdate } = await import('./client.ts')
+
+    await expect(checkUpdate()).resolves.toBeNull()
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it('returns the version of the update in the desktop app', async () => {
+    Reflect.set(window, '__TAURI_INTERNALS__', {})
+    vi.doMock('@tauri-apps/plugin-updater', () => ({
+      check: vi.fn().mockResolvedValue({ version: '0.2.0', downloadAndInstall: vi.fn() }),
+    }))
+    vi.resetModules()
+    const { checkUpdate } = await import('./client.ts')
+
+    await expect(checkUpdate()).resolves.toMatchObject({ version: '0.2.0' })
+  })
+})

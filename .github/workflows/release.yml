@@ -114,3 +114,42 @@ jobs:
         run: |
           printf 'Primary: %s\nFallback: %s\n' "$PRIMARY" "$FALLBACK"
           [[ "$PRIMARY" == true || "$FALLBACK" == true ]]
+
+  # tauri-plugin-updater reads latest.json of the latest release. This job signs the desktop
+  # bundles that the builds uploaded and writes the manifest, so the builds never see the key.
+  updater:
+    needs: [release-please, release-result]
+    if: ${{ !cancelled() && needs.release-result.result == 'success' }}
+    runs-on: >-
+      ${{ fromJSON(vars.CI_SELF_HOSTED == 'true' &&
+          '["self-hosted","linux","x64","disk-cleanup","oci"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
+      - name: Sign the desktop bundles and write latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${TAURI_SIGNING_PRIVATE_KEY:?Add the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.}"
+          dir="$RUNNER_TEMP/updater"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern 'dclean-desktop-*.app.tar.gz' --pattern 'dclean-desktop-*.AppImage'
+          for file in "$dir"/*; do
+            # --app-version binds the signature to the version, which requireSignedVersion checks.
+            pnpm --dir apps/desktop tauri signer sign --app-version "${TAG#v}" "$file"
+          done
+          .github/scripts/updater-manifest.sh "$TAG" "$dir"
+          gh release upload "$TAG" "$dir"/*.sig "$dir/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
