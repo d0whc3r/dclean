@@ -408,6 +408,8 @@ pub struct DayFreed {
     pub freed_bytes: u64,
     /// The part of `freed_bytes` moved to the Trash: it is free only when the Trash is emptied.
     pub trashed_bytes: u64,
+    /// The part of `freed_bytes` freed by a clean command. The rest was deleted.
+    pub command_bytes: u64,
     /// The successful cleanups.
     pub cleanups: u32,
     pub failures: u32,
@@ -436,6 +438,10 @@ pub struct RuleFailures {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Regrowth {
     pub project: String,
+    /// The rule of the last successful clean of the project.
+    pub rule_id: String,
+    /// The ecosystem of that rule.
+    pub ecosystem: String,
     /// RFC 3339, UTC: the last successful clean of the project.
     pub cleaned_at: String,
     /// The bytes that the cleans of the project freed.

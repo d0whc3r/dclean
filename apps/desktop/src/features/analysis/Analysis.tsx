@@ -5,27 +5,28 @@ import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
 import { formatBytes, formatCount } from '@/lib/format'
 
+import { AnalysisCharts } from './AnalysisCharts'
 import { AnalysisFilters } from './AnalysisFilters'
-import { EcosystemChart, FreedChart } from './charts'
+import { AnalysisSummary } from './AnalysisSummary'
 import { EMPTY_FORM, toFilter } from './filters'
-import * as P from './Panels'
-import { analysisQuery, scanDiffQuery } from './queries'
+import { analysisQuery, scanDiffQuery, useRuleSpace } from './queries'
 
-/** The history of cleanups and scans: space freed, regrowth, stale projects, and failures. */
+/** The findings of the history of cleanups and scans: a summary, then one chart per question. */
 export function Analysis() {
   const [form, setForm] = useState(EMPTY_FORM)
-  const filter = toFilter(useDeferredValue(form))
-  const data = useQuery(analysisQuery(filter)).data
+  const deferred = useDeferredValue(form)
+  const data = useQuery(analysisQuery(toFilter(deferred))).data
   const diff = useQuery(scanDiffQuery()).data
+  const rules = useRuleSpace(deferred)
   if (data === undefined) {
     return <SectionPending label="Reading the history" />
   }
   return (
     <section aria-labelledby="analysis-h" className="grid content-start gap-4">
       <ViewHead id="analysis-h" title="Analysis">
-        {formatBytes(data.freed_bytes)} freed by {formatCount(data.cleanups)} cleanups, with{' '}
-        {formatCount(data.failures)} failures. A move to the Trash frees space only when the Trash
-        is emptied.
+        {formatBytes(data.freed_bytes)} freed by {counted(data.cleanups, 'cleanup')}, with{' '}
+        {counted(data.failures, 'failure')}. The filters apply to every chart. The dates, the
+        action, and the result apply to the history only.
       </ViewHead>
       <AnalysisFilters
         form={form}
@@ -33,38 +34,13 @@ export function Analysis() {
         ruleIds={data.rule_ids}
         onChange={setForm}
       />
-      <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start gap-4 max-xl:grid-cols-1">
-        <P.Panel title="Space freed over time">
-          <FreedChart days={data.by_day} />
-          <P.Days>
-            <P.DaysTable data={data} />
-          </P.Days>
-        </P.Panel>
-        <P.Panel title="Recommendations">
-          <P.Recommendations items={data.recommendations} />
-        </P.Panel>
-        <P.Panel title="Since the previous scan">
-          <P.ScanDiffView diff={diff} />
-        </P.Panel>
-        <P.Panel title="By ecosystem">
-          <EcosystemChart groups={data.by_ecosystem} />
-          <P.Days>
-            <P.ByEcosystem data={data} />
-          </P.Days>
-        </P.Panel>
-        <P.Panel title="By project">
-          <P.ByProject data={data} />
-        </P.Panel>
-        <P.Panel title="Regrowth after a clean">
-          <P.RegrowthTable data={data} />
-        </P.Panel>
-        <P.Panel title="Stale projects (30 days or more)">
-          <P.StaleTable data={data} />
-        </P.Panel>
-        <P.Panel title="Failures">
-          <P.FailuresTable data={data} />
-        </P.Panel>
-      </div>
+      <AnalysisSummary data={data} diff={diff} rules={rules} form={deferred} />
+      <AnalysisCharts data={data} diff={diff} rules={rules} form={deferred} />
     </section>
   )
+}
+
+/** `n` with the noun, plural unless `n` is 1. */
+function counted(n: number, noun: string): string {
+  return `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`
 }

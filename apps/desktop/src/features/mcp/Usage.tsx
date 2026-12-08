@@ -1,6 +1,6 @@
 import type { McpStats } from '@dclean/api'
 
-import { Days, Panel } from '@/features/analysis/Panels'
+import { Panel, ShowData } from '@/features/analysis/Panels'
 
 import { CallsChart } from './CallsChart'
 import { DaysTable, ToolsTable } from './StatsTables'
@@ -11,9 +11,9 @@ export function Usage({ stats }: { stats: McpStats }) {
     <>
       <Panel title="Calls by day">
         <CallsChart days={stats.by_day} />
-        <Days>
+        <ShowData>
           <DaysTable stats={stats} />
-        </Days>
+        </ShowData>
       </Panel>
       <Panel title="By tool">
         <ToolsTable stats={stats} />

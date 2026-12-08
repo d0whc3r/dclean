@@ -1,73 +1,50 @@
-import type { Analysis, Delta, GroupDelta, Recommendation, ScanDiff } from '@dclean/api'
+import type { Analysis, Delta, GroupDelta, ScanDiff } from '@dclean/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@dclean/ui/components/card'
 import type { ReactNode } from 'react'
 
 import { PathText } from '@/components/data'
 import { formatBytes, formatCount } from '@/lib/format'
 
-import { EcosystemLink, ProjectLink, RuleLinks } from './AnalysisLinks'
+import { EcosystemLink, ProjectLink, RuleLink, RuleLinks } from './AnalysisLinks'
+import { deletedBytes, signed, signOf } from './chart-data'
 import { SimpleTable } from './SimpleTable'
 
-export function Panel({ title, children }: { title: string; children: ReactNode }) {
+/** A panel that answers one question, with the finding as its title. */
+export function Panel({
+  question,
+  title,
+  children,
+}: {
+  question?: string
+  title: string
+  children: ReactNode
+}) {
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        {question !== undefined && (
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            {question}
+          </p>
+        )}
+        <CardTitle>
+          <h2>{title}</h2>
+        </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3">{children}</CardContent>
     </Card>
   )
 }
 
-/** A table equivalent of a chart, folded. */
-export function Days({ children }: { children: ReactNode }) {
+/** The table equivalent of a chart, with the exact numbers, folded. */
+export function ShowData({ children }: { children: ReactNode }) {
   return (
-    <details>
-      <summary className="cursor-pointer text-sm text-muted-foreground">Show as a table</summary>
+    <details className="min-w-0">
+      <summary className="w-fit cursor-pointer rounded-sm text-sm text-muted-foreground focus-visible:outline-2">
+        Show data
+      </summary>
       {children}
     </details>
-  )
-}
-
-function advice(r: Recommendation): string {
-  switch (r.kind) {
-    case 'regrowing': {
-      return `regrew ${formatBytes(r.bytes)} after its last clean. Clean it on a schedule, or protect it if you need the artifacts.`
-    }
-    case 'failing': {
-      return `failed ${formatCount(r.count)} times. Check the rule and the errors below.`
-    }
-    case 'stale': {
-      return `holds ${formatBytes(r.bytes)} and did not change for ${formatCount(r.count)} days. Clean it.`
-    }
-  }
-}
-
-const KIND_LABEL = { regrowing: 'Regrowing', failing: 'Failing rule', stale: 'Stale' } as const
-
-/** A few suggestions from the data. The kind is a word, not only a colour. */
-export function Recommendations({ items }: { items: Recommendation[] }) {
-  if (items.length === 0) {
-    return <p className="text-muted-foreground">No recommendation for this range.</p>
-  }
-  return (
-    <ul className="m-0 grid list-none gap-3 p-0">
-      {items.map((r) => (
-        <li key={`${r.kind} ${r.subject}`} className="grid gap-1">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            {KIND_LABEL[r.kind]}
-          </span>
-          <span>
-            {r.kind === 'failing' ? (
-              <RuleLinks ruleId={r.subject} />
-            ) : (
-              <ProjectLink project={r.subject} />
-            )}{' '}
-            {advice(r)}
-          </span>
-        </li>
-      ))}
-    </ul>
   )
 }
 
@@ -90,7 +67,6 @@ export function ByProject({ data }: { data: Analysis }) {
   )
 }
 
-/** The ecosystem chart has this table as its equivalent. */
 export function ByEcosystem({ data }: { data: Analysis }) {
   return (
     <SimpleTable
@@ -114,14 +90,15 @@ export function RegrowthTable({ data }: { data: Analysis }) {
   return (
     <SimpleTable
       caption="Regrowth after a clean"
-      head={['Project', 'Freed', 'Cleanable now', 'Scanned']}
+      head={['Project', 'Rule', 'Came back', 'Cleaned', 'Scanned']}
       empty="No cleaned project holds artifacts again in a later scan."
       rows={data.regrowth.map((r) => ({
         key: r.project,
         cells: [
           <ProjectLink key="p" project={r.project} />,
-          formatBytes(r.freed_bytes),
+          <RuleLink key="r" ruleId={r.rule_id} />,
           formatBytes(r.cleanable_bytes),
+          r.cleaned_at.slice(0, 10),
           r.scanned_at.slice(0, 10),
         ],
       }))}
@@ -129,13 +106,13 @@ export function RegrowthTable({ data }: { data: Analysis }) {
   )
 }
 
-export function StaleTable({ data }: { data: Analysis }) {
+export function StaleTable({ stale }: { stale: Analysis['stale'] }) {
   return (
     <SimpleTable
       caption="Stale projects"
       head={['Project', 'Cleanable', 'Days unchanged']}
       empty="No stale project in the last scans."
-      rows={data.stale.map((s) => ({
+      rows={stale.map((s) => ({
         key: s.project,
         cells: [
           <ProjectLink key="p" project={s.project} />,
@@ -147,13 +124,13 @@ export function StaleTable({ data }: { data: Analysis }) {
   )
 }
 
-export function FailuresTable({ data }: { data: Analysis }) {
+export function FailuresTable({ failing }: { failing: Analysis['failing_rules'] }) {
   return (
     <SimpleTable
       caption="Failures by rule"
       head={['Rule and last error', 'Failures', 'Cleanups']}
       empty="No failed cleanup in this range."
-      rows={data.failing_rules.map((f) => ({
+      rows={failing.map((f) => ({
         key: f.rule_id,
         cells: [
           <span key="r" className="grid gap-1">
@@ -175,13 +152,16 @@ export function DaysTable({ data }: { data: Analysis }) {
   return (
     <SimpleTable
       caption="Space freed by day"
-      head={['Day (UTC)', 'Freed', 'In the Trash', 'Cleanups', 'Failures']}
+      head={['Day (UTC)', 'Deleted', 'Command', 'Trash', 'Cleanups', 'Failures']}
       empty="No cleanup in this range."
       rows={data.by_day.map((d) => ({
         key: d.day,
         cells: [
-          d.day,
-          formatBytes(d.freed_bytes),
+          <span key="d" className="whitespace-nowrap">
+            {d.day}
+          </span>,
+          formatBytes(deletedBytes(d)),
+          formatBytes(d.command_bytes),
           formatBytes(d.trashed_bytes),
           formatCount(d.cleanups),
           formatCount(d.failures),
@@ -191,17 +171,10 @@ export function DaysTable({ data }: { data: Analysis }) {
   )
 }
 
-function signOf(n: number): string {
-  if (n > 0) {
-    return '+'
-  }
-  return n < 0 ? '−' : ''
-}
-
 /** A change in bytes with its sign, and its percent when the previous value is not 0. */
 function change(d: Delta): string {
   const sign = signOf(d.change)
-  const bytes = `${sign}${formatBytes(Math.abs(d.change))}`
+  const bytes = signed(d.change)
   return d.percent === null ? bytes : `${bytes} (${sign}${Math.abs(d.percent).toFixed(0)}%)`
 }
 

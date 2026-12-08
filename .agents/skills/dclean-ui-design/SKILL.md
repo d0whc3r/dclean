@@ -47,7 +47,7 @@ Color carries meaning, and a word or a shape always carries the same meaning too
 
 - Put the largest or most urgent value first. Sort bars by size, and show at most the top 20 rows of a list.
 - Label values directly: a byte size at the end of a bar or in a legend row, not only on an axis.
-- Give each chart a text equivalent: an `ariaDescription` sentence, a `figcaption`, and a table in a `Days` fold (`features/analysis/Panels.tsx`).
+- Give each chart a text equivalent: an `ariaDescription` sentence, a `figcaption`, and a table in a `ShowData` fold ("Show data") (`features/analysis/Panels.tsx`).
 - Charts use `@tanstack/charts`. Load it only on the Analysis route, so the main chunk stays under 500 kB. Use its `tooltip` extension for hover and keyboard focus. Put the rows, labels, and tooltip contents in a pure module such as `features/analysis/chart-data.ts`, with tests.
 - Use short date ticks (`shortDay`, "Dec 7") and the ISO day in the tooltip and the table.
 - Show the Trash apart from the space freed for good. A move to the Trash frees space only when the Trash is emptied.

@@ -56,6 +56,7 @@ impl Store {
             .prepare(&q("SELECT date(at, 'unixepoch') AS d,
                      COALESCE(SUM(CASE WHEN ok THEN freed_bytes END), 0),
                      COALESCE(SUM(CASE WHEN ok AND method = 'trash' THEN freed_bytes END), 0),
+                     COALESCE(SUM(CASE WHEN ok AND method = 'command' THEN freed_bytes END), 0),
                      SUM(ok), SUM(NOT ok)
                  FROM events {WHERE} GROUP BY d ORDER BY d"))?
             .query_map(params_from_iter(p), |r| {
@@ -63,8 +64,9 @@ impl Store {
                     day: r.get(0)?,
                     freed_bytes: r.get(1)?,
                     trashed_bytes: r.get(2)?,
-                    cleanups: r.get(3)?,
-                    failures: r.get(4)?,
+                    command_bytes: r.get(3)?,
+                    cleanups: r.get(4)?,
+                    failures: r.get(5)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -128,13 +130,15 @@ fn regrowth(
     q: &dyn Fn(&str) -> String,
     p: [&dyn ToSql; 7],
 ) -> Result<Vec<Regrowth>, rusqlite::Error> {
-    let cleaned: Vec<(String, u64, u64)> = db
+    // The last clean is the row with the largest id: `at` has whole seconds, so it can tie.
+    let cleaned: Vec<(String, u64, u64, String, String)> = db
         .prepare(&q(
-            "SELECT project, MAX(at), SUM(freed_bytes) FROM events {WHERE}
-             AND ok AND project IS NOT NULL GROUP BY project",
+            "SELECT e.project, e.at, c.freed, e.rule_id, e.ecosystem FROM events e
+             JOIN (SELECT MAX(id) AS last, SUM(freed_bytes) AS freed FROM events {WHERE}
+                   AND ok AND project IS NOT NULL GROUP BY project) c ON e.id = c.last",
         ))?
         .query_map(params_from_iter(p), |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?
         .collect::<Result<_, _>>()?;
     let Some(first) = cleaned.iter().map(|c| c.1).min() else {
@@ -156,7 +160,7 @@ fn regrowth(
         .collect();
     let mut out: Vec<Regrowth> = cleaned
         .into_iter()
-        .filter_map(|(project, cleaned_at, freed_bytes)| {
+        .filter_map(|(project, cleaned_at, freed_bytes, rule_id, ecosystem)| {
             let (at, _, projects) = snapshots
                 .iter()
                 .find(|(at, root, _)| *at > cleaned_at && Path::new(&project).starts_with(root))?;
@@ -167,6 +171,8 @@ fn regrowth(
                 cleanable_bytes: bytes,
                 freed_bytes,
                 project,
+                rule_id,
+                ecosystem,
             })
         })
         .collect();
@@ -210,7 +216,8 @@ fn stale(
     Ok(out)
 }
 
-/// At most three of each kind, largest first.
+/// At most three of each kind, ranked so the first is the best next action: the regrowing and
+/// stale projects by size, largest first, then the failing rules, which free nothing until fixed.
 fn recommend(
     regrowth: &[Regrowth],
     failing: &[RuleFailures],
@@ -246,7 +253,9 @@ fn recommend(
             bytes: s.cleanable_bytes,
             count: s.days_unchanged,
         });
-    regrowing.chain(failing).chain(stale).collect()
+    let mut by_bytes: Vec<Recommendation> = regrowing.chain(stale).collect();
+    by_bytes.sort_by_key(|r| std::cmp::Reverse(r.bytes));
+    by_bytes.into_iter().chain(failing).collect()
 }
 
 fn distinct(db: &Connection, column: &str) -> Result<Vec<String>, rusqlite::Error> {
@@ -341,6 +350,7 @@ mod tests {
                 day: "2026-11-27".into(),
                 freed_bytes: 500 * MB,
                 trashed_bytes: 500 * MB,
+                command_bytes: 0,
                 cleanups: 1,
                 failures: 0,
             }
@@ -389,7 +399,28 @@ mod tests {
             (r.project.as_str(), r.freed_bytes, r.cleanable_bytes),
             ("/r/a", 500 * MB, 300 * MB)
         );
+        assert_eq!(
+            (r.rule_id.as_str(), r.ecosystem.as_str()),
+            ("node", "JavaScript")
+        );
         assert_eq!(r.cleaned_at, "2026-11-27T00:00:00Z");
+    }
+
+    #[test]
+    fn regrowth_takes_the_rule_of_the_last_clean_on_a_tie_of_time() {
+        let store = fixture();
+        let db = store.db.as_ref().unwrap();
+        let t = NOW - 10 * DAY;
+        // Two cleans of /r/a in the same second as its first clean: the last row wins.
+        event(db, t, "/r/a", "pnpm", "JavaScript", 0, None);
+        event(db, t, "/r/a", "yarn", "JavaScript", 0, None);
+
+        let a = store.analysis(&AnalysisFilter::default(), NOW).unwrap();
+
+        let r = &a.regrowth[0];
+        assert_eq!((r.project.as_str(), r.rule_id.as_str()), ("/r/a", "yarn"));
+        assert_eq!(r.cleaned_at, "2026-11-27T00:00:00Z");
+        assert_eq!(r.freed_bytes, 500 * MB, "the bytes of every clean add up");
     }
 
     #[test]
@@ -412,10 +443,11 @@ mod tests {
         assert_eq!(
             kinds,
             [
+                (RecommendationKind::Stale, "/r/old"),
                 (RecommendationKind::Regrowing, "/r/a"),
                 (RecommendationKind::Failing, "cargo"),
-                (RecommendationKind::Stale, "/r/old"),
-            ]
+            ],
+            "the largest bytes first, the failing rules last"
         );
     }
 

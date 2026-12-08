@@ -141,12 +141,12 @@ A `clean`, a `run_clean_command`, and a `trash`, `delete`, or `command` job upda
 `analysis` computes each metric from the cleanups that match the filter, except where a metric says otherwise.
 
 - `freed_bytes`, `cleanups`, `failures`: the bytes that the successful cleanups freed, the number of cleanups, and the number of failed cleanups.
-- `by_day`: for each UTC day with a cleanup, oldest first: the bytes freed, the part of them moved to the Trash (`trashed_bytes`), the successful cleanups, and the failures.
+- `by_day`: for each UTC day with a cleanup, oldest first: the bytes freed, the part of them moved to the Trash (`trashed_bytes`), the part freed by a clean command (`command_bytes`; the rest was deleted), the successful cleanups, and the failures.
 - `by_ecosystem` and `by_project`: the bytes freed, the cleanups, and the failures of each ecosystem or project folder, largest first; `by_project` keeps the 20 largest.
 - `failing_rules`: each rule with a failed cleanup, with its failures, its cleanups, and the error and path of its last failure.
-- `regrowth`: the cleanable bytes of a project in the newest scan snapshot after its last successful clean, for each project that the snapshot of a root that contains it still lists.
+- `regrowth`: the cleanable bytes of a project in the newest scan snapshot after its last successful clean, for each project that the snapshot of a root that contains it still lists, with the `rule_id` and `ecosystem` of that last clean (the newest row, because two cleans can share one second). The Analysis section groups regrowth by that rule.
 - `stale`: a project in the newest snapshot of each root whose folder and marker files did not change for 30 days, with its cleanable bytes. Only the `project` filter applies.
-- `recommendations`: at most three of each kind: `regrowing` for a regrowth of 100 MiB or more, `failing` for a rule with three failures or more, and `stale` for a stale project of 100 MiB or more.
+- `recommendations`: at most three of each kind: `regrowing` for a regrowth of 100 MiB or more, `failing` for a rule with three failures or more, and `stale` for a stale project of 100 MiB or more. The first is the best next action: the `regrowing` and `stale` items come by bytes, largest first, then the `failing` items, which free nothing until the rule is fixed. The Analysis section shows the first as its next action.
 - `ecosystems` and `rule_ids`: the values of all the cleanups, for the filter menus.
 
 ## Events

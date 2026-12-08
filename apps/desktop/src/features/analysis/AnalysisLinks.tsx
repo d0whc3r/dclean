@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router'
 
 import { PathText, RuleCell } from '@/components/data'
 
+import type { RuleSpace } from './chart-data'
+
 const LINK = 'rounded-sm underline-offset-4 hover:underline focus-visible:outline-2'
 
 /** A project, linked to its candidates in Cleanup. */
@@ -35,13 +37,20 @@ export function EcosystemLink({ ecosystem }: { ecosystem: string }) {
   )
 }
 
+/** A rule, linked to its definition in Rules. */
+export function RuleLink({ ruleId }: { ruleId: string }) {
+  return (
+    <Link to="/rules" search={{ q: ruleId }} className={LINK} title="Show the rule">
+      <code>{ruleId}</code>
+    </Link>
+  )
+}
+
 /** A rule, linked to its definition in Rules and to its failed cleanups in History. */
 export function RuleLinks({ ruleId }: { ruleId: string }) {
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-3">
-      <Link to="/rules" search={{ q: ruleId }} className={LINK} title="Show the rule">
-        <code>{ruleId}</code>
-      </Link>
+      <RuleLink ruleId={ruleId} />
       <Link
         to="/history"
         search={{ q: ruleId, failed: true }}
@@ -50,5 +59,32 @@ export function RuleLinks({ ruleId }: { ruleId: string }) {
         Failed cleanups
       </Link>
     </span>
+  )
+}
+
+/** A rule of the space chart, linked to the view that lists its items: Tool caches or Cleanup. */
+export function SpaceRuleLink({ rule }: { rule: RuleSpace }) {
+  const name = <RuleCell ecosystem={rule.ecosystem}>{rule.name}</RuleCell>
+  if (rule.cache) {
+    return (
+      <Link
+        to="/caches"
+        search={{ rule: rule.key }}
+        className={LINK}
+        title="Show it in Tool caches"
+      >
+        {name}
+      </Link>
+    )
+  }
+  return (
+    <Link
+      to="/cleanup"
+      search={{ rule: rule.key, safety: rule.safety }}
+      className={LINK}
+      title="Show its candidates in Cleanup"
+    >
+      {name}
+    </Link>
   )
 }

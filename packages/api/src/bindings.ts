@@ -326,6 +326,8 @@ export type DayFreed = {
 	freed_bytes: number,
 	/**  The part of `freed_bytes` moved to the Trash: it is free only when the Trash is emptied. */
 	trashed_bytes: number,
+	/**  The part of `freed_bytes` freed by a clean command. The rest was deleted. */
+	command_bytes: number,
 	/**  The successful cleanups. */
 	cleanups: number,
 	failures: number,
@@ -937,6 +939,10 @@ export type RecommendationKind =
 /**  A project that holds artifacts again after a clean. */
 export type Regrowth = {
 	project: string,
+	/**  The rule of the last successful clean of the project. */
+	rule_id: string,
+	/**  The ecosystem of that rule. */
+	ecosystem: string,
 	/**  RFC 3339, UTC: the last successful clean of the project. */
 	cleaned_at: string,
 	/**  The bytes that the cleans of the project freed. */
