@@ -33,6 +33,7 @@ import type {
   PathCrumb,
   Plan,
   Rule,
+  RuleImportCheck,
   RuleTest,
   RuleView,
   ScanDiff,
@@ -326,7 +327,10 @@ export const api = {
   saveRules: (ids: string[]) => saveRules(ids),
   /** A draft cache rule for the folder at `path`, for the rule editor. */
   ruleDraftFrom: (path: string) => call<Rule>('rule_draft_from', { path }),
-  importRules: (text: string) => call<string[]>('import_rules', { text }),
+  /** What an import of the TOML text does with each rule. Writes nothing. */
+  previewRuleImport: (text: string) => call<RuleImportCheck[]>('preview_rule_import', { text }),
+  importRules: (text: string, onlyValid: boolean) =>
+    call<string[]>('import_rules', { text, onlyValid }),
   getConfig: () => call<ConfigView>('get_config'),
   diskUsage: (path: string | null = null) => call<DiskUsage>('disk_usage', { path }),
   trashStatus: (refresh = false) => call<TrashStatus>('trash_status', { refresh }),

@@ -51,7 +51,7 @@ fn rules_d(dir: &Path) -> PathBuf {
 }
 
 #[test]
-fn add_test_export_edit_clone_and_remove_a_rule() {
+fn import_test_export_edit_clone_and_remove_a_rule() {
     let dir = temp("flow");
     let projects = dir.join("projects").display().to_string();
 
@@ -62,7 +62,7 @@ fn add_test_export_edit_clone_and_remove_a_rule() {
     assert_eq!(found["count"], 1);
     assert!(!rules_d(&dir).exists(), "a test wrote a rule");
 
-    let add = rules(&dir, &["add", "--json"], ZIG, &[]);
+    let add = rules(&dir, &["import", "--json"], ZIG, &[]);
     assert!(add.status.success(), "{add:?}");
     let added: serde_json::Value = serde_json::from_slice(&add.stdout).unwrap();
     assert_eq!(added["schema_version"], 1, "{added}");
@@ -113,10 +113,10 @@ fn an_invalid_rule_exits_1_with_the_reason_and_writes_nothing() {
     let home = ZIG
         .replace("markers = [\"build.zig\"]\n", "")
         .replace("dirs = [\"zig-out\"]", "paths = [\"~\"]");
-    let add = rules(&dir, &["add"], &home, &[]);
+    let add = rules(&dir, &["import"], &home, &[]);
     assert_eq!(add.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&add.stderr).contains("expected a rooted path"),
+        String::from_utf8_lossy(&add.stdout).contains("expected a rooted path"),
         "{add:?}"
     );
     assert!(!rules_d(&dir).exists());
@@ -215,7 +215,7 @@ fn new_from_a_missing_path_fails_with_the_path() {
 #[test]
 fn export_several_rules_to_a_file_and_warn_about_a_clean_cmd() {
     let dir = temp("export");
-    assert!(rules(&dir, &["add"], ZIG, &[]).status.success());
+    assert!(rules(&dir, &["import"], ZIG, &[]).status.success());
     let file = dir.join("exported.toml");
     let out = rules(
         &dir,
@@ -244,5 +244,103 @@ fn export_several_rules_to_a_file_and_warn_about_a_clean_cmd() {
 
     let unknown = rules(&dir, &["export", "myzig", "nope", "--json"], "", &[]);
     assert_eq!(unknown.status.code(), Some(1));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A rule file in `dir` with `text`.
+fn rule_file(dir: &Path, name: &str, text: &str) -> String {
+    let file = dir.join(name);
+    fs::write(&file, text).unwrap();
+    file.display().to_string()
+}
+
+const HOME: &str = r#"[[rule]]
+id = "myhome"
+name = "Home"
+safety = "safe"
+paths = ["~"]
+restore = "nothing"
+"#;
+
+#[test]
+fn rules_import_dry_run_prints_the_check_of_several_files_and_writes_nothing() {
+    let dir = temp("import-dry");
+    let zig = rule_file(&dir, "zig.toml", ZIG);
+    let cargo = rules(&dir, &["export", "cargo"], "", &[]);
+    let cargo = rule_file(&dir, "cargo.toml", &String::from_utf8_lossy(&cargo.stdout));
+    let out = rules(&dir, &["import", &zig, &cargo, "--dry-run"], "", &[]);
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("new       myzig"), "{stdout}");
+    assert!(
+        stdout.contains("replaces  cargo (the builtin rule)"),
+        "{stdout}"
+    );
+    assert!(!rules_d(&dir).exists(), "a dry run wrote a rule");
+
+    let json = rules(&dir, &["import", &zig, "--dry-run", "--json"], "", &[]);
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json["checks"][0]["status"], "new", "{json}");
+    assert_eq!(json["ids"], serde_json::json!([]), "{json}");
+    assert!(!rules_d(&dir).exists(), "a dry run wrote a rule");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rules_import_with_an_invalid_rule_exits_1_and_writes_nothing_unless_only_valid() {
+    let dir = temp("import-invalid");
+    let zig = rule_file(&dir, "zig.toml", ZIG);
+    let home = rule_file(&dir, "home.toml", HOME);
+    let out = rules(&dir, &["import", &zig, &home], "", &[]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("invalid   myhome"), "{stdout}");
+    assert!(!rules_d(&dir).exists(), "an invalid import wrote a rule");
+
+    let dry = rules(&dir, &["import", &zig, &home, "--dry-run"], "", &[]);
+    assert_eq!(dry.status.code(), Some(1), "{dry:?}");
+    assert!(!rules_d(&dir).exists(), "an invalid dry run wrote a rule");
+
+    let only = rules(&dir, &["import", &zig, &home, "--only-valid"], "", &[]);
+    assert!(only.status.success(), "{only:?}");
+    assert!(rules_d(&dir).join("myzig.toml").is_file());
+    assert!(!rules_d(&dir).join("myhome.toml").exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rules_import_names_the_file_that_is_not_a_rule_file() {
+    let dir = temp("import-bad-file");
+    let zig = rule_file(&dir, "zig.toml", ZIG);
+    let typo = rule_file(&dir, "typo.toml", &ZIG.replace("restore", "restored"));
+    let out = rules(&dir, &["import", &zig, &typo], "", &[]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("typo.toml") && stderr.contains("unknown field \"restored\""),
+        "{stderr}"
+    );
+    assert!(!rules_d(&dir).exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rules_import_limits_the_size_of_each_file_not_of_all_files() {
+    let dir = temp("import-size");
+    let pad = format!("#{}\n", "x".repeat(600 << 10));
+    let one = rule_file(&dir, "one.toml", &format!("{ZIG}{pad}"));
+    let two = ZIG.replace("myzig", "myzig-two");
+    let two = rule_file(&dir, "two.toml", &format!("{two}{pad}"));
+    let out = rules(&dir, &["import", &one, &two, "--dry-run"], "", &[]);
+    assert!(out.status.success(), "{out:?}");
+
+    let big = rule_file(&dir, "big.toml", &format!("{ZIG}{pad}{pad}"));
+    let out = rules(&dir, &["import", &one, &big, "--dry-run"], "", &[]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("big.toml") && stderr.contains("1.0 MiB"),
+        "{stderr}"
+    );
     fs::remove_dir_all(dir).unwrap();
 }

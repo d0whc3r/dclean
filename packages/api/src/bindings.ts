@@ -33,7 +33,8 @@ export const commands = {
 	testRule: (rule: Rule, options?: InvokeOptions) => typedError<RuleTest, AppError>(__TAURI_INVOKE("test_rule", { rule }, options)),
 	exportRules: (ids: string[], path: string | null, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("export_rules", { ids, path }, options)),
 	ruleDraftFrom: (path: string, options?: InvokeOptions) => typedError<Rule, AppError>(__TAURI_INVOKE("rule_draft_from", { path }, options)),
-	importRules: (text: string, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("import_rules", { text }, options)),
+	previewRuleImport: (text: string, options?: InvokeOptions) => typedError<RuleImportCheck[], AppError>(__TAURI_INVOKE("preview_rule_import", { text }, options)),
+	importRules: (text: string, onlyValid: boolean, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("import_rules", { text, onlyValid }, options)),
 	getConfig: (options?: InvokeOptions) => typedError<ConfigView, AppError>(__TAURI_INVOKE("get_config", undefined, options)),
 	diskUsage: (path: string | null, options?: InvokeOptions) => typedError<DiskUsage, AppError>(__TAURI_INVOKE("disk_usage", { path }, options)),
 	trashStatus: (refresh: boolean, options?: InvokeOptions) => typedError<TrashStatus, AppError>(__TAURI_INVOKE("trash_status", { refresh }, options)),
@@ -633,6 +634,19 @@ export type RuleFailures = {
 	last_error: string | null,
 	last_path: string,
 };
+
+/**  What an import does with one rule of a TOML text. */
+export type RuleImportCheck = {
+	id: string,
+	name: string,
+	status: RuleImportStatus,
+	/**  The origin of the rule with the same id that the import replaces. */
+	replaces: RuleOrigin | null,
+	/**  Why the rule cannot be imported, only for `invalid`. */
+	reason: string | null,
+};
+
+export type RuleImportStatus = "new" | "replaces" | "invalid";
 
 export type RuleKind = "project" | "cache";
 

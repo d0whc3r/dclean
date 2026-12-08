@@ -8,7 +8,7 @@ use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, DockerStorage, Duplicates, Emit, Event, ExcludeKind,
     FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb,
-    Plan, RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_apps::AppSize;
 use dclean_core::{Method, Rule, TrashStatus};
@@ -236,8 +236,21 @@ async fn rule_draft_from(app: State<'_, App>, path: String) -> Result<Rule, AppE
 
 #[tauri::command]
 #[specta::specta]
-async fn import_rules(app: State<'_, App>, text: String) -> Result<Vec<String>, AppError> {
-    blocking(&app, move |a| a.import_rules(&text)).await
+async fn preview_rule_import(
+    app: State<'_, App>,
+    text: String,
+) -> Result<Vec<RuleImportCheck>, AppError> {
+    blocking(&app, move |a| a.preview_rule_import(&text)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn import_rules(
+    app: State<'_, App>,
+    text: String,
+    only_valid: bool,
+) -> Result<Vec<String>, AppError> {
+    blocking(&app, move |a| a.import_rules(&text, only_valid)).await
 }
 
 #[tauri::command]
@@ -358,6 +371,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             test_rule,
             export_rules,
             rule_draft_from,
+            preview_rule_import,
             import_rules,
             get_config,
             disk_usage,

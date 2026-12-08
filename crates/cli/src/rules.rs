@@ -1,12 +1,12 @@
-//! `dclean rules <action>`: switch, add, draft, clone, edit, test, remove, approve, and export rules.
+//! `dclean rules <action>`: switch, import, draft, clone, edit, test, remove, approve, and export rules.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use dclean_app::{App, edit_in_editor};
-use dclean_core::{Rule, format_size, parse_rules, rule_toml};
+use dclean_app::{App, RuleImportStatus, edit_in_editor};
+use dclean_core::{Rule, format_size, parse_rules, read_rules, rule_toml};
 use serde::Serialize;
 
 use crate::{err, print_json};
@@ -17,10 +17,16 @@ pub enum RulesAction {
     Enable { id: String },
     /// Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`.
     Disable { id: String },
-    /// Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml.
-    Add {
-        /// The TOML file; `-` or nothing reads stdin.
-        file: Option<PathBuf>,
+    /// Check each [[rule]] of TOML files (or stdin), print what the import does, and save the rules to rules.d/<id>.toml. With an invalid rule it saves nothing and exits 1.
+    Import {
+        /// The TOML files; `-` or nothing reads stdin.
+        files: Vec<PathBuf>,
+        /// Print the check and save nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Save the valid rules when other rules are invalid.
+        #[arg(long)]
+        only_valid: bool,
         #[arg(long)]
         json: bool,
     },
@@ -73,17 +79,12 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
     match action {
         RulesAction::Enable { id } => app.set_rule_enabled(&id, true).map_err(err)?,
         RulesAction::Disable { id } => app.set_rule_enabled(&id, false).map_err(err)?,
-        RulesAction::Add { file, json } => {
-            let ids = app
-                .import_rules(&read_input(file.as_deref())?)
-                .map_err(err)?;
-            if json {
-                return print_json(&serde_json::json!({ "ids": ids }));
-            }
-            for id in ids {
-                println!("Saved the rule {id}.");
-            }
-        }
+        RulesAction::Import {
+            files,
+            dry_run,
+            only_valid,
+            json,
+        } => return import(app, &files, dry_run, only_valid, json),
         RulesAction::New { from, print } => {
             let from = std::path::absolute(&from)?;
             let draft = app
@@ -178,6 +179,52 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 None => print!("{toml}"),
             }
         }
+    }
+    Ok(())
+}
+
+/// `dclean rules import`: the check of each rule, then the save unless `dry_run` or an invalid
+/// rule without `only_valid` stops it.
+fn import(app: &App, files: &[PathBuf], dry_run: bool, only_valid: bool, json: bool) -> Result<()> {
+    let stdin = [PathBuf::from("-")];
+    let mut rules = Vec::new();
+    for file in if files.is_empty() { &stdin[..] } else { files } {
+        let text = read_input(Some(file))?;
+        rules.extend(read_rules(&text).with_context(|| file.display().to_string())?);
+    }
+    let checks = app.preview_rules(&rules);
+    let invalid = checks
+        .iter()
+        .filter(|c| c.status == RuleImportStatus::Invalid)
+        .count();
+    let stop = invalid > 0 && !only_valid;
+    let ids = if dry_run || stop {
+        Vec::new()
+    } else {
+        app.import_rule_list(rules, only_valid).map_err(err)?
+    };
+    if json {
+        print_json(&serde_json::json!({ "checks": checks, "ids": ids }))?;
+    } else {
+        for c in &checks {
+            match (c.status, c.replaces, &c.reason) {
+                (RuleImportStatus::Invalid, _, Some(why)) => println!("invalid   {}: {why}", c.id),
+                (RuleImportStatus::Replaces, Some(origin), _) => {
+                    let origin = format!("{origin:?}").to_lowercase();
+                    println!("replaces  {} (the {origin} rule)", c.id);
+                }
+                _ => println!("new       {}", c.id),
+            }
+        }
+        for id in &ids {
+            println!("Saved the rule {id}.");
+        }
+    }
+    if stop {
+        bail!(
+            "{invalid} of {} rules are invalid: nothing saved. --only-valid saves the valid rules",
+            checks.len()
+        );
     }
     Ok(())
 }

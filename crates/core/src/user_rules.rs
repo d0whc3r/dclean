@@ -26,37 +26,138 @@ pub fn rules_toml(rules: &[Rule]) -> Result<String, Error> {
     toml::to_string_pretty(&file).map_err(|e| Error::Other(e.to_string()))
 }
 
-/// The rules of a TOML text in the form of a file in `rules.d`, each one valid.
-pub fn parse_rules(text: &str) -> Result<Vec<Rule>, Error> {
-    let file: RuleFile =
-        toml::from_str(text).map_err(|e| Error::Other(format!("not a rule file: {e}")))?;
+/// The largest TOML text of rules that dclean reads for an import.
+pub const MAX_RULES_TEXT: usize = 1 << 20;
+
+/// The keys of a `[[rule]]` table.
+const RULE_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "ecosystem",
+    "safety",
+    "markers",
+    "dirs",
+    "paths",
+    "clean_cmd",
+    "docs_url",
+    "restore",
+    "enabled",
+    "min_age_days",
+    "min_size",
+    "keep_newest",
+    "command_only",
+];
+
+/// The rules of a TOML text in the form of a file in `rules.d`, not yet checked with
+/// [`Rule::validate`]. Refuses a text over [`MAX_RULES_TEXT`], a text that is not TOML, a text
+/// without a `[[rule]]`, and an unknown key.
+pub fn read_rules(text: &str) -> Result<Vec<Rule>, Error> {
+    if text.len() > MAX_RULES_TEXT {
+        return Err(Error::Other(format!(
+            "the text has {} bytes, more than the limit of {}",
+            text.len(),
+            crate::format_size(MAX_RULES_TEXT as u64)
+        )));
+    }
+    let not_toml = |e: toml::de::Error| Error::Other(format!("not a rule file: {e}"));
+    let table: toml::Table = toml::from_str(text).map_err(not_toml)?;
+    if let Some(key) = table.keys().find(|k| *k != "rule") {
+        return Err(Error::Other(format!(
+            "unknown key {key:?}: a rule file holds only [[rule]] tables"
+        )));
+    }
+    let tables = table.get("rule").and_then(toml::Value::as_array);
+    for (n, rule) in tables.into_iter().flatten().enumerate() {
+        let unknown = rule
+            .as_table()
+            .and_then(|t| t.keys().find(|k| !RULE_KEYS.contains(&k.as_str())));
+        if let Some(key) = unknown {
+            return Err(Error::Other(format!(
+                "[[rule]] {}: unknown field {key:?}",
+                n + 1
+            )));
+        }
+    }
+    let file: RuleFile = toml::Value::Table(table).try_into().map_err(not_toml)?;
     if file.rule.is_empty() {
         return Err(Error::Other("the text holds no [[rule]]".into()));
-    }
-    for rule in &file.rule {
-        rule.validate()?;
     }
     Ok(file.rule)
 }
 
-/// Writes `rule` to `rules.d/<id>.toml`: a new rule, a change of a user rule, or an override of a
-/// built-in rule. Refuses an invalid rule, a proposal, and a rule that another file defines.
-pub fn save_rule(rules_dir: &Path, rule: &Rule) -> Result<PathBuf, Error> {
+/// The rules of a TOML text in the form of a file in `rules.d`, each one valid.
+pub fn parse_rules(text: &str) -> Result<Vec<Rule>, Error> {
+    let rules = read_rules(text)?;
+    for rule in &rules {
+        rule.validate()?;
+    }
+    Ok(rules)
+}
+
+/// Checks what [`save_rule`] checks, and writes nothing. Returns the origin of the rule with the
+/// same id that the save replaces, if there is one.
+pub fn check_save(rules_dir: &Path, rule: &Rule) -> Result<Option<RuleOrigin>, Error> {
     rule.validate()?;
     let target = own_file(&rule.id);
-    if let Some(current) = find(rules_dir, &rule.id)? {
-        match (current.origin, current.file) {
+    let current = find(rules_dir, &rule.id)?;
+    if let Some(current) = &current {
+        match (current.origin, &current.file) {
             (RuleOrigin::Proposed, _) => {
                 return Err(Error::Other(format!(
                     "the rule {} is a proposal: approve or discard it first",
                     rule.id
                 )));
             }
-            (_, Some(file)) if file != target => return Err(other_file(&rule.id, &file)),
+            (_, Some(file)) if *file != target => return Err(other_file(&rule.id, file)),
             _ => {}
         }
     }
-    write_alone(rules_dir, &target, rule)
+    holds_only(&rules_dir.join(&target), &rule.id)?;
+    Ok(current.map(|c| c.origin))
+}
+
+/// Writes `rule` to `rules.d/<id>.toml`: a new rule, a change of a user rule, or an override of a
+/// built-in rule. Refuses an invalid rule, a proposal, and a rule that another file defines.
+pub fn save_rule(rules_dir: &Path, rule: &Rule) -> Result<PathBuf, Error> {
+    check_save(rules_dir, rule)?;
+    write_alone(rules_dir, &own_file(&rule.id), rule)
+}
+
+/// Writes each rule of `rules` to `rules.d/<id>.toml` after [`check_save`], in two phases: every
+/// temporary file first, then the renames. A failed check or temporary write removes the
+/// temporary files and saves nothing. A failed rename returns the ids already renamed into place
+/// with the error.
+pub fn save_rules(rules_dir: &Path, rules: &[Rule]) -> Result<(), (Vec<String>, Error)> {
+    let none = |e| (Vec::new(), e);
+    for rule in rules {
+        check_save(rules_dir, rule).map_err(none)?;
+    }
+    fs::create_dir_all(rules_dir).map_err(|e| none(Error::io(rules_dir, e)))?;
+    let temp = |rule: &Rule| rules_dir.join(format!(".{}.tmp", own_file(&rule.id)));
+    let remove = |rules: &[Rule]| {
+        for rule in rules {
+            let _ = fs::remove_file(temp(rule));
+        }
+    };
+    for (n, rule) in rules.iter().enumerate() {
+        let path = temp(rule);
+        let written = rule_toml(rule)
+            .and_then(|text| fs::write(&path, text).map_err(|e| Error::io(&path, e)));
+        if let Err(e) = written {
+            remove(&rules[..n]);
+            return Err(none(e));
+        }
+    }
+    let mut saved = Vec::new();
+    for (n, rule) in rules.iter().enumerate() {
+        let path = rules_dir.join(own_file(&rule.id));
+        if let Err(e) = fs::rename(temp(rule), &path) {
+            remove(&rules[n..]);
+            return Err((saved, Error::io(&path, e)));
+        }
+        saved.push(rule.id.clone());
+    }
+    Ok(())
 }
 
 /// Removes the file of a custom or proposed rule, or of an override, which brings back the
@@ -320,5 +421,41 @@ mod tests {
         assert_eq!(parse_rules(&text).unwrap(), vec![rule]);
         assert!(parse_rules("").is_err());
         assert!(parse_rules(&rule_toml(&cache("/")).unwrap()).is_err());
+    }
+
+    #[test]
+    fn read_rules_knows_every_field_of_a_rule_and_refuses_others() {
+        let full = Rule {
+            clean_cmd: Some("zig clean".into()),
+            docs_url: Some("https://ziglang.org".into()),
+            min_age_days: 1,
+            min_size: 1,
+            keep_newest: 1,
+            command_only: true,
+            ..project("myzig")
+        };
+        let text = rule_toml(&full).unwrap();
+        let table: toml::Table = toml::from_str(&text).unwrap();
+        let mut keys: Vec<&str> = table["rule"][0]
+            .as_table()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        let mut known = RULE_KEYS.to_vec();
+        known.sort_unstable();
+        assert_eq!(keys, known);
+        assert_eq!(read_rules(&text).unwrap(), vec![full]);
+
+        let typo = text.replace("min_size", "minsize");
+        assert!(
+            read_rules(&typo)
+                .unwrap_err()
+                .to_string()
+                .contains("minsize")
+        );
+        assert!(read_rules(&format!("x = 1\n{text}")).is_err());
+        assert!(read_rules(&" ".repeat(MAX_RULES_TEXT + 1)).is_err());
     }
 }

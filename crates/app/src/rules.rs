@@ -1,13 +1,18 @@
 //! The rules: their list with origin, and the changes of the rule files in `rules.d`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{
-    Config, Rule, Safety, all_rules, approve_rule, cache_candidates, delete_rule, expand_home,
-    parse_rules, portable_home, project_candidates, rules_toml, save_rule, sourced_rules,
+    Config, Rule, Safety, all_rules, approve_rule, cache_candidates, check_save, delete_rule,
+    expand_home, portable_home, project_candidates, read_rules, rules_toml, save_rule, save_rules,
+    sourced_rules,
 };
 
-use crate::{App, AppError, HomePath, RuleKind, RuleMatch, RuleTest, RuleView};
+use crate::{
+    App, AppError, HomePath, RuleImportCheck, RuleImportStatus, RuleKind, RuleMatch, RuleTest,
+    RuleView,
+};
 
 /// The most matching paths that a [`RuleTest`] lists; the count and the bytes cover all of them.
 const TEST_PATHS_SHOWN: usize = 100;
@@ -169,17 +174,93 @@ impl App {
         Ok(rule)
     }
 
-    /// Saves each rule of a TOML text. Checks every rule before it writes the first one.
-    /// Returns the ids of the saved rules.
-    pub fn import_rules(&self, text: &str) -> Result<Vec<String>, AppError> {
-        let rules = parse_rules(text)?;
+    /// What an import of a TOML text does with each of its rules: new, replaces a rule with the
+    /// same id, or invalid with the reason. Writes nothing.
+    pub fn preview_rule_import(&self, text: &str) -> Result<Vec<RuleImportCheck>, AppError> {
+        Ok(self.preview_rules(&read_rules(text)?))
+    }
+
+    /// The check of [`Self::preview_rule_import`] for rules already read, for example from
+    /// several files with [`read_rules`]. A second rule with the same id is invalid.
+    pub fn preview_rules(&self, rules: &[Rule]) -> Vec<RuleImportCheck> {
+        let dir = self.rules_dir();
+        let mut seen = HashSet::new();
+        rules
+            .iter()
+            .map(|rule| {
+                let check = if seen.insert(rule.id.as_str()) {
+                    check_save(&dir, rule).map_err(|e| e.to_string())
+                } else {
+                    Err(format!(
+                        "rule {:?}: the import holds this id more than once",
+                        rule.id
+                    ))
+                };
+                let (status, replaces, reason) = match check {
+                    Ok(None) => (RuleImportStatus::New, None, None),
+                    Ok(Some(origin)) => (RuleImportStatus::Replaces, Some(origin), None),
+                    Err(why) => (RuleImportStatus::Invalid, None, Some(why)),
+                };
+                RuleImportCheck {
+                    id: rule.id.clone(),
+                    name: rule.name.clone(),
+                    status,
+                    replaces,
+                    reason,
+                }
+            })
+            .collect()
+    }
+
+    /// Saves each rule of a TOML text after [`Self::preview_rule_import`]. With an invalid rule
+    /// it writes nothing, unless `only_valid` asks to save the valid rules only. Returns the ids
+    /// of the saved rules.
+    pub fn import_rules(&self, text: &str, only_valid: bool) -> Result<Vec<String>, AppError> {
+        self.import_rule_list(read_rules(text)?, only_valid)
+    }
+
+    /// [`Self::import_rules`] for rules already read. It writes every rule file first to a
+    /// temporary file, so a failed write saves nothing.
+    pub fn import_rule_list(
+        &self,
+        rules: Vec<Rule>,
+        only_valid: bool,
+    ) -> Result<Vec<String>, AppError> {
         let _write = self.lock_config_write();
-        for rule in &rules {
-            save_rule(&self.rules_dir(), rule)?;
+        let checks = self.preview_rules(&rules);
+        let invalid: Vec<&str> = checks.iter().filter_map(|c| c.reason.as_deref()).collect();
+        if !invalid.is_empty() && !only_valid {
+            return Err(AppError::new(format!(
+                "nothing imported: {}",
+                invalid.join("; ")
+            )));
         }
-        let ids: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
-        self.rules_changed(&ids)?;
-        Ok(rules.into_iter().map(|r| r.id).collect())
+        let rules: Vec<Rule> = rules
+            .into_iter()
+            .zip(&checks)
+            .filter(|(_, c)| c.reason.is_none())
+            .map(|(r, _)| r)
+            .collect();
+        if rules.is_empty() {
+            return Err(AppError::new("nothing imported: no rule is valid"));
+        }
+        let ids: Vec<String> = rules.iter().map(|r| r.id.clone()).collect();
+        let (saved, failed) = match save_rules(&self.rules_dir(), &rules) {
+            Ok(()) => (ids, None),
+            Err((saved, e)) => (saved, Some(e)),
+        };
+        if !saved.is_empty() {
+            let changed: Vec<&str> = saved.iter().map(String::as_str).collect();
+            self.rules_changed(&changed)?;
+        }
+        match failed {
+            None => Ok(saved),
+            Some(e) if saved.is_empty() => Err(AppError::new(format!("nothing imported: {e}"))),
+            Some(e) => Err(AppError::new(format!(
+                "imported only {}: {e}",
+                saved.join(", ")
+            ))),
+        }
     }
 
     /// What a draft rule finds now, without a write: a project rule in the tree of the last scan,
@@ -505,9 +586,146 @@ mod tests {
             ..zig()
         })
         .unwrap();
-        assert_eq!(app.import_rules(&text).unwrap(), vec!["myodin".to_string()]);
+        assert_eq!(
+            app.import_rules(&text, false).unwrap(),
+            vec!["myodin".to_string()]
+        );
         assert!(view(&app, "myodin").is_some());
-        assert!(app.import_rules("[[rule]]\nid = \"x\"").is_err());
+        assert!(app.import_rules("[[rule]]\nid = \"x\"", false).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The TOML of `rules`, one `[[rule]]` table each.
+    fn import_text(rules: &[Rule]) -> String {
+        rules_toml(rules).unwrap()
+    }
+
+    /// A cache rule that [`Rule::validate`] refuses: its only path is the home folder.
+    fn home_rule() -> Rule {
+        Rule {
+            id: "myhome".into(),
+            markers: vec![],
+            dirs: vec![],
+            paths: vec!["~".into()],
+            ..zig()
+        }
+    }
+
+    fn rules_d_files(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir.join("config/rules.d"))
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn rule_import_preview_shows_new_replaces_and_invalid_and_writes_nothing() {
+        let (dir, app) = fixture("preview");
+        let cargo = app.rule("cargo").unwrap();
+        let text = import_text(&[zig(), cargo, home_rule(), zig()]);
+        let checks = app.preview_rule_import(&text).unwrap();
+        let got: Vec<_> = checks
+            .iter()
+            .map(|c| (c.id.as_str(), c.status, c.replaces))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("myzig", RuleImportStatus::New, None),
+                (
+                    "cargo",
+                    RuleImportStatus::Replaces,
+                    Some(dclean_core::RuleOrigin::Builtin)
+                ),
+                ("myhome", RuleImportStatus::Invalid, None),
+                ("myzig", RuleImportStatus::Invalid, None),
+            ]
+        );
+        assert!(checks[0].reason.is_none() && checks[1].reason.is_none());
+        assert!(checks[2].reason.as_deref().unwrap().contains("myhome"));
+        assert!(
+            checks[3]
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("more than once")
+        );
+        assert!(rules_d_files(&dir).is_empty(), "the preview wrote a file");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_import_preview_refuses_a_text_that_is_not_toml_an_unknown_field_or_too_large() {
+        let (dir, app) = fixture("preview-bad");
+        let text = import_text(&[zig()]);
+        let unknown = text.replace("restore", "restored");
+        let large = format!("{text}#{}\n", "x".repeat(1 << 20));
+        for (bad, why) in [
+            ("[[rule]\nid = ", "not a rule file"),
+            (unknown.as_str(), "unknown field \"restored\""),
+            (large.as_str(), "1.0 MiB"),
+        ] {
+            let err = app.preview_rule_import(bad).unwrap_err().message;
+            assert!(err.contains(why), "{err}");
+            assert!(app.import_rules(bad, true).is_err());
+        }
+        assert!(
+            rules_d_files(&dir).is_empty(),
+            "a refused text wrote a file"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_import_valid_only_writes_the_valid_rules_and_nothing_without_it() {
+        let (dir, app) = fixture("valid-only");
+        let text = import_text(&[zig(), home_rule()]);
+        let err = app.import_rules(&text, false).unwrap_err().message;
+        assert!(
+            err.contains("nothing imported") && err.contains("myhome"),
+            "{err}"
+        );
+        assert!(
+            rules_d_files(&dir).is_empty(),
+            "an invalid import wrote a file"
+        );
+
+        assert_eq!(app.import_rules(&text, true).unwrap(), vec!["myzig"]);
+        assert_eq!(rules_d_files(&dir), vec!["myzig.toml"]);
+        assert!(view(&app, "myhome").is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_import_valid_only_a_failed_write_saves_no_file() {
+        let odin = Rule {
+            id: "myodin".into(),
+            ..zig()
+        };
+        // The file of the second rule cannot be written: its temporary file or its rule file is
+        // a folder.
+        for blocker in [".myodin.toml.tmp", "myodin.toml"] {
+            let (dir, app) = fixture("failed-write");
+            let rules_d = dir.join("config/rules.d");
+            fs::create_dir_all(rules_d.join(blocker)).unwrap();
+            let err = app
+                .import_rules(&import_text(&[zig(), odin.clone()]), true)
+                .unwrap_err()
+                .message;
+            assert!(err.starts_with("nothing imported"), "{blocker}: {err}");
+            assert_eq!(rules_d_files(&dir), vec![blocker], "{blocker}");
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn rule_import_valid_only_refuses_a_text_without_a_valid_rule() {
+        let (dir, app) = fixture("valid-only-none");
+        let text = import_text(&[home_rule()]);
+        assert!(app.import_rules(&text, true).is_err());
+        assert!(rules_d_files(&dir).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 

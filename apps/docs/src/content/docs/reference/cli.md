@@ -188,7 +188,7 @@ Usage: dclean rules [OPTIONS] [COMMAND]
 Commands:
   enable   Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`
   disable  Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`
-  add      Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml
+  import   Check each [[rule]] of TOML files (or stdin), print what the import does, and save the rules to rules.d/<id>.toml. With an invalid rule it saves nothing and exits 1
   new      Draft a cache rule for a folder, edit it in $VISUAL or $EDITOR, and save it when it is valid
   clone    Copy a rule under a new id. The same id makes an override of a built-in rule
   edit     Edit a rule as TOML in $VISUAL or $EDITOR, and save it when it is valid
@@ -232,19 +232,21 @@ Options:
   -h, --help  Print help
 ```
 
-#### `dclean rules add`
+#### `dclean rules import`
 
 ```text
-Save each [[rule]] of a TOML file (or stdin) to rules.d/<id>.toml
+Check each [[rule]] of TOML files (or stdin), print what the import does, and save the rules to rules.d/<id>.toml. With an invalid rule it saves nothing and exits 1
 
-Usage: dclean rules add [OPTIONS] [FILE]
+Usage: dclean rules import [OPTIONS] [FILES]...
 
 Arguments:
-  [FILE]  The TOML file; `-` or nothing reads stdin
+  [FILES]...  The TOML files; `-` or nothing reads stdin
 
 Options:
+      --dry-run     Print the check and save nothing
+      --only-valid  Save the valid rules when other rules are invalid
       --json
-  -h, --help  Print help
+  -h, --help        Print help
 ```
 
 #### `dclean rules new`

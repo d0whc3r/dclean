@@ -222,6 +222,13 @@ struct TextArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportArgs {
+    text: String,
+    only_valid: bool,
+}
+
+#[derive(Deserialize)]
 struct TrashArgs {
     #[serde(default)]
     refresh: bool,
@@ -371,7 +378,11 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         // The browser downloads the text: the HTTP route never writes a file.
         "export_rules" => reply(app.export_rules(&args::<ExportArgs>(value)?.ids, None)?),
         "rule_draft_from" => reply(app.rule_draft_from(&args::<PathArgs>(value)?.path)?),
-        "import_rules" => reply(app.import_rules(&args::<TextArgs>(value)?.text)?),
+        "preview_rule_import" => reply(app.preview_rule_import(&args::<TextArgs>(value)?.text)?),
+        "import_rules" => {
+            let a: ImportArgs = args(value)?;
+            reply(app.import_rules(&a.text, a.only_valid)?)
+        }
         "get_config" => reply(app.get_config()),
         "disk_usage" => reply(app.disk_usage(args::<DiskArgs>(value)?.path.as_deref())?),
         "trash_status" => reply(app.trash_status(args::<TrashArgs>(value)?.refresh)),
@@ -489,6 +500,26 @@ mod tests {
             .await,
             StatusCode::BAD_REQUEST
         );
+    }
+
+    #[test]
+    fn import_rules_with_only_valid_saves_the_valid_rules() {
+        let dir = std::env::temp_dir().join(format!("dclean-server-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = App::new(Config::default(), dir.clone(), Arc::new(|_| {}));
+        let rule = |id: &str, place: &str| {
+            format!(
+                "[[rule]]\nid = \"{id}\"\nname = \"{id}\"\nsafety = \"safe\"\n{place}\nrestore = \"x\"\n"
+            )
+        };
+        let text = rule("myzig", "markers = [\"build.zig\"]\ndirs = [\"zig-out\"]")
+            + &rule("myhome", "paths = [\"~\"]");
+        let args = serde_json::json!({ "text": text, "onlyValid": true });
+        let saved = dispatch(&app, "import_rules", args).ok().unwrap();
+        assert_eq!(saved, serde_json::json!(["myzig"]));
+        assert!(dir.join("rules.d/myzig.toml").is_file());
+        assert!(!dir.join("rules.d/myhome.toml").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

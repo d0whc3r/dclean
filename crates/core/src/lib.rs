@@ -32,7 +32,8 @@ pub use rules::{
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{ReadOp, Tree, Unreadable, UnreadableReason, scan, scan_with};
 pub use user_rules::{
-    approve_rule, delete_rule, parse_rules, proposed_file, rule_toml, rules_toml, save_rule,
+    approve_rule, check_save, delete_rule, parse_rules, proposed_file, read_rules, rule_toml,
+    rules_toml, save_rule, save_rules,
 };
 
 #[derive(Debug, thiserror::Error)]

@@ -181,6 +181,26 @@ pub struct RuleTest {
     pub home_paths: Vec<HomePath>,
 }
 
+/// What an import does with one rule of a TOML text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RuleImportCheck {
+    pub id: String,
+    pub name: String,
+    pub status: RuleImportStatus,
+    /// The origin of the rule with the same id that the import replaces.
+    pub replaces: Option<RuleOrigin>,
+    /// Why the rule cannot be imported, only for `invalid`.
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleImportStatus {
+    New,
+    Replaces,
+    Invalid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct HomePath {
     pub path: String,
