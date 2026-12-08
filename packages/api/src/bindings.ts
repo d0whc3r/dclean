@@ -37,6 +37,7 @@ export const commands = {
 	history: (filter: HistoryFilter | null, options?: InvokeOptions) => typedError<HistoryEntry[], AppError>(__TAURI_INVOKE("history", { filter }, options)),
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
+	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };

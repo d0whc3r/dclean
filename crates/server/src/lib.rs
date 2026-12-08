@@ -317,6 +317,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "list_children" => reply(app.list_children(args::<NodeArgs>(value)?.node)?),
         "node_path" => reply(app.node_path(args::<NodeArgs>(value)?.node)?),
         "entry_at" => reply(app.entry_at(&args::<PathArgs>(value)?.path)?),
+        "reveal_path" => reply(app.reveal_path(&args::<PathArgs>(value)?.path)?),
         "list_candidates" => reply(app.list_candidates()?),
         "list_caches" => reply(app.list_caches()?),
         "list_rules" => reply(app.list_rules()?),
@@ -471,6 +472,23 @@ mod tests {
         ] {
             assert_eq!(
                 status(post("analysis", "localhost:4321", Some(TOKEN), body)).await,
+                code,
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reveal_path_refuses_a_path_that_is_not_a_scan_result() {
+        for (body, code) in [
+            (
+                r#"{"path":"/no/such/dclean/reveal"}"#,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            ("", StatusCode::BAD_REQUEST),
+        ] {
+            assert_eq!(
+                status(post("reveal_path", "localhost:4321", Some(TOKEN), body)).await,
                 code,
                 "{body}"
             );

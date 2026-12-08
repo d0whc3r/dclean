@@ -1,6 +1,7 @@
-import type { Candidate } from '@dclean/api'
+import { api, type Candidate } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
-import { EyeOff, Shield, SquareTerminal, Trash2 } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
+import { EyeOff, FolderOpen, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
 import { JobDetails } from '@/components/JobStatus'
 import { splitPath } from '@/lib/format'
@@ -25,6 +26,8 @@ export function InspectorActions(props: InspectorActionsProps) {
   const project = candidate.project === null ? null : splitPath(candidate.project).name
   const { job, active } = usePathJob(candidate.path)
   const busy = props.busy || active
+  // Revealing only opens the file manager: it changes no selection and starts no job.
+  const reveal = useMutation({ mutationFn: () => api.revealPath(candidate.path) })
   return (
     <>
       <div className="grid gap-2">
@@ -67,6 +70,20 @@ export function InspectorActions(props: InspectorActionsProps) {
             <Shield aria-hidden="true" />
             Protect {project}
           </Button>
+        )}
+        <Button
+          variant="ghost"
+          className="w-full justify-start"
+          disabled={reveal.isPending}
+          onClick={() => reveal.mutate()}
+        >
+          <FolderOpen aria-hidden="true" />
+          Show in folder
+        </Button>
+        {reveal.error !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            {reveal.error.message}
+          </p>
         )}
         <Button
           variant="destructive"

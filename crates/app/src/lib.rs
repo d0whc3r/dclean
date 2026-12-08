@@ -506,6 +506,61 @@ impl App {
         Ok(st.entry(tree, &rules, node))
     }
 
+    /// The file manager command that shows `path` in its folder. Only a path of the last scan
+    /// or an exact global cache path qualifies, and it must still exist and not be a symlink:
+    /// the file manager would follow a link out of what the user reviewed.
+    pub fn reveal_command(&self, path: &str) -> Result<std::process::Command, AppError> {
+        let path = expand_home(path);
+        let known = {
+            let st = self.lock();
+            st.tree
+                .as_ref()
+                .is_some_and(|t| find_node(t, &path).is_some())
+                || st.caches.iter().any(|c| c.path == path)
+        };
+        if !known {
+            return Err(AppError::new(format!(
+                "{} is not in the last scan",
+                path.display()
+            )));
+        }
+        let meta = std::fs::symlink_metadata(&path)
+            .map_err(|_| AppError::new(format!("{} no longer exists", path.display())))?;
+        if meta.file_type().is_symlink() {
+            return Err(AppError::new(format!(
+                "{} is a symlink; dclean does not follow it",
+                path.display()
+            )));
+        }
+        let command = if cfg!(target_os = "macos") {
+            let mut c = std::process::Command::new("open");
+            c.arg("-R").arg(&path);
+            c
+        } else {
+            // ponytail: xdg-open opens the parent folder without a selection; use the D-Bus FileManager1 ShowItems call if users ask for it.
+            let mut c = std::process::Command::new("xdg-open");
+            c.arg(path.parent().unwrap_or(&path));
+            c
+        };
+        Ok(command)
+    }
+
+    /// Shows `path` in the file manager. It runs no file and changes no state of the app.
+    pub fn reveal_path(&self, path: &str) -> Result<(), AppError> {
+        let mut command = self.reveal_command(path)?;
+        let program = command.get_program().to_string_lossy().into_owned();
+        let status = command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| AppError::new(format!("cannot start {program}: {e}")))?;
+        if !status.success() {
+            return Err(AppError::new(format!("{program} failed ({status})")));
+        }
+        Ok(())
+    }
+
     /// The candidate of the last scan or cache list that holds `path`, if any.
     /// For the MCP server.
     pub fn candidate_holding(&self, path: &str) -> Result<Option<Candidate>, AppError> {
@@ -1003,6 +1058,50 @@ mod tests {
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["type"], "scan_progress");
         assert_eq!(json["data"]["entries"], 1);
+    }
+
+    #[test]
+    fn reveal_accepts_only_an_existing_result_that_is_not_a_symlink() {
+        let dir = std::env::temp_dir().join(format!("dclean-reveal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("root")).unwrap();
+        std::fs::write(dir.join("root/f"), "x").unwrap();
+        std::fs::write(dir.join("root/gone"), "x").unwrap();
+        std::fs::write(dir.join("outside"), "x").unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), dir.join("root/link")).unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let root = dir.join("root").canonicalize().unwrap();
+        app.scan(Some(root.display().to_string())).unwrap();
+        std::fs::remove_file(root.join("gone")).unwrap();
+        let at = |name: &str| app.reveal_command(&root.join(name).display().to_string());
+
+        let file = at("f").unwrap();
+        let args: Vec<_> = file
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let error = |r: Result<std::process::Command, AppError>| r.unwrap_err().message;
+        let missing = error(at("gone"));
+        let link = error(at("link"));
+        let outside = error(app.reveal_command(&dir.join("outside").display().to_string()));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        if cfg!(target_os = "macos") {
+            assert_eq!(file.get_program(), "open");
+            assert_eq!(
+                args,
+                ["-R".to_owned(), root.join("f").display().to_string()]
+            );
+        } else {
+            assert_eq!(file.get_program(), "xdg-open");
+            assert_eq!(args, [root.display().to_string()]);
+        }
+        assert!(missing.ends_with("no longer exists"), "{missing}");
+        assert!(
+            link.ends_with("is a symlink; dclean does not follow it"),
+            "{link}"
+        );
+        assert!(outside.ends_with("is not in the last scan"), "{outside}");
     }
 
     #[test]

@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import type { Candidate } from '@dclean/api'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import { InspectorActions } from './InspectorActions'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const CANDIDATE: Candidate = {
+  path: '/p/web/node_modules',
+  size: 1024 ** 2,
+  rule_id: 'node',
+  rule_name: 'Node.js',
+  ecosystem: 'js',
+  safety: 'safe',
+  marker: 'package.json',
+  clean_cmd: null,
+  restore: 'npm install',
+  project: '/p/web',
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('reveals the path in the file manager and shows a refusal without other changes', async () => {
+  const bodies: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((url, init) => {
+      if (url === '/api/reveal_path') {
+        bodies.push(typeof init?.body === 'string' ? init.body : '')
+        const message = `${CANDIDATE.path} no longer exists`
+        return Promise.resolve(new Response(JSON.stringify({ message }), { status: 500 }))
+      }
+      return Promise.resolve(new Response('[]'))
+    }),
+  )
+  const actions = {
+    onTrash: vi.fn<() => void>(),
+    onRun: vi.fn<() => void>(),
+    onIgnore: vi.fn<() => void>(),
+    onProtect: vi.fn<(project: string) => void>(),
+    onDelete: vi.fn<() => void>(),
+  }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  act(() => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <InspectorActions candidate={CANDIDATE} busy={false} {...actions} />
+      </QueryClientProvider>,
+    )
+  })
+
+  const reveal = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Show in folder',
+  )
+  await act(async () => {
+    reveal?.click()
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20)
+    })
+  })
+
+  expect(bodies).toEqual([JSON.stringify({ path: CANDIDATE.path })])
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    '/p/web/node_modules no longer exists',
+  )
+  for (const action of Object.values(actions)) {
+    expect(action).not.toHaveBeenCalled()
+  }
+  act(() => root.unmount())
+})

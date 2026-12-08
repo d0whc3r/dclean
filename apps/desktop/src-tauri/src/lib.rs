@@ -73,6 +73,12 @@ async fn node_path(app: State<'_, App>, node: u32) -> Result<Vec<PathCrumb>, App
 
 #[tauri::command]
 #[specta::specta]
+async fn reveal_path(app: State<'_, App>, path: String) -> Result<(), AppError> {
+    blocking(&app, move |a| a.reveal_path(&path)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn entry_at(app: State<'_, App>, path: String) -> Result<TreeEntry, AppError> {
     blocking(&app, move |a| a.entry_at(&path)).await
 }
@@ -291,6 +297,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             history,
             analysis,
             scan_diff,
+            reveal_path,
             list_folders,
             report_ui_state,
         ])

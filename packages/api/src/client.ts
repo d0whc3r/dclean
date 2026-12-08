@@ -265,6 +265,8 @@ export const api = {
   listChildren: (node: number) => call<TreeEntry[]>('list_children', { node }),
   nodePath: (node: number) => call<PathCrumb[]>('node_path', { node }),
   entryAt: (path: string) => call<TreeEntry>('entry_at', { path }),
+  /** Shows a scan result in the file manager; it runs no file. */
+  revealPath: (path: string) => call<null>('reveal_path', { path }),
   listCandidates: () => call<Candidate[]>('list_candidates'),
   listCaches: () => call<Candidate[]>('list_caches'),
   listRules: () => call<RuleView[]>('list_rules'),
