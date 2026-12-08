@@ -381,6 +381,19 @@ fn edit_rule(
     Ok(saved.unwrap_or_else(|e| Loaded::Error(e.message)))
 }
 
+/// `(node, size)` of `node` and of each folder above it, read from the tree of the last scan.
+fn crumb_sizes(app: &App, node: u32) -> Result<Vec<(u32, u64)>, AppError> {
+    let mut path = PathBuf::new();
+    app.node_path(node)?
+        .into_iter()
+        .map(|crumb| {
+            path.push(&crumb.name);
+            let entry = app.entry_at(&path.display().to_string())?;
+            Ok((crumb.node, entry.size))
+        })
+        .collect()
+}
+
 fn load(app: &App, load: Load) -> Loaded {
     let filter = HistoryFilter {
         limit: Some(HISTORY_ROWS),
@@ -398,6 +411,7 @@ fn load(app: &App, load: Load) -> Loaded {
             .map(|a| Loaded::Analysis(Box::new(a))),
         Load::Alerts => app.check_alerts(None).map(Loaded::Alerts),
         Load::Children(node) => app.list_children(node).map(|c| Loaded::Children(node, c)),
+        Load::Crumbs(node) => crumb_sizes(app, node).map(Loaded::Crumbs),
         Load::Mcp => app.mcp_stats().and_then(|stats| {
             Ok(Loaded::Mcp(Box::new(mcp::McpPage {
                 status: app.mcp_status(),
@@ -418,4 +432,36 @@ fn unicode() -> bool {
         .to_uppercase();
     (locale.contains("UTF-8") || locale.contains("UTF8"))
         && env::var("TERM").map_or(true, |t| t != "linux")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dclean_core::Method;
+
+    #[test]
+    fn tui_job_sizes_crumb_sizes_follow_a_delete() {
+        let dir = env::temp_dir().join(format!("dclean-tui-crumbs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("web/node_modules/dep")).unwrap();
+        std::fs::write(dir.join("web/package.json"), "{}").unwrap();
+        std::fs::write(dir.join("web/node_modules/dep/a.js"), vec![1u8; 32 * 1024]).unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        app.scan(Some(dir.display().to_string())).unwrap();
+        let web = app.list_children(0).unwrap();
+        let web = web.iter().find(|e| e.name == "web").unwrap();
+        let before = crumb_sizes(&app, web.node).unwrap();
+        let candidate = app.list_candidates().unwrap().remove(0);
+
+        app.clean(std::slice::from_ref(&candidate.path), Method::Delete);
+        let after = crumb_sizes(&app, web.node).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(before[1], (web.node, web.size));
+        let lower: Vec<(u32, u64)> = before
+            .iter()
+            .map(|&(node, size)| (node, size - candidate.size))
+            .collect();
+        assert_eq!(after, lower);
+    }
 }

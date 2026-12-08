@@ -115,10 +115,20 @@ export function jobMessage(job: Job): string {
   }
 }
 
+/** The queries that show the size of a candidate, a cache, or a folder of the scan. */
+export const SIZE_QUERIES: QueryKey[] = [
+  ['candidates'],
+  ['caches'],
+  ['children'],
+  ['entry-at'],
+  ['measure-selection'],
+]
+
 /**
- * The queries that a job changed when it ended: the scan state, the candidates, the tool caches,
- * the Explorer tree children, the found counts of the rules, the history, the disk, and the Trash. A job that
- * never ran, because the app refused it or it left the queue, changed nothing.
+ * The queries that a job changed when it ended: the scan state, the found counts of the rules, the
+ * history, the disk, and the Trash. The `state_updated` event of a cleanup reads the sizes again
+ * (`SIZE_QUERIES`). A job that never ran, because the app refused it or it left the queue, changed
+ * nothing.
  */
 export function jobInvalidations(job: Job, ran: boolean): QueryKey[] {
   if (!isEnded(job.state) || !ran) {
@@ -133,16 +143,7 @@ export function jobInvalidations(job: Job, ran: boolean): QueryKey[] {
   if (job.action === 'empty_trash') {
     return [['state'], ['history'], ['disk'], ['trash']]
   }
-  return [
-    ['state'],
-    ['candidates'],
-    ['caches'],
-    ['children'],
-    ['rules'],
-    ['history'],
-    ['disk'],
-    ['trash'],
-  ]
+  return [['state'], ['rules'], ['history'], ['disk'], ['trash']]
 }
 
 export interface SessionJobTotals {

@@ -9,7 +9,15 @@ import {
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 
-import { isActive, isEnded, jobInvalidations, jobMessage, latestByPath, upsertJob } from './jobs.ts'
+import {
+  isActive,
+  isEnded,
+  jobInvalidations,
+  jobMessage,
+  latestByPath,
+  SIZE_QUERIES,
+  upsertJob,
+} from './jobs.ts'
 
 /** The jobs of this session, oldest first. The `job_updated` events keep them current. */
 export const jobsQuery = queryOptions({ queryKey: ['jobs'], queryFn: () => api.listJobs() })
@@ -47,10 +55,34 @@ function onJob(queryClient: QueryClient, job: Job) {
   }
 }
 
-/** Follows the `job_updated` events for the whole UI. The shell mounts it once. */
+/**
+ * Reads the sizes again at each `state_updated` event outside a scan: a settled cleanup sends one,
+ * also when only a cache outside the scan changed. It is the one path that reads the sizes again
+ * after a job, and a lagging client of `dclean web` gets it in place of the lost `job_updated`
+ * events.
+ */
+function followSizes(queryClient: QueryClient): () => void {
+  return api.onStateUpdated((state) => {
+    if (state.scanning) {
+      return
+    }
+    for (const queryKey of SIZE_QUERIES) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
+  })
+}
+
+/** Follows the `job_updated` and `state_updated` events for the whole UI. The shell mounts it once. */
 export function useJobEvents() {
   const queryClient = useQueryClient()
-  useEffect(() => api.onJobUpdated((job) => onJob(queryClient, job)), [queryClient])
+  useEffect(() => {
+    const stopJobs = api.onJobUpdated((job) => onJob(queryClient, job))
+    const stopSizes = followSizes(queryClient)
+    return () => {
+      stopJobs()
+      stopSizes()
+    }
+  }, [queryClient])
 }
 
 /** The jobs of this session. */

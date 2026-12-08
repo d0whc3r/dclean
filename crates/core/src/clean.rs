@@ -101,7 +101,7 @@ impl Candidate {
     // ponytail: the age reads two mtimes, not the newest file of the project as kondo does; walk the project if this proposes active projects.
     pub fn new(path: PathBuf, size: u64, rule: &Rule, marker: Option<&Path>) -> Option<Self> {
         let meta = std::fs::symlink_metadata(&path).ok()?;
-        if size < rule.min_size {
+        if !rule.keeps(size) {
             return None;
         }
         if rule.min_age_days > 0 {
@@ -291,8 +291,10 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
 
 /// Checks that `candidate` is still the same real folder or file that the scan saw.
 fn verify(candidate: &Candidate) -> Result<(), Error> {
-    let meta =
-        std::fs::symlink_metadata(&candidate.path).map_err(|e| Error::io(&candidate.path, e))?;
+    // A path that is gone or cannot be read is not the folder of the scan; only the removal
+    // itself gives `Error::Io`.
+    let meta = std::fs::symlink_metadata(&candidate.path)
+        .map_err(|_| Error::Changed(candidate.path.clone()))?;
     let kind_ok = meta.is_dir() || meta.is_file();
     if !kind_ok || meta.dev() != candidate.dev || meta.ino() != candidate.ino {
         return Err(Error::Changed(candidate.path.clone()));

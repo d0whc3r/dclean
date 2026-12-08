@@ -49,6 +49,8 @@ struct Entry {
     /// The process group of a running clean command.
     group: Option<u32>,
     cancelled: bool,
+    /// A clean command that ended and measures what it left: it holds its path, not a slot.
+    measuring: bool,
 }
 
 impl Jobs {
@@ -56,8 +58,12 @@ impl Jobs {
         self.list.iter_mut().find(|e| e.job.id == id)
     }
 
-    fn count(&self, state: JobState) -> usize {
-        self.list.iter().filter(|e| e.job.state == state).count()
+    /// The jobs that hold a slot: the running ones, without a command that only measures.
+    fn running(&self) -> usize {
+        self.list
+            .iter()
+            .filter(|e| e.job.state == JobState::Running && !e.measuring)
+            .count()
     }
 
     /// Why `path` cannot start: a queued or running job holds it, a path inside it, or a path
@@ -186,6 +192,7 @@ impl App {
             job: job.clone(),
             group: None,
             cancelled: false,
+            measuring: false,
         });
         jobs.prune();
         job
@@ -252,6 +259,9 @@ impl App {
                 self.set_job(&mut jobs, id, |j| j.state = JobState::Cancelled);
                 Ok(())
             }
+            (JobState::Running, JobAction::Command) if entry.measuring => Err(AppError::new(
+                format!("job {id}: the command ended; the job measures what it left"),
+            )),
             (JobState::Running, JobAction::Command) => {
                 entry.cancelled = true;
                 // Without a group the command has not started, and it will not.
@@ -281,10 +291,10 @@ impl App {
         }
     }
 
-    /// Starts queued jobs while fewer than [`MAX_RUNNING`] run.
+    /// Starts queued jobs while fewer than the limit hold a slot.
     fn pump(&self) {
         let mut jobs = self.jobs();
-        while jobs.count(JobState::Running) < jobs.limit {
+        while jobs.running() < jobs.limit {
             let Some(entry) = jobs
                 .list
                 .iter_mut()
@@ -348,7 +358,7 @@ impl App {
 
     /// Runs the clean command in its own process group and streams its output into the job.
     fn command_job(&self, id: u32, path: &str) -> Result<Outcome, AppError> {
-        let (candidate, rule) = self.command_target(&expand_home(path))?;
+        let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
         let (mut command, _) = clean_cmd_command(&candidate, &rule)?;
         let (reader, writer) = std::io::pipe()?;
         command
@@ -385,14 +395,17 @@ impl App {
         let status = child.wait()?;
         let cancelled = self.jobs().get(id).is_some_and(|e| {
             e.group = None;
+            e.measuring = true;
             e.cancelled
         });
+        // The measure of what the command left runs in this thread; the next job takes the slot.
+        self.pump();
         let error = if cancelled {
             Some("cancelled".to_owned())
         } else {
             (!status.success()).then(|| format!("the clean command failed: {status}"))
         };
-        let freed_bytes = self.finish_command(&candidate, error.as_deref());
+        let freed_bytes = self.finish_command(&candidate, generation, error.as_deref());
         Ok(if cancelled {
             (JobState::Cancelled, freed_bytes, None)
         } else if status.success() {
@@ -787,5 +800,76 @@ mod tests {
         assert_eq!(unknown, [None]);
         assert_eq!(idle, [None]);
         assert!(target_gone, "the released target is cleaned");
+    }
+
+    #[test]
+    fn job_sizes_freed_is_the_size_before_minus_the_size_after_also_for_a_command() {
+        let s = setup(
+            "freed",
+            2,
+            "rm -f art/sub/f; head -c 4096 /dev/zero > art/left",
+        );
+        let before: Vec<u64> = s
+            .app
+            .list_candidates()
+            .unwrap()
+            .iter()
+            .map(|c| c.size)
+            .collect();
+
+        let jobs = s.app.start_jobs(vec![
+            item(&s.paths[0], JobAction::Command),
+            item(&s.paths[1], JobAction::Delete),
+        ]);
+        let ids: Vec<u32> = jobs.iter().map(|j| j.id).collect();
+        let ended = s.app.wait_jobs(&ids, |_| {});
+        let freed = |id: u32| ended.iter().find(|j| j.id == id).unwrap().freed_bytes;
+        let left = dclean_core::measure(Path::new(&s.paths[0])).disk_bytes;
+        let kept = s.app.list_candidates().unwrap();
+        stop_all(&s);
+
+        assert!(left > 0 && left < before[0], "{left} of {}", before[0]);
+        assert_eq!(freed(ids[0]), before[0] - left);
+        assert_eq!(freed(ids[1]), before[1]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(
+            (kept[0].path.as_str(), kept[0].size),
+            (s.paths[0].as_str(), left)
+        );
+    }
+
+    #[test]
+    fn job_sizes_freed_measure_after_a_command_does_not_block_the_next_job() {
+        let s = setup("measure-slot", 2, "rm -f art/sub/f");
+        s.app.set_job_limit(1);
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let wait = Arc::clone(&release);
+        s.app.lock().measure = Arc::new(move |path, cancel| {
+            while !wait.load(std::sync::atomic::Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(10));
+            }
+            dclean_core::measure_with(path, cancel)
+        });
+
+        let jobs = s.app.start_jobs(vec![
+            item(&s.paths[0], JobAction::Command),
+            item(&s.paths[1], JobAction::Delete),
+        ]);
+        let state = |id: u32| s.app.list_jobs().iter().find(|j| j.id == id).unwrap().state;
+        wait_until("the delete ends while the command measures", || {
+            !state(jobs[1].id).is_active()
+        });
+        let (next, first_state) = (state(jobs[1].id), state(jobs[0].id));
+        let cancel = s.app.cancel_job(jobs[0].id);
+        release.store(true, std::sync::atomic::Ordering::Relaxed);
+        let first = s.app.wait_jobs(&[jobs[0].id], |_| {});
+        stop_all(&s);
+
+        assert_eq!(next, JobState::Done);
+        assert_eq!(first_state, JobState::Running, "the command still measures");
+        let refused = cancel.unwrap_err().message;
+        assert!(refused.contains("measures what it left"), "{refused}");
+        assert_eq!(first[0].state, JobState::Done);
+        assert!(first[0].freed_bytes > 0);
     }
 }

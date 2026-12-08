@@ -134,6 +134,11 @@ impl Rule {
         Some((pattern, found))
     }
 
+    /// Whether a folder of `size` bytes is big enough for this rule: at least `min_size`.
+    pub fn keeps(&self, size: u64) -> bool {
+        size >= self.min_size
+    }
+
     /// True when the rule file enables the rule and `disabled` does not list it.
     pub fn is_on(&self, disabled: &[String]) -> bool {
         self.enabled && !disabled.contains(&self.id)

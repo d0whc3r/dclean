@@ -160,6 +160,8 @@ pub enum Load {
     Analysis,
     Alerts,
     Children(u32),
+    /// The sizes of the open folder and the folders above it.
+    Crumbs(u32),
     Mcp,
 }
 
@@ -175,6 +177,8 @@ pub enum Loaded {
     Analysis(Box<Analysis>),
     Alerts(AlertCheck),
     Children(u32, Vec<TreeEntry>),
+    /// `(node, size)` of each folder from the root to an open folder.
+    Crumbs(Vec<(u32, u64)>),
     RuleTest(String, RuleTest),
     Plan(Plan),
     Mcp(Box<McpPage>),
@@ -1462,11 +1466,12 @@ impl Model {
                     Effect::Load(Load::Disk),
                     Effect::Load(Load::Trash),
                 ];
-                effects.extend(
-                    self.crumbs
-                        .last()
-                        .map(|c| Effect::Load(Load::Children(c.node))),
-                );
+                if let Some(c) = self.crumbs.last() {
+                    effects.extend([
+                        Effect::Load(Load::Children(c.node)),
+                        Effect::Load(Load::Crumbs(c.node)),
+                    ]);
+                }
                 if self.caches.is_some() {
                     effects.push(Effect::Load(Load::Caches));
                 }
@@ -1524,6 +1529,13 @@ impl Model {
                 self.entries = entries;
             }
             Loaded::Children(..) => {}
+            Loaded::Crumbs(sizes) => {
+                for crumb in &mut self.crumbs {
+                    if let Some(&(_, size)) = sizes.iter().find(|(node, _)| *node == crumb.node) {
+                        crumb.size = size;
+                    }
+                }
+            }
             Loaded::Alerts(check) => self.alerts = check.alerts,
             Loaded::Plan(plan) => self.plan = Some(plan),
             Loaded::Mcp(page) => self.mcp = Some(*page),
@@ -1929,6 +1941,40 @@ pub(crate) mod tests {
             }
         }
         effects
+    }
+
+    #[test]
+    fn tui_job_sizes_a_job_end_reads_the_sizes_of_the_open_folders_again() {
+        let mut m = scanned();
+        m.update(Action::Loaded(Loaded::Caches(Vec::new())));
+        m.update(Action::Tab(Tab::Explorer));
+        m.update(Action::Enter);
+
+        let effects = m.update(Action::App(Event::JobUpdated(job(1, JobState::Done))));
+
+        for load in [
+            Load::Candidates,
+            Load::Caches,
+            Load::Children(1),
+            Load::Crumbs(1),
+        ] {
+            assert!(effects.contains(&Effect::Load(load)), "{load:?}");
+        }
+    }
+
+    #[test]
+    fn tui_job_sizes_the_read_crumbs_show_the_new_sizes() {
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Explorer));
+        m.update(Action::Enter);
+
+        m.update(Action::Loaded(Loaded::Crumbs(vec![
+            (0, 18 << 30),
+            (1, 13 << 30),
+        ])));
+
+        let sizes: Vec<u64> = m.crumbs.iter().map(|c| c.size).collect();
+        assert_eq!(sizes, [18 << 30, 13 << 30]);
     }
 
     #[test]

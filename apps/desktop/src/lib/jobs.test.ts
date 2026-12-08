@@ -2,8 +2,6 @@ import type { Job } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
 import { appsQuery } from '@/features/apps/queries'
-import { cachesQuery } from '@/features/caches/queries'
-import { candidatesQuery } from '@/features/cleanup/queries'
 import { historyQuery } from '@/features/history/queries'
 import { DISK_QUERY_PREFIX, diskQuery, trashQuery } from '@/features/overview/queries'
 import { rulesQuery } from '@/features/rules/queries'
@@ -66,9 +64,6 @@ describe('row decoration', () => {
 describe('invalidation', () => {
   const artifactKeys = [
     stateQuery.queryKey,
-    candidatesQuery.queryKey,
-    cachesQuery.queryKey,
-    ['children'],
     rulesQuery.queryKey,
     historyQuery.queryKey,
     DISK_QUERY_PREFIX,

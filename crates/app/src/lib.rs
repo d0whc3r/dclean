@@ -9,6 +9,8 @@ mod folders;
 mod gui_link;
 mod history;
 pub mod ipc;
+#[cfg(test)]
+mod job_sizes_tests;
 mod jobs;
 mod mcp;
 mod mcp_clients;
@@ -31,7 +33,7 @@ use dclean_apps::{AppSize, Roots};
 use dclean_core::{
     Candidate as Found, Config, EngineClis, MeasureFn, Method, Rule, RuleOrigin, SourcedRule,
     Steps, Throttle, Tree, artifact_guard, cache_candidates, candidate_at, clean,
-    clean_cmd_command, config_dir, engine_candidates, expand_home, match_candidates, measure,
+    clean_cmd_command, config_dir, engine_candidates, expand_home, match_candidates,
     measure_candidates, measure_paths, measure_with, scan_with, sourced_rules,
 };
 
@@ -295,6 +297,25 @@ impl State {
             self.rules = Some(sourced_rules(&dir.join("rules.d"), &self.config.rules)?);
         }
         Ok(self.rules.as_deref().unwrap_or_default())
+    }
+
+    /// Whether the rule of `candidate` keeps it at `size`; true when the rule is gone or the
+    /// rules cannot be read, which is logged.
+    fn rule_keeps(&mut self, dir: &Path, candidate: &Found, size: u64) -> bool {
+        match self.rule_book(dir) {
+            Ok(rules) => rules
+                .iter()
+                .find(|s| s.rule.id == candidate.rule_id)
+                .is_none_or(|s| s.rule.keeps(size)),
+            Err(e) => {
+                eprintln!(
+                    "dclean: cannot read the rules, so {} keeps its place: {}",
+                    candidate.path.display(),
+                    e.message
+                );
+                true
+            }
+        }
     }
 
     fn enabled_rules(&mut self, dir: &Path) -> Result<Vec<Rule>, AppError> {
@@ -1027,20 +1048,24 @@ impl App {
 
     /// The candidate at `path` that a cleanup may act on now: [`State::cleanable`], and the guard
     /// of a project artifact read again, which refuses Git-tracked files and a running build.
-    fn guarded(&self, path: &Path) -> Result<Found, AppError> {
-        let candidate = self.lock().cleanable(path)?;
+    /// Also returns the scan generation of the candidate, for [`App::settle`].
+    fn guarded(&self, path: &Path) -> Result<(Found, u64), AppError> {
+        let (candidate, generation) = {
+            let st = self.lock();
+            (st.cleanable(path)?, st.generation)
+        };
         if candidate.guard.is_some()
             && let Some(why) = artifact_guard(&candidate).refusal()
         {
             return Err(AppError::new(format!("{}: {why}", path.display())));
         }
-        Ok(candidate)
+        Ok((candidate, generation))
     }
 
     fn clean_one(&self, path: &str, method: Method) -> CleanResult {
         let path_buf = expand_home(path);
-        let candidate = match self.guarded(&path_buf) {
-            Ok(candidate) => candidate,
+        let (candidate, generation) = match self.guarded(&path_buf) {
+            Ok(target) => target,
             Err(e) => {
                 return CleanResult {
                     path: path.into(),
@@ -1051,22 +1076,20 @@ impl App {
             }
         };
         let result = clean(&candidate, method);
-        let freed_bytes = if result.is_ok() { candidate.size } else { 0 };
         if result.is_ok() && method == Method::Trash {
             self.forget_trash();
         }
-        let updated_state = if result.is_ok() {
-            let mut st = self.lock();
-            st.shrink_tree(&candidate, freed_bytes);
-            st.drop_node(&candidate);
-            st.forget(&path_buf);
-            Some(st.app_state())
-        } else {
-            None
+        // Only the removal itself gives `Io`, so a delete that fails midway removed part of the
+        // folder; any other failure changed nothing.
+        let touched = match &result {
+            Ok(()) => true,
+            Err(e) => method == Method::Delete && matches!(e, dclean_core::Error::Io { .. }),
         };
-        if let Some(state) = updated_state {
-            (self.0.emit)(Event::StateUpdated(state));
-        }
+        let freed_bytes = if touched {
+            self.settle(&candidate, generation)
+        } else {
+            0
+        };
         let history_method = match method {
             Method::Trash => HistoryMethod::Trash,
             Method::Delete => HistoryMethod::Delete,
@@ -1083,12 +1106,12 @@ impl App {
 
     /// Runs the official clean command of the rule of the candidate at `path`.
     pub fn run_clean_command(&self, path: &str) -> Result<CommandOutput, AppError> {
-        let (candidate, rule) = self.command_target(&expand_home(path))?;
+        let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
         let (mut cmd, command) = clean_cmd_command(&candidate, &rule)?;
         let output = cmd.output()?;
         let error =
             (!output.status.success()).then(|| format!("{command} failed: {}", output.status));
-        self.finish_command(&candidate, error.as_deref());
+        self.finish_command(&candidate, generation, error.as_deref());
         Ok(CommandOutput {
             command,
             status: output.status.code(),
@@ -1097,46 +1120,61 @@ impl App {
         })
     }
 
-    /// The candidate at `path` and its rule, for a clean command.
-    fn command_target(&self, path: &Path) -> Result<(Found, Rule), AppError> {
-        let candidate = self.guarded(path)?;
+    /// The candidate at `path`, its rule, and its scan generation, for a clean command.
+    fn command_target(&self, path: &Path) -> Result<(Found, Rule, u64), AppError> {
+        let (candidate, generation) = self.guarded(path)?;
         let rule = self
             .rule_book()?
             .into_iter()
             .find(|r| r.id == candidate.rule_id)
             .ok_or_else(|| AppError::new(format!("no rule {}", candidate.rule_id)))?;
-        Ok((candidate, rule))
+        Ok((candidate, rule, generation))
     }
 
-    /// After a clean command: measures what is left, updates or forgets the candidate, shrinks
-    /// the in-memory tree, emits a state update, and records the history. Returns the freed bytes.
-    fn finish_command(&self, candidate: &Found, error: Option<&str>) -> u64 {
+    /// After a clean command: [`App::settle`] and the history. Returns the freed bytes.
+    fn finish_command(&self, candidate: &Found, generation: u64, error: Option<&str>) -> u64 {
         if matches!(candidate.guard, Some(Guard::ContainerEngine(_))) {
             return self.finish_engine_prune(candidate, error);
         }
+        let freed_bytes = self.settle(candidate, generation);
+        self.record(candidate, HistoryMethod::Command, freed_bytes, error);
+        freed_bytes
+    }
+
+    /// After a job changed `candidate` on disk: measures what is left, keeps the candidate with
+    /// that size or forgets it when it is gone or its rule does not keep it, shrinks the tree by
+    /// the freed bytes, and emits a state update. When a scan replaced the candidates and the tree
+    /// since `generation`, it changes neither. Returns the size before minus the size after.
+    fn settle(&self, candidate: &Found, generation: u64) -> u64 {
         let path = &candidate.path;
         let exists = path.exists();
         let left = if exists {
-            measure(path)
+            let measure = Arc::clone(&self.lock().measure);
+            measure(path, &AtomicBool::new(false))
         } else {
             dclean_core::Measure::default()
         };
         let freed_bytes = candidate.size.saturating_sub(left.disk_bytes);
         let state = {
             let mut st = self.lock();
+            if st.generation != generation {
+                return freed_bytes;
+            }
+            let kept = exists
+                && left.disk_bytes > 0
+                && st.rule_keeps(&self.0.dir, candidate, left.disk_bytes);
             st.shrink_tree(candidate, freed_bytes);
             if !exists {
                 st.drop_node(candidate);
             }
-            if !exists || left.disk_bytes == 0 {
-                st.forget(path);
-            } else {
+            if kept {
                 st.resize(path, &left);
+            } else {
+                st.forget(path);
             }
             st.app_state()
         };
         (self.0.emit)(Event::StateUpdated(state));
-        self.record(candidate, HistoryMethod::Command, freed_bytes, error);
         freed_bytes
     }
 
@@ -1574,6 +1612,7 @@ pub fn rfc3339(time: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dclean_core::measure;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -3006,7 +3045,7 @@ mod tests {
         app.list_caches().unwrap();
         let ran = app.run_clean_command("docker:colima").unwrap();
         let colima = app.lock().find(Path::new("docker:colima"));
-        let cancelled = app.finish_command(colima.as_ref().unwrap(), Some("cancelled"));
+        let cancelled = app.finish_command(colima.as_ref().unwrap(), 0, Some("cancelled"));
         let listed = app.list_caches().unwrap();
         let history = app.history(&HistoryFilter::default()).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
