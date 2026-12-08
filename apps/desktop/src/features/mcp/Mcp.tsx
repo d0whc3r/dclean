@@ -6,9 +6,9 @@ import { SectionPending } from '@/features/shell/NoScan'
 
 import { mcpHeadline } from './mcp-data'
 import { McpSettings } from './McpSettings'
+import { McpSetup } from './McpSetup'
 import { mcpCallsQuery, mcpStatsQuery, mcpStatusQuery } from './queries'
 import { RecentCalls } from './RecentCalls'
-import { SetupHelp } from './SetupHelp'
 import { Usage } from './Usage'
 
 /** The MCP server: its settings, its setup, and the calls of the AI clients. */
@@ -29,7 +29,7 @@ export function Mcp() {
           <McpSettings config={status.config} />
         </Panel>
         <Panel title="Setup">
-          <SetupHelp status={status} />
+          <McpSetup status={status} stats={stats} />
         </Panel>
         <Usage stats={stats} />
       </div>

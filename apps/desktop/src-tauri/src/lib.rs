@@ -8,8 +8,9 @@ use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, DuplicateSearch, Emit, Event, ExcludeKind, Exclusion,
     ExclusionChange, ExclusionList, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp,
-    Job, JobRequest, McpCall, McpStats, McpStatus, OrphanReport, PathCrumb, PausedDuplicates, Plan,
-    RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan, OrphanReport,
+    PathCrumb, PausedDuplicates, Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot,
+    SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
@@ -398,6 +399,31 @@ async fn set_mcp_config(app: State<'_, App>, mcp: McpConfig) -> Result<(), AppEr
 
 #[tauri::command]
 #[specta::specta]
+async fn mcp_clients(app: State<'_, App>) -> Result<Vec<McpClient>, AppError> {
+    blocking(&app, |_| Ok(dclean_app::mcp_clients())).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn plan_mcp_client_write(
+    app: State<'_, App>,
+    client: String,
+) -> Result<McpWritePlan, AppError> {
+    blocking(&app, move |_| dclean_app::plan_mcp_client_write(&client)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn write_mcp_client(
+    app: State<'_, App>,
+    client: String,
+    diff: String,
+) -> Result<McpWritePlan, AppError> {
+    blocking(&app, move |_| dclean_app::write_mcp_client(&client, &diff)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn mcp_stats(app: State<'_, App>) -> Result<McpStats, AppError> {
     blocking(&app, |a| a.mcp_stats()).await
 }
@@ -491,6 +517,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             check_alerts,
             mcp_status,
             set_mcp_config,
+            mcp_clients,
+            plan_mcp_client_write,
+            write_mcp_client,
             mcp_stats,
             mcp_calls,
             reveal_path,

@@ -52,6 +52,7 @@ const status = vi.hoisted(() => ({
   value: {
     config: { enabled: false, allow_trash: false, gui_link: true },
     register_command: 'claude mcp add dclean -- dclean mcp',
+    binary: '/usr/local/bin/dclean',
     link_live: false,
   } as McpStatus,
 }))
@@ -59,6 +60,7 @@ const api = vi.hoisted(() => ({
   mcpStatus: vi.fn(() => Promise.resolve(status.value)),
   mcpStats: vi.fn(() => Promise.resolve(STATS)),
   mcpCalls: vi.fn(() => Promise.resolve(CALLS)),
+  mcpClients: vi.fn(() => Promise.resolve([])),
   setMcpConfig: vi.fn(() => Promise.resolve(null)),
 }))
 vi.mock('@dclean/api', () => ({ api }))
@@ -77,11 +79,14 @@ async function render() {
       </QueryClientProvider>,
     )
   })
-  // The three reads resolve after the first render.
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20)
+  // The reads resolve after the first render; a loaded machine can take longer than a tick.
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20)
+      })
     })
+    expect(document.body.textContent).not.toContain('Reading the MCP settings and calls')
   })
 }
 
@@ -113,9 +118,7 @@ afterEach(() => {
 })
 
 describe('Mcp', () => {
-  it('shows the stats, the calls by tool and day, the recent calls, and the setup help', async () => {
-    const writeText = vi.fn(() => Promise.resolve())
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  it('shows the stats, the calls by tool and day, the recent calls, and the setup steps', async () => {
     await render()
 
     const text = document.body.textContent
@@ -126,13 +129,8 @@ describe('Mcp', () => {
     expect(text).toContain('list_rules')
     // The rows of the virtual table need a layout, so the e2e test checks them.
     expect(document.querySelector('[role="table"][aria-label="Recent MCP calls"]')).not.toBeNull()
-    expect(text).toContain('claude mcp add dclean -- dclean mcp')
+    expect(text).toContain('4. Check the connection')
     expect(text).toContain('The GUI link is off.')
-
-    click(button('Copy'))
-    await vi.waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith('claude mcp add dclean -- dclean mcp')
-    })
   })
 
   it('writes the MCP server switch', async () => {

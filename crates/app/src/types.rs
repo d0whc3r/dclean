@@ -836,8 +836,11 @@ pub struct McpStats {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct McpStatus {
     pub config: McpConfig,
-    /// The command that registers the server in Claude Code.
+    /// The command that registers the server in Claude Code, with the full path of `dclean`.
     pub register_command: String,
+    /// The path of the `dclean` binary in the commands and snippets: a full path, or the bare
+    /// name `dclean` when dclean cannot find the CLI.
+    pub binary: String,
     /// True when an app answers on the GUI link socket now.
     pub link_live: bool,
 }

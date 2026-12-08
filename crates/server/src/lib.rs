@@ -328,6 +328,17 @@ struct AnalysisArgs {
 }
 
 #[derive(Deserialize)]
+struct McpClientArgs {
+    client: String,
+}
+
+#[derive(Deserialize)]
+struct McpWriteArgs {
+    client: String,
+    diff: String,
+}
+
+#[derive(Deserialize)]
 struct McpArgs {
     mcp: McpConfig,
 }
@@ -463,6 +474,14 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "check_alerts" => reply(app.check_alerts(args::<RootArgs>(value)?.root.as_deref())?),
         "mcp_status" => reply(app.mcp_status()),
         "set_mcp_config" => reply(app.set_mcp_config(args::<McpArgs>(value)?.mcp)?),
+        "mcp_clients" => reply(dclean_app::mcp_clients()),
+        "plan_mcp_client_write" => reply(dclean_app::plan_mcp_client_write(
+            &args::<McpClientArgs>(value)?.client,
+        )?),
+        "write_mcp_client" => {
+            let a: McpWriteArgs = args(value)?;
+            reply(dclean_app::write_mcp_client(&a.client, &a.diff)?)
+        }
         "mcp_stats" => reply(app.mcp_stats()?),
         "mcp_calls" => reply(app.mcp_calls(args::<LimitArgs>(value)?.limit)?),
         "list_folders" => reply(dclean_app::list_folders(

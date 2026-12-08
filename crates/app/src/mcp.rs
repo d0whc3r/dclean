@@ -5,9 +5,6 @@ use dclean_core::McpConfig;
 use crate::ipc::{self, GuiRequest};
 use crate::{App, AppError, McpCall, McpStats, McpStatus};
 
-/// The command that registers the MCP server in Claude Code.
-const MCP_REGISTER_COMMAND: &str = "claude mcp add dclean -- dclean mcp";
-
 impl App {
     /// Records one call of an MCP tool in `history.db`; `error` is `None` for a success. `args`
     /// is a short summary of the arguments. A long tool name, summary, or error is cut.
@@ -42,9 +39,11 @@ impl App {
     pub fn mcp_status(&self) -> McpStatus {
         // The guard ends here: the GUI link of this app locks the state to answer.
         let config = self.lock().config.mcp.clone();
+        let binary = crate::dclean_binary();
         McpStatus {
             config,
-            register_command: MCP_REGISTER_COMMAND.into(),
+            register_command: crate::mcp_clients::claude_code_command(&binary),
+            binary,
             link_live: ipc::request(&self.0.dir, &GuiRequest::State).is_ok(),
         }
     }
@@ -185,9 +184,12 @@ mod tests {
         drop(app);
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(
-            before.register_command,
-            "claude mcp add dclean -- dclean mcp"
+        assert!(
+            before
+                .register_command
+                .starts_with("claude mcp add --transport stdio --scope user dclean -- "),
+            "{}",
+            before.register_command
         );
         assert!(!before.link_live);
         assert!(!stale);

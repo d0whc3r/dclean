@@ -4,6 +4,7 @@ mod apps;
 mod cleanup;
 mod duplicates;
 mod jobs;
+mod mcp;
 mod report;
 mod rules;
 mod schedule;
@@ -178,7 +179,10 @@ enum Command {
         action: schedule::ScheduleAction,
     },
     /// Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config.
-    Mcp,
+    Mcp {
+        #[command(subcommand)]
+        action: Option<mcp::McpAction>,
+    },
     /// Serve the dclean UI on 127.0.0.1 and open it in the browser.
     Web {
         /// Port to listen on. 0 lets the system pick a free port.
@@ -949,7 +953,10 @@ fn run(cli: Cli) -> Result<()> {
         Command::Alerts { action } => alerts::run(&app, &config, &dir, action)?,
         Command::Report(args) => report::run(&app, args)?,
         Command::Schedule { action } => schedule::run(&app, &config, &dir, action)?,
-        Command::Mcp => dclean_mcp::run(config, dir)?,
+        Command::Mcp { action: None } => dclean_mcp::run(config, dir)?,
+        Command::Mcp {
+            action: Some(action),
+        } => mcp::run(action)?,
         Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
             println!("dclean web: {url}");
             if !no_open {

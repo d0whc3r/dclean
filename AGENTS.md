@@ -40,7 +40,7 @@ make ci           # the same checks as the Quality workflow
 
 The config is in `$XDG_CONFIG_HOME/dclean`, or `~/.config/dclean` on macOS and Linux. `dclean config init` writes `config.toml` with comments and an empty `rules.d/`. A rule file in `rules.d/*.toml` adds a rule, replaces a built-in rule with the same `id`, or switches it off with `enabled = false`.
 
-The MCP server starts only when `[mcp] enabled = true`. It can read, propose rules (written to `rules.d/` with `enabled = false`), and move a candidate or an item of an uninstall plan to the trash when `allow_trash = true`. It never deletes permanently. To register it in Claude Code, run `claude mcp add dclean -- dclean mcp`. Its `gui_*` tools drive the open UI through the socket `gui.sock`, which the Tauri app or `dclean web` serves when `gui_link = true` (the default). `docs/api.md` describes the link.
+The MCP server starts only when `[mcp] enabled = true`. It can read, propose rules (written to `rules.d/` with `enabled = false`), and move a candidate or an item of an uninstall plan to the trash when `allow_trash = true`. It never deletes permanently. `dclean mcp setup [client]` prints how to register it in each MCP client, from the table of clients in `crates/app/src/mcp_clients.rs`, which the MCP tab and the docs page `reference/mcp-clients.md` (`make docs-mcp`) also use. Its `gui_*` tools drive the open UI through the socket `gui.sock`, which the Tauri app or `dclean web` serves when `gui_link = true` (the default). `docs/api.md` describes the link.
 
 ## CI and releases
 

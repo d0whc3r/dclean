@@ -30,9 +30,11 @@ import type {
   Job,
   JobRequest,
   McpCall,
+  McpClient,
   McpConfig,
   McpStats,
   McpStatus,
+  McpWritePlan,
   Method,
   OrphanReport,
   PathCrumb,
@@ -49,6 +51,7 @@ import type {
   TrashStatus,
   TreeEntry,
 } from './bindings.ts'
+import { ApiError, kindOf, messageOf } from './errors.ts'
 
 const TOKEN_KEY = 'dclean.token'
 
@@ -80,61 +83,6 @@ export function sessionToken(): string {
   }
   token = fromUrl ?? sessionStorage.getItem(TOKEN_KEY) ?? ''
   return token
-}
-
-/** The message of an `AppError { message }`, of a plain string, or of anything else. */
-function messageOf(error: unknown): string {
-  if (typeof error === 'string') {
-    return error
-  }
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    return String(error.message)
-  }
-  return 'dclean failed with an unknown error'
-}
-
-/**
- * What failed: `network` (no answer), `session` (401, a missing or old token), `host` (403, a
- * foreign Host header), `bad-request` (400), `not-found` (404, an unknown command), or `server`
- * (the operation failed).
- */
-export type ApiErrorKind = 'network' | 'session' | 'host' | 'bad-request' | 'not-found' | 'server'
-
-/** A failed call of the client. It is an `Error`, with the kind, the HTTP status, and the command. */
-export class ApiError extends Error {
-  override name = 'ApiError'
-  readonly kind: ApiErrorKind
-  /** The HTTP status, or null for Tauri and for a request that got no answer. */
-  readonly status: number | null
-  readonly command: string
-
-  constructor(init: {
-    kind: ApiErrorKind
-    message: string
-    command: string
-    status?: number | null
-    cause?: unknown
-  }) {
-    super(init.message, { cause: init.cause })
-    this.kind = init.kind
-    this.status = init.status ?? null
-    this.command = init.command
-  }
-}
-
-function kindOf(status: number): ApiErrorKind {
-  switch (status) {
-    case 400:
-      return 'bad-request'
-    case 401:
-      return 'session'
-    case 403:
-      return 'host'
-    case 404:
-      return 'not-found'
-    default:
-      return 'server'
-  }
 }
 
 /** The JSON value of a body: null for an empty body, undefined for a body that is not JSON. */
@@ -345,6 +293,13 @@ export const api = {
   checkAlerts: (root: string | null = null) => call<AlertCheck>('check_alerts', { root }),
   mcpStatus: () => call<McpStatus>('mcp_status'),
   setMcpConfig: (mcp: McpConfig) => call<null>('set_mcp_config', { mcp }),
+  /** The MCP clients, their setup, and what dclean finds in their config files; read-only. */
+  mcpClients: () => call<McpClient[]>('mcp_clients'),
+  /** The diff that Add to this client makes to the config file of `client`. Writes nothing. */
+  planMcpClientWrite: (client: string) => call<McpWritePlan>('plan_mcp_client_write', { client }),
+  /** Writes the entry of the plan whose diff is `diff`, after a backup. */
+  writeMcpClient: (client: string, diff: string) =>
+    call<McpWritePlan>('write_mcp_client', { client, diff }),
   mcpStats: () => call<McpStats>('mcp_stats'),
   /** The newest `limit` MCP tool calls, newest first. */
   mcpCalls: (limit = 100) => call<McpCall[]>('mcp_calls', { limit }),

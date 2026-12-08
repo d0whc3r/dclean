@@ -11,6 +11,7 @@ mod history;
 pub mod ipc;
 mod jobs;
 mod mcp;
+mod mcp_clients;
 mod rules;
 mod scan_file;
 mod scan_roots;
@@ -44,6 +45,10 @@ pub use exclusions::{Exclusion, ExclusionEntry, ExclusionList, PathState};
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
+pub use mcp_clients::{
+    McpClient, McpClientFile, McpConfigFormat, McpDetectState, McpDetected, McpScope, McpWritePlan,
+    dclean_binary, mcp_clients, mcp_clients_markdown, plan_mcp_client_write, write_mcp_client,
+};
 pub use scan_file::{MAX_EXPORT_BYTES, MAX_EXPORT_NODES, SCAN_FILE_FORMAT, write_private};
 pub use scan_roots::ScanRoot;
 pub use types::*;

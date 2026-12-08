@@ -584,10 +584,30 @@ Options:
 ```text
 Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
 
-Usage: dclean mcp
+Usage: dclean mcp [COMMAND]
+
+Commands:
+  setup  Show how to add dclean to an MCP client: its CLI command, or its config file and the snippet to add. Without a client, list the clients and what dclean finds in their config files
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help  Print help
+```
+
+#### `dclean mcp setup`
+
+```text
+Show how to add dclean to an MCP client: its CLI command, or its config file and the snippet to add. Without a client, list the clients and what dclean finds in their config files
+
+Usage: dclean mcp setup [OPTIONS] [CLIENT]
+
+Arguments:
+  [CLIENT]  The id of the client, for example `cursor`
+
+Options:
+      --write  Add dclean to the config file of the client: show the diff, ask, and write after a backup to `<file>.dclean-backup`. Only for a client without a CLI command
+      --yes    Do not ask before the write
+  -h, --help   Print help
 ```
 
 ### `dclean web`

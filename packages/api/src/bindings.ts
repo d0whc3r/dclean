@@ -52,6 +52,9 @@ export const commands = {
 	checkAlerts: (root: string | null, options?: InvokeOptions) => typedError<AlertCheck, AppError>(__TAURI_INVOKE("check_alerts", { root }, options)),
 	mcpStatus: (options?: InvokeOptions) => typedError<McpStatus, AppError>(__TAURI_INVOKE("mcp_status", undefined, options)),
 	setMcpConfig: (mcp: McpConfig, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_mcp_config", { mcp }, options)),
+	mcpClients: (options?: InvokeOptions) => typedError<McpClient[], AppError>(__TAURI_INVOKE("mcp_clients", undefined, options)),
+	planMcpClientWrite: (client: string, options?: InvokeOptions) => typedError<McpWritePlan, AppError>(__TAURI_INVOKE("plan_mcp_client_write", { client }, options)),
+	writeMcpClient: (client: string, diff: string, options?: InvokeOptions) => typedError<McpWritePlan, AppError>(__TAURI_INVOKE("write_mcp_client", { client, diff }, options)),
 	mcpStats: (options?: InvokeOptions) => typedError<McpStats, AppError>(__TAURI_INVOKE("mcp_stats", undefined, options)),
 	mcpCalls: (limit: number, options?: InvokeOptions) => typedError<McpCall[], AppError>(__TAURI_INVOKE("mcp_calls", { limit }, options)),
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
@@ -698,11 +701,41 @@ export type McpCall = {
 	trashed_bytes: number,
 };
 
+/**  One MCP client and the way to add dclean to it. */
+export type McpClient = {
+	id: string,
+	name: string,
+	/**  The official docs page of its MCP setup. */
+	docs_url: string,
+	/**  The CLI command that adds dclean, with the full path of the binary. */
+	command: string | null,
+	file: McpClientFile | null,
+	detected: McpDetected,
+};
+
+/**  The config file of a client. */
+export type McpClientFile = {
+	/**  `~/` is the home folder; a project file is relative to the project folder. */
+	macos_path: string,
+	linux_path: string,
+	format: McpConfigFormat,
+	scope: McpScope,
+	/**  The text to add, with the full path of the `dclean` binary. */
+	snippet: string,
+	/**
+	 *  True when Add to this client can write the entry: a user JSON file of a client without
+	 *  a CLI command.
+	 */
+	writable: boolean,
+};
+
 export type McpConfig = {
 	enabled?: boolean,
 	allow_trash?: boolean,
 	gui_link?: boolean,
 };
+
+export type McpConfigFormat = "json" | "toml" | "yaml";
 
 /**  The MCP calls of one day (UTC). */
 export type McpDay = {
@@ -712,6 +745,28 @@ export type McpDay = {
 	errors: number,
 	trashed_bytes: number,
 };
+
+export type McpDetectState = "registered" | "not_registered" | 
+/**  The config file does not exist. */
+"no_file" | 
+/**  The file exists, but dclean cannot read or parse it: `reason` says why. */
+"unreadable" | 
+/**  A project file or a client without a documented file: dclean does not look. */
+"not_checked";
+
+/**  What dclean found in the config file of a client on this machine. It only reads. */
+export type McpDetected = {
+	state: McpDetectState,
+	/**  The file that dclean read. */
+	path: string | null,
+	reason: string | null,
+};
+
+export type McpScope = 
+/**  One file for the user, in the home folder. */
+"user" | 
+/**  One file in each project folder. */
+"project";
 
 /**  The result of `mcp_stats`: every recorded MCP call. */
 export type McpStats = {
@@ -728,8 +783,13 @@ export type McpStats = {
 /**  The result of `mcp_status`. */
 export type McpStatus = {
 	config: McpConfig,
-	/**  The command that registers the server in Claude Code. */
+	/**  The command that registers the server in Claude Code, with the full path of `dclean`. */
 	register_command: string,
+	/**
+	 *  The path of the `dclean` binary in the commands and snippets: a full path, or the bare
+	 *  name `dclean` when dclean cannot find the CLI.
+	 */
+	binary: string,
 	/**  True when an app answers on the GUI link socket now. */
 	link_live: boolean,
 };
@@ -742,6 +802,19 @@ export type McpToolStats = {
 	trashed_bytes: number,
 	/**  RFC 3339, UTC. */
 	last_at: string,
+};
+
+/**
+ *  The change that Add to this client makes. `write_mcp_client` writes it only when it gets
+ *  the same `diff` back.
+ */
+export type McpWritePlan = {
+	client: string,
+	path: string,
+	/**  The changed lines with two lines of context: `+` added, ` ` kept. */
+	diff: string,
+	/**  The copy of the file before the write; null when the file is new. */
+	backup: string | null,
 };
 
 export type Method = "trash" | "delete";

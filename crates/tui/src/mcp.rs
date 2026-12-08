@@ -173,6 +173,7 @@ mod tests {
                     gui_link: true,
                 },
                 register_command: "claude mcp add dclean -- dclean mcp".into(),
+                binary: "dclean".into(),
                 link_live: false,
             },
             stats: McpStats {

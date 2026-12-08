@@ -1,6 +1,6 @@
 ---
 title: Use dclean from an AI client
-description: Turn on the dclean MCP server and register it in Claude Code or another MCP client.
+description: Turn on the dclean MCP server and register it in your MCP client.
 sidebar:
   order: 4
 ---
@@ -31,15 +31,17 @@ To edit the file by hand:
 
 ## Register the server
 
-In Claude Code:
+Each MCP client needs a stdio server named `dclean` that runs the full path of the `dclean` binary with the argument `mcp`. A desktop client may not have the PATH of your shell, so give the full path.
+
+The MCP tab guides you in four steps: turn on the server, pick the client, add dclean, and check the connection. For each client it shows the CLI command or the config file and the snippet, with copy buttons, and whether dclean is already in the config file of the client. For a client without a CLI command, Add to this client shows the diff, and writes the entry after you confirm. It keeps a copy of the file in `<file>.dclean-backup` and does not change the other servers.
+
+In a terminal, `dclean mcp setup` lists the clients and what dclean finds in their config files. `dclean mcp setup <client>` prints the command or the snippet with the full path, and `--write` adds the entry after it shows the diff and you confirm.
+
+The [MCP clients](/dclean/reference/mcp-clients/) page lists each client with its official docs. For example, in Claude Code:
 
 ```sh
-claude mcp add dclean -- dclean mcp
+claude mcp add --transport stdio --scope user dclean -- /path/to/dclean mcp
 ```
-
-Another MCP client needs the command `dclean mcp` with no arguments, over stdio.
-
-The MCP tab shows this command with a copy button.
 
 ## See what the AI client did
 

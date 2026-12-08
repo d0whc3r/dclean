@@ -29,3 +29,10 @@ export const mcpCallsQuery = queryOptions({
   queryFn: () => api.mcpCalls(),
   ...POLL,
 })
+
+/** The MCP clients and what dclean finds in their config files; read again after a write. */
+export const mcpClientsQuery = queryOptions({
+  queryKey: ['mcp_clients'],
+  queryFn: () => api.mcpClients(),
+  throwOnError: throwWhenEmpty,
+})
