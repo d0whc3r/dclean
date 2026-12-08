@@ -115,7 +115,7 @@ pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<C
 pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = rules
         .iter()
-        .flat_map(|rule| rule.global_paths().map(move |path| (path, rule)))
+        .flat_map(|rule| rule.global_paths(config).map(move |path| (path, rule)))
         .filter(|(path, _)| !config.is_excluded(path))
         .filter_map(|(path, rule)| {
             let m = measure(&path);
@@ -157,7 +157,7 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     let (rule, marker) = rules
         .iter()
         .find_map(|r| {
-            if r.global_paths()
+            if r.global_paths(config)
                 .any(|p| real_parent(&p).as_ref() == Some(&path))
             {
                 return Some((r, None));

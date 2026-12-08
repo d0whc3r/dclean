@@ -262,14 +262,14 @@ impl App {
 fn cache_notes(rule: &Rule, config: &Config) -> Vec<String> {
     let mut notes = Vec::new();
     for path in &rule.paths {
-        let Some((pattern, found)) = rule.expand_path(path) else {
+        let Some((pattern, found)) = rule.expand_path(path, config) else {
             continue;
         };
         let real: Vec<PathBuf> = found
             .into_iter()
             .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() || m.is_file()))
             .collect();
-        if pattern.to_string_lossy().contains('*') {
+        if pattern.to_string_lossy().contains(dclean_core::GLOB_CHARS) {
             if real.is_empty() {
                 notes.push(format!("{path}: the glob matches no folder or file"));
             }
@@ -292,7 +292,7 @@ fn cache_notes(rule: &Rule, config: &Config) -> Vec<String> {
         }
     }
     let kept = rule
-        .global_paths()
+        .global_paths(config)
         .filter(|p| !config.is_excluded(p))
         .count();
     if kept > 0 {
@@ -600,6 +600,63 @@ mod tests {
             .unwrap();
         assert_eq!((found.count, found.notes.len()), (1, 0));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn test_rule_previews_a_recursive_glob() {
+        let (dir, app) = fixture("recursive");
+        let dir = dir.canonicalize().unwrap();
+        fs::create_dir_all(dir.join("ide/vscode-a/User/p1/CachedData")).unwrap();
+        fs::write(
+            dir.join("ide/vscode-a/User/p1/CachedData/blob"),
+            [1u8; 4096],
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("ide/vscode-b/CachedData")).unwrap();
+        let rule = cache(vec![
+            dir.join("ide/vscode-*/**/CachedData").display().to_string(),
+        ]);
+
+        let test = app.test_rule(&rule).unwrap();
+        let discovered =
+            dclean_core::cache_candidates(std::slice::from_ref(&rule), &Config::default());
+        let none = app
+            .test_rule(&cache(vec![
+                dir.join("ide/vscode-*/**/Nothing").display().to_string(),
+            ]))
+            .unwrap();
+        let wrote = dir.join("config/rules.d").exists();
+        let kept = dir.join("ide/vscode-a/User/p1/CachedData/blob").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let mut paths: Vec<&str> = test.paths.iter().map(|m| m.path.as_str()).collect();
+        paths.sort_unstable();
+        let mut expected: Vec<String> = discovered
+            .iter()
+            .map(|c| c.path.display().to_string())
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(
+            paths, expected,
+            "the preview and cache discovery match the same paths"
+        );
+        assert_eq!(
+            expected,
+            [
+                dir.join("ide/vscode-a/User/p1/CachedData")
+                    .display()
+                    .to_string(),
+                dir.join("ide/vscode-b/CachedData").display().to_string(),
+            ]
+        );
+        assert!(test.bytes >= 4096, "{}", test.bytes);
+        assert!(!wrote && kept, "a preview writes and deletes nothing");
+        assert_eq!(none.count, 0);
+        assert!(
+            none.notes[0].ends_with("the glob matches no folder or file"),
+            "{:?}",
+            none.notes
+        );
     }
 
     #[test]

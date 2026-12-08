@@ -68,7 +68,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 
 ### Rule validation
 
-`save_rule`, `import_rules`, `test_rule`, and the MCP tool `propose_rule` check a rule with `Rule::validate` in `dclean-core`. The `id` has 1 to 64 lowercase letters, digits, or dashes, and the `name` is not empty. A project rule has `markers` and `dirs` and no `paths`; a cache rule has `paths` and no `markers` or `dirs`. A marker or a dir is a file or folder name: no `/`, not `.` or `..` (a marker can start with `*` to match a suffix). A path starts with `/` or `~/`, has no `*` and no `..`, and is not a top folder (such as `/home`), the home folder, or a folder that holds the home folder. A `clean_cmd` is not empty.
+`save_rule`, `import_rules`, `test_rule`, and the MCP tool `propose_rule` check a rule with `Rule::validate` in `dclean-core`. The `id` has 1 to 64 lowercase letters, digits, or dashes, and the `name` is not empty. A project rule has `markers` and `dirs` and no `paths`; a cache rule has `paths` and no `markers` or `dirs`. A marker or a dir is a file or folder name: no `/`, not `.` or `..` (a marker can start with `*` to match a suffix). A path starts with `/`, `~/`, or an XDG root, has no `..`, and is not a top folder (such as `/home`), the home folder, or a folder that holds the home folder. A path can use the glob patterns `*`, `?`, `[...]`, and `**` of the [rule format](/dclean/reference/rules/#custom-paths-and-globs); the folder before a `**` is not the home folder, an XDG root, or a folder that holds one of them. A `clean_cmd` is not empty.
 
 ## History store
 

@@ -484,7 +484,10 @@ export type Rule = {
 	markers?: string[],
 	/**  Project rule: artifact directory names. */
 	dirs?: string[],
-	/**  Global rule paths can start with a home or XDG directory. A `*` matches within one level. */
+	/**
+	 *  Global rule paths can start with a home or XDG directory. A `*`, `?`, or `[...]` matches
+	 *  within one level, and a `**` component matches zero or more levels.
+	 */
 	paths?: string[],
 	clean_cmd: string | null,
 	/**  The official page of the tool that documents `clean_cmd`. */

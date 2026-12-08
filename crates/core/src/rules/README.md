@@ -5,7 +5,7 @@ Each `<ecosystem>.toml` file in this folder holds the built-in rules of one ecos
 ## Rule fields
 
 - A project rule: a directory named in `dirs` is an artifact when a sibling entry matches one of `markers` (an exact name or `*.ext`). No two project rules share both a dir and a marker, so the order of the files never changes which rule matches.
-- A global rule: `paths` are cache folders or files. `~/` is the home folder. A path that does not exist on this machine is skipped, and a symlink is never a candidate. A `*` in a path component matches the names of one folder level, for example `~/.gemini/tmp/*/checkpoints`. A path cannot end in a bare `*` unless the rule sets `keep_newest`.
+- A global rule: `paths` are cache folders or files. `~/` is the home folder. A path that does not exist on this machine is skipped, and a symlink is never a candidate. A `*`, `?`, or `[...]` in a path component matches the names of one folder level, for example `~/.gemini/tmp/*/checkpoints`, and a `**` component matches zero or more folder levels, for example `~/ide-data/vscode-*/**/CachedData`. A path cannot end in a bare `*` unless the rule sets `keep_newest`.
 - `keep_newest`: for each path, the N newest matches by mtime are not candidates, for example the installed version of a tool next to its old versions. The default is 0.
 - `safety`: `safe` is regenerated automatically, `caution` means a large download again or lost local state, and `dangerous` can lose data.
 - `restore`: how the content comes back after a cleanup. The UI shows it.

@@ -22,7 +22,9 @@ pub use duplicates::{
 };
 pub use measure::{Measure, SizeNote, measure, measure_paths};
 use rules::load_rules;
-pub use rules::{Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules};
+pub use rules::{
+    GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules,
+};
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{ReadOp, Tree, Unreadable, UnreadableReason, scan, scan_with};
 pub use user_rules::{

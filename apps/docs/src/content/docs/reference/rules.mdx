@@ -36,7 +36,22 @@ dclean reads the built-in rules first, then the [rule packages](/dclean/referenc
 
 Use an absolute path, `~/`, or one of the prefixes `$XDG_CACHE_HOME/`, `$XDG_CONFIG_HOME/`, and `$XDG_DATA_HOME/`. dclean uses the corresponding absolute environment value. When a value is unset, empty, or relative, it uses `~/.cache`, `~/.config`, or `~/.local/share`, respectively. Other variable names cannot be used as path roots.
 
-A `*` matches within one path component. For example, `~/ide-data/vscode-*/CachedData` matches a cache inside each profile directory whose name starts with `vscode-`. dclean skips missing paths and paths with symlink components. Use the actual target path for a directory you relocated. Recursive `**` and parent components (`..`) are invalid.
+A global rule path can use these glob patterns:
+
+| Pattern | Matches | Example |
+| --- | --- | --- |
+| `*` | Any run of characters in one path component | `~/.gemini/tmp/*/checkpoints` |
+| `?` | One character in one path component | `~/.cache/app/cache-v?` |
+| `[...]` | One character of a class, with ranges such as `0-9` and a leading `!` that negates the class | `~/app/log[0-9]`, `~/app/[!.]*` |
+| `**` | Zero or more folder levels, as a whole path component | `~/ide-data/vscode-*/**/CachedData` |
+
+For example, `~/ide-data/vscode-*/**/CachedData` matches `CachedData` zero or more folder levels below each profile directory whose name starts with `vscode-`. It does not match the profile or its other folders. dclean does not look inside a match, so a `CachedData` inside another `CachedData` is part of the outer one.
+
+The folders before the first glob component are the start folder. A `**` walk starts there, does not leave the file system of that folder, and does not enter a folder under `protected`. A pattern with `**` needs a specific start folder: not `/`, a top folder such as `/opt`, the home folder, an XDG root, or a folder that holds one of them. For example, `~/.cache/app/**/cache` and `/opt/tool/**/cache` are valid, but `~/**/cache`, `~/.cache/**/cache`, `~/.local/**/cache`, and `$XDG_DATA_HOME/**/cache` are invalid.
+
+When the patterns of one rule overlap, dclean lists each path once. When a match is inside another match of the same rule, dclean lists only the outer path. A pattern without a match gives no candidate.
+
+dclean skips missing paths and never follows a symlink. Use the actual target path for a directory you relocated. These patterns are invalid, and the rule check names the reason: a `**` inside a component (`a**`), a path that ends in `**`, a `[` without its `]` or with an empty class, a parent component (`..`), and a path that ends in a bare `*` without `keep_newest`.
 
 For a custom IDE location, put a rule in `rules.d` pointing to the actual cache or log directory. This also applies to portable VS Code, Neovim profiles with a custom `NVIM_APPNAME`, JetBrains or Android Studio custom logs, and Xcode DerivedData. For a relocated Android SDK or AVD directory, keep the built-in rule's `command_only = true` without a `clean_cmd` so dclean only reports the directory.
 

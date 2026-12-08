@@ -1,13 +1,14 @@
 //! Cleanup rules: which directories are regenerable caches or build artifacts.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::config::RulesConfig;
+use crate::config::{Config, RulesConfig};
 use crate::tree::{NO_PARENT, Tree};
 
 #[derive(
@@ -34,7 +35,8 @@ pub struct Rule {
     /// Project rule: artifact directory names.
     #[serde(default)]
     pub dirs: Vec<String>,
-    /// Global rule paths can start with a home or XDG directory. A `*` matches within one level.
+    /// Global rule paths can start with a home or XDG directory. A `*`, `?`, or `[...]` matches
+    /// within one level, and a `**` component matches zero or more levels.
     #[serde(default)]
     pub paths: Vec<String>,
     pub clean_cmd: Option<String>,
@@ -83,13 +85,14 @@ pub const CACHEDIR_TAG_RULE: &str = "cachedir-tag";
 
 impl Rule {
     /// Global cache folders and files of this rule on this machine, without symlinks and
-    /// without the `keep_newest` newest matches of each path.
-    pub fn global_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+    /// without the `keep_newest` newest matches of each path. A path that two patterns match, or
+    /// that is inside another match, is listed once, as the outer path.
+    pub fn global_paths(&self, config: &Config) -> impl Iterator<Item = PathBuf> {
         let home = crate::expand_home("~");
-        self.paths.iter().flat_map(move |p| {
+        let found = self.paths.iter().flat_map(|p| {
             let paths =
                 match global_rule_path(p, self.keep_newest, &home, |name| std::env::var_os(name)) {
-                    Ok(pattern) => expand_glob(&pattern),
+                    Ok(pattern) => expand_glob(&pattern, config),
                     Err(reason) => {
                         eprintln!("rule {:?}: skip path {p:?}: {reason}", self.id);
                         Vec::new()
@@ -107,17 +110,27 @@ impl Rule {
                 .into_iter()
                 .skip(self.keep_newest as usize)
                 .map(|(_, path)| path)
-        })
+        });
+        let mut found: Vec<PathBuf> = found.collect();
+        // A path sorts right before the paths inside it.
+        found.sort();
+        let mut outer: Vec<PathBuf> = Vec::with_capacity(found.len());
+        for path in found {
+            if !outer.last().is_some_and(|o| path.starts_with(o)) {
+                outer.push(path);
+            }
+        }
+        outer.into_iter()
     }
 
     /// The absolute pattern of `path`, a path of this rule, and the entries that it names now,
     /// before the symlink and `keep_newest` filters of [`Rule::global_paths`]. `None` for a path
     /// that [`Rule::validate`] refuses.
-    pub fn expand_path(&self, path: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
+    pub fn expand_path(&self, path: &str, config: &Config) -> Option<(PathBuf, Vec<PathBuf>)> {
         let home = crate::expand_home("~");
         let pattern =
             global_rule_path(path, self.keep_newest, &home, |name| std::env::var_os(name)).ok()?;
-        let found = expand_glob(&pattern);
+        let found = expand_glob(&pattern, config);
         Some((pattern, found))
     }
 
@@ -193,11 +206,33 @@ impl Rule {
     }
 }
 
+/// The characters that make a path component a glob.
+pub const GLOB_CHARS: [char; 3] = ['*', '?', '['];
+
+/// The XDG roots that a rule path can start with, and their folder in home when unset.
+const XDG_ROOTS: [(&str, &str); 3] = [
+    ("XDG_CACHE_HOME", ".cache"),
+    ("XDG_CONFIG_HOME", ".config"),
+    ("XDG_DATA_HOME", ".local/share"),
+];
+
+fn xdg_root(
+    name: &str,
+    fallback: &str,
+    home: &Path,
+    read_env: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
+    read_env(name)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(fallback))
+}
+
 fn global_rule_path(
     path: &str,
     keep_newest: u32,
     home: &Path,
-    read_env: impl FnOnce(&str) -> Option<OsString>,
+    read_env: impl Fn(&str) -> Option<OsString>,
 ) -> Result<PathBuf, &'static str> {
     let full = if path.starts_with('/') {
         PathBuf::from(path)
@@ -209,30 +244,36 @@ fn global_rule_path(
         let root = if prefix == "~" {
             home.to_path_buf()
         } else {
-            let fallback = match prefix {
-                "$XDG_CACHE_HOME" => ".cache",
-                "$XDG_CONFIG_HOME" => ".config",
-                "$XDG_DATA_HOME" => ".local/share",
-                _ => return Err("expected an absolute path, ~/, or a supported XDG root"),
-            };
-            read_env(&prefix[1..])
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
+            let (name, fallback) = prefix
+                .strip_prefix('$')
+                .and_then(|p| XDG_ROOTS.iter().find(|(name, _)| *name == p))
+                .ok_or("expected an absolute path, ~/, or a supported XDG root")?;
+            xdg_root(name, fallback, home, &read_env)
         };
-        if root.as_os_str().as_encoded_bytes().contains(&b'*') {
+        if root.to_string_lossy().contains(GLOB_CHARS) {
             return Err("the configured root contains a wildcard");
         }
         root.join(suffix)
     };
 
-    if path.contains("**") || !full.is_absolute() {
-        return Err("expected an absolute path without **");
+    if !full.is_absolute() {
+        return Err("expected an absolute path");
     }
-    let literal: PathBuf = full
-        .components()
-        .take_while(|c| !c.as_os_str().as_encoded_bytes().contains(&b'*'))
-        .collect();
+    let is_glob = |c: &Component| c.as_os_str().to_string_lossy().contains(GLOB_CHARS);
+    let mut recursive = false;
+    for part in full.components() {
+        let name = part.as_os_str().to_string_lossy();
+        if name.contains("**") {
+            if name != "**" {
+                return Err("** must be a whole path component, as in ~/app/**/cache");
+            }
+            recursive = true;
+        }
+        if !classes_closed(&name) {
+            return Err("a [ class needs a closing ] and one character or more, as in [0-9]");
+        }
+    }
+    let literal: PathBuf = full.components().take_while(|c| !is_glob(c)).collect();
     if literal.components().count() <= 2
         || home.starts_with(&literal)
         || full.components().any(|c| c == Component::ParentDir)
@@ -242,55 +283,164 @@ fn global_rule_path(
             "path targets a top-level or home directory, uses .., or ends in * without keep_newest",
         );
     }
+    if full.file_name().is_some_and(|n| n == "**") {
+        return Err("a path cannot end in **: name the folder or file to find, as in **/cache");
+    }
+    if recursive
+        && XDG_ROOTS
+            .iter()
+            .any(|(name, fallback)| xdg_root(name, fallback, home, &read_env).starts_with(&literal))
+    {
+        return Err(
+            "** needs a start folder below the home folder or an XDG root, as in ~/.cache/app/**/cache",
+        );
+    }
     Ok(full)
 }
 
-/// The paths that `pattern` names: a `*` in a component matches the names of one folder level.
-/// A glob never descends through a symlink.
-fn expand_glob(pattern: &Path) -> Vec<PathBuf> {
-    let mut found = vec![PathBuf::new()];
-    let last = pattern.components().count().saturating_sub(1);
-    for (i, part) in pattern.components().enumerate() {
-        let name = part.as_os_str();
-        if !name.as_encoded_bytes().contains(&b'*') {
-            found.iter_mut().for_each(|p| p.push(name));
-            if i != last {
-                found.retain(|p| std::fs::symlink_metadata(p).is_ok_and(|meta| meta.is_dir()));
-            }
-            continue;
-        }
-        let part = name.to_string_lossy();
-        found = found
-            .iter()
-            .filter_map(|dir| std::fs::read_dir(dir).ok())
-            .flatten()
-            .filter_map(Result::ok)
-            .filter(|e| wildcard(&part, &e.file_name().to_string_lossy()))
-            // DirEntry::file_type does not follow a symlink.
-            .filter(|e| i == last || e.file_type().is_ok_and(|t| t.is_dir()))
-            .map(|e| e.path())
-            .collect();
-        found.sort();
-    }
+/// The paths that `pattern` names. A `*`, `?`, or `[...]` matches within one component, and a
+/// `**` component matches zero or more folder levels. A glob never descends through a symlink.
+/// A `**` stays on the device of the folder where it starts, does not enter a folder that
+/// `config` excludes, and does not descend into a match.
+fn expand_glob(pattern: &Path, config: &Config) -> Vec<PathBuf> {
+    let parts: Vec<&OsStr> = pattern.components().map(|c| c.as_os_str()).collect();
+    let mut found = Vec::new();
+    walk(PathBuf::new(), &parts, None, config, &mut found);
+    found.sort();
     found
 }
 
-/// True when `name` matches `pattern`, where `*` matches any run of characters.
-fn wildcard(pattern: &str, name: &str) -> bool {
-    let mut parts = pattern.split('*');
-    let first = parts.next().unwrap_or_default();
-    let Some(mut rest) = name.strip_prefix(first) else {
-        return false;
+/// Adds to `found` the paths below `dir`, a real folder, that `parts` name. `dev` is the device
+/// of the folder where the first `**` started.
+// ponytail: no depth cap on `**`; the device, symlink, and exclusion checks bound the walk. Add a
+// cap if a deep tree makes a preview slow.
+fn walk(
+    dir: PathBuf,
+    parts: &[&OsStr],
+    dev: Option<u64>,
+    config: &Config,
+    found: &mut Vec<PathBuf>,
+) {
+    let Some((&part, rest)) = parts.split_first() else {
+        return;
     };
-    let mut parts: Vec<&str> = parts.collect();
-    let last = parts.pop().unwrap_or_default();
-    for part in parts {
-        match rest.find(part) {
-            Some(at) => rest = &rest[at + part.len()..],
-            None => return false,
+    let text = part.to_string_lossy();
+    let entries = || std::fs::read_dir(&dir).into_iter().flatten().flatten();
+    if text == "**" {
+        let Some(dev) = dev.or_else(|| std::fs::symlink_metadata(&dir).ok().map(|m| m.dev()))
+        else {
+            return;
+        };
+        walk(dir.clone(), rest, Some(dev), config, found);
+        for entry in entries() {
+            let path = entry.path();
+            // DirEntry::file_type does not follow a symlink.
+            let descend = entry.file_type().is_ok_and(|t| t.is_dir())
+                && std::fs::symlink_metadata(&path).is_ok_and(|m| m.dev() == dev)
+                && !config.is_excluded(&path)
+                && !found.contains(&path);
+            if descend {
+                walk(path, parts, Some(dev), config, found);
+            }
+        }
+    } else if !text.contains(GLOB_CHARS) {
+        let path = dir.join(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(_) if rest.is_empty() => found.push(path),
+            Ok(meta) if meta.is_dir() => walk(path, rest, dev, config, found),
+            _ => {}
+        }
+    } else {
+        for entry in entries() {
+            if !wildcard(&text, &entry.file_name().to_string_lossy()) {
+                continue;
+            }
+            if rest.is_empty() {
+                found.push(entry.path());
+            } else if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                walk(entry.path(), rest, dev, config, found);
+            }
         }
     }
-    rest.len() >= last.len() && rest.ends_with(last)
+}
+
+/// True when `name` matches `pattern`: `*` matches any run of characters, `?` one character,
+/// and `[...]` one character of a class.
+fn wildcard(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    let (mut pi, mut ni) = (0, 0);
+    // The position after the last `*`, and the name position it stands for so far.
+    let mut star = None;
+    while ni < n.len() {
+        let step = match p.get(pi) {
+            Some('*') => {
+                star = Some((pi + 1, ni));
+                pi += 1;
+                continue;
+            }
+            Some('?') => Some(1),
+            Some('[') => class_len(&p[pi..]).filter(|&len| in_class(&p[pi..pi + len], n[ni])),
+            Some(&c) => (c == n[ni]).then_some(1),
+            None => None,
+        };
+        match (step, star) {
+            (Some(len), _) => {
+                pi += len;
+                ni += 1;
+            }
+            (None, Some((after, at))) => {
+                pi = after;
+                ni = at + 1;
+                star = Some((after, at + 1));
+            }
+            (None, None) => return false,
+        }
+    }
+    p[pi..].iter().all(|&c| c == '*')
+}
+
+/// The length of the `[...]` class at the start of `p`, or `None` without a closing `]` or
+/// without a character in it.
+fn class_len(p: &[char]) -> Option<usize> {
+    let start = if p.get(1) == Some(&'!') { 2 } else { 1 };
+    let close = p.get(start..)?.iter().position(|&c| c == ']')?;
+    (close > 0).then_some(start + close + 1)
+}
+
+/// True when each `[` in `name` starts a valid class.
+fn classes_closed(name: &str) -> bool {
+    let p: Vec<char> = name.chars().collect();
+    let mut i = 0;
+    while i < p.len() {
+        i += match p[i] {
+            '[' => match class_len(&p[i..]) {
+                Some(len) => len,
+                None => return false,
+            },
+            _ => 1,
+        };
+    }
+    true
+}
+
+/// True when `c` is in `class`, a whole `[...]` class with ranges such as `a-z`. A leading `!`
+/// negates the class.
+fn in_class(class: &[char], c: char) -> bool {
+    let negate = class[1] == '!';
+    let items = &class[1 + usize::from(negate)..class.len() - 1];
+    let mut found = false;
+    let mut i = 0;
+    while i < items.len() {
+        if items.get(i + 1) == Some(&'-') && i + 2 < items.len() {
+            found |= (items[i]..=items[i + 2]).contains(&c);
+            i += 3;
+        } else {
+            found |= items[i] == c;
+            i += 1;
+        }
+    }
+    found != negate
 }
 
 #[derive(Deserialize, Serialize)]
@@ -656,17 +806,17 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("tmp/link")).unwrap();
 
         let found: Vec<PathBuf> = cache_rule(&dir.join("tmp/*/logs"), 0)
-            .global_paths()
+            .global_paths(&Config::default())
             .collect();
         assert_eq!(
             cache_rule(&dir.join("tmp/link/logs"), 0)
-                .global_paths()
+                .global_paths(&Config::default())
                 .count(),
             0
         );
         assert_eq!(
             cache_rule(&dir.join("tmp/link/*.log"), 0)
-                .global_paths()
+                .global_paths(&Config::default())
                 .count(),
             0
         );
@@ -698,8 +848,12 @@ mod tests {
                 .unwrap();
         }
 
-        let found: Vec<PathBuf> = cache_rule(&dir.join("*"), 1).global_paths().collect();
-        let all = cache_rule(&dir.join("*.*"), 0).global_paths().count();
+        let found: Vec<PathBuf> = cache_rule(&dir.join("*"), 1)
+            .global_paths(&Config::default())
+            .collect();
+        let all = cache_rule(&dir.join("*.*"), 0)
+            .global_paths(&Config::default())
+            .count();
         fs::remove_dir_all(&dir).unwrap();
 
         let mut names: Vec<_> = found.iter().map(|p| p.file_name().unwrap()).collect();
@@ -717,10 +871,10 @@ mod tests {
             ("XDG_DATA_HOME", ".local/share"),
         ] {
             let path = format!("${root}/app*/cache");
-            let resolve = |value| {
+            let resolve = |value: Option<OsString>| {
                 global_rule_path(&path, 0, home, |name| {
                     assert_eq!(name, root);
-                    value
+                    value.clone()
                 })
             };
             assert_eq!(
@@ -741,13 +895,229 @@ mod tests {
             "$XDG_CACHE_HOME",
             "$XDG_CACHE_HOME//absolute",
             "$XDG_CACHE_HOME/../cache",
-            "~/app/**/cache",
             "~/app/*",
             "/",
             "/home",
         ] {
             assert!(global_rule_path(path, 0, home, |_| None).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn glob_patterns_validate_with_actionable_errors() {
+        let home = Path::new("/home/developer");
+        for path in [
+            "~/ide-data/vscode-*/**/CachedData",
+            "~/.cache/app/**/cache",
+            "$XDG_CACHE_HOME/app/**/cache-v?",
+            "/opt/tool/**/log[0-9]",
+            "~/app/cache[!a-c]",
+            "~/.config/*/User/cache",
+        ] {
+            assert!(global_rule_path(path, 0, home, |_| None).is_ok(), "{path}");
+        }
+        for (path, reason) in [
+            ("~/app/a**/cache", "whole path component"),
+            ("~/app/**", "cannot end in **"),
+            ("~/app/[0-9/cache", "closing ]"),
+            ("~/app/[]/cache", "closing ]"),
+            ("~/app/[!]/cache", "closing ]"),
+            ("~/app/../**/cache", "uses .."),
+            ("~/**/cache", "home directory"),
+            ("/**/cache", "top-level"),
+            ("/opt/**/cache", "top-level"),
+            (
+                "$XDG_CACHE_HOME/**/cache",
+                "below the home folder or an XDG root",
+            ),
+            ("~/.cache/**/cache", "below the home folder or an XDG root"),
+            ("~/.local/**/cache", "below the home folder or an XDG root"),
+        ] {
+            let error = global_rule_path(path, 0, home, |_| None).unwrap_err();
+            assert!(error.contains(reason), "{path}: {error}");
+        }
+        let custom = global_rule_path("~/data/**/cache", 0, home, |name| {
+            (name == "XDG_DATA_HOME").then(|| "/home/developer/data".into())
+        });
+        assert!(custom.is_err(), "a ** below a configured XDG root");
+
+        let rule = Rule {
+            paths: vec!["~/app/[0-9/cache".into()],
+            ..builtin_rules()
+                .into_iter()
+                .find(|r| r.id == "npm-cache")
+                .unwrap()
+        };
+        let error = rule.validate().unwrap_err().to_string();
+        assert!(
+            error.contains("npm-cache") && error.contains("[0-9/cache"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn wildcard_matches_question_marks_and_classes() {
+        assert!(wildcard("cache-v?", "cache-v4") && !wildcard("cache-v?", "cache-v10"));
+        assert!(wildcard("log[0-9]", "log7") && !wildcard("log[0-9]", "logx"));
+        assert!(wildcard("[!a-c]*", "dist") && !wildcard("[!a-c]*", "build"));
+        assert!(wildcard("*[xz].?", "a.x.1") && !wildcard("*[xz].?", "a.y.1"));
+        assert!(wildcard("[ab-]", "-") && wildcard("*", ".hidden"));
+    }
+
+    /// A temp folder for `name`, without a symlink on its way.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn relative(dir: &Path, found: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
+        let mut found: Vec<String> = found
+            .into_iter()
+            .map(|p| p.strip_prefix(dir).unwrap().display().to_string())
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn recursive_glob_matches_direct_and_nested_folders() {
+        let dir = temp_dir("glob-nested");
+        for path in [
+            "vscode-a/CachedData/inner/CachedData",
+            "vscode-a/User/profiles/p1/CachedData",
+            "vscode-a/User/workspaceStorage",
+            "vscode-b/x/y/z/CachedData",
+            "vscode-c/User",
+            "other/CachedData",
+        ] {
+            fs::create_dir_all(dir.join(path)).unwrap();
+        }
+        fs::write(dir.join("vscode-c/User/CachedData"), b"file").unwrap();
+
+        let found = cache_rule(&dir.join("vscode-*/**/CachedData"), 0)
+            .global_paths(&Config::default())
+            .collect::<Vec<_>>();
+        let expanded = expand_glob(&dir.join("vscode-*/**/CachedData"), &Config::default());
+        let classes = cache_rule(&dir.join("vscode-[a-b]/**/p?"), 0)
+            .global_paths(&Config::default())
+            .collect::<Vec<_>>();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let expected = [
+            "vscode-a/CachedData",
+            "vscode-a/User/profiles/p1/CachedData",
+            "vscode-b/x/y/z/CachedData",
+            "vscode-c/User/CachedData",
+        ];
+        assert_eq!(relative(&dir, found), expected);
+        assert_eq!(
+            relative(&dir, expanded),
+            expected,
+            "no descent into a match"
+        );
+        assert_eq!(relative(&dir, classes), ["vscode-a/User/profiles/p1"]);
+    }
+
+    #[test]
+    fn recursive_glob_skips_symlinks_other_devices_and_protected_folders() {
+        let dir = temp_dir("glob-safe");
+        for path in [
+            "ide/vscode-a/deep/CachedData",
+            "ide/vscode-a/keep/CachedData",
+            "elsewhere/nested/CachedData",
+        ] {
+            fs::create_dir_all(dir.join(path)).unwrap();
+        }
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("ide/vscode-a/link")).unwrap();
+        std::os::unix::fs::symlink(
+            dir.join("elsewhere/nested"),
+            dir.join("ide/vscode-a/CachedData"),
+        )
+        .unwrap();
+        let pattern = dir.join("ide/vscode-*/**/CachedData");
+        let config = Config {
+            protected: vec![dir.join("ide/vscode-a/keep").display().to_string()],
+            ..Config::default()
+        };
+
+        let found = cache_rule(&pattern, 0)
+            .global_paths(&Config::default())
+            .collect::<Vec<_>>();
+        let protected = expand_glob(&pattern, &config);
+        let candidates = crate::clean::cache_candidates(&[cache_rule(&pattern, 0)], &config);
+        let parts: Vec<&OsStr> = pattern.components().map(|c| c.as_os_str()).collect();
+        let mut other_device = Vec::new();
+        let start = fs::symlink_metadata(dir.join("ide/vscode-a"))
+            .unwrap()
+            .dev();
+        walk(
+            PathBuf::new(),
+            &parts,
+            Some(start.wrapping_add(1)),
+            &Config::default(),
+            &mut other_device,
+        );
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            relative(&dir, found),
+            [
+                "ide/vscode-a/deep/CachedData",
+                "ide/vscode-a/keep/CachedData"
+            ],
+            "a symlink is never followed and never a match"
+        );
+        assert!(!protected.contains(&dir.join("ide/vscode-a/keep/CachedData")));
+        assert_eq!(
+            relative(&dir, candidates.into_iter().map(|c| c.path)),
+            ["ide/vscode-a/deep/CachedData"]
+        );
+        assert_eq!(
+            relative(&dir, other_device),
+            ["ide/vscode-a/CachedData"],
+            "only the zero-level match, without a descent into another device"
+        );
+    }
+
+    #[test]
+    fn overlapping_patterns_list_each_path_once() {
+        let dir = temp_dir("glob-overlap");
+        for path in [
+            "vscode-a/CachedData",
+            "vscode-a/User/profiles/p1/CachedData",
+            "vscode-b/CachedData",
+        ] {
+            fs::create_dir_all(dir.join(path)).unwrap();
+        }
+        let rule = Rule {
+            paths: [
+                "vscode-*/**/CachedData",
+                "vscode-a/CachedData",
+                "vscode-?/CachedData",
+                "vscode-*/User",
+            ]
+            .iter()
+            .map(|p| dir.join(p).display().to_string())
+            .collect(),
+            ..cache_rule(&dir, 0)
+        };
+
+        let found = rule.global_paths(&Config::default()).collect::<Vec<_>>();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            relative(&dir, found),
+            [
+                "vscode-a/CachedData",
+                "vscode-a/User",
+                "vscode-b/CachedData"
+            ]
+        );
     }
 
     #[test]
@@ -814,7 +1184,7 @@ mod tests {
                     .display()
                     .to_string();
             }
-            let mut found: Vec<_> = rule.global_paths().collect();
+            let mut found: Vec<_> = rule.global_paths(&Config::default()).collect();
             found.sort();
             let mut expected: Vec<_> = matches
                 .iter()

@@ -1315,10 +1315,10 @@ mod tests {
         std::fs::write(
             dir.join("config/rules.d/tmp.toml"),
             format!(
-                "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\", \"{}\", \"{}\"]\n",
+                "[[rule]]\nid = \"tmp-cache\"\nname = \"Tmp\"\nsafety = \"safe\"\npaths = [\"{}\", \"{}\"]\n\n[[rule]]\nid = \"tmp-sub\"\nname = \"Sub\"\nsafety = \"safe\"\npaths = [\"{}\"]\n",
                 cache.display(),
-                sub.display(),
-                other.display()
+                other.display(),
+                sub.display()
             ),
         )
         .unwrap();
