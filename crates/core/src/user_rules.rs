@@ -165,6 +165,7 @@ mod tests {
             dirs: vec!["zig-out".into()],
             paths: vec![],
             clean_cmd: None,
+            docs_url: None,
             restore: "zig build".into(),
             enabled: true,
             min_age_days: 0,

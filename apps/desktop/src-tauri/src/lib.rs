@@ -79,6 +79,12 @@ async fn reveal_path(app: State<'_, App>, path: String) -> Result<(), AppError> 
 
 #[tauri::command]
 #[specta::specta]
+async fn open_rule_docs(app: State<'_, App>, id: String) -> Result<(), AppError> {
+    blocking(&app, move |a| a.open_rule_docs(&id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn entry_at(app: State<'_, App>, path: String) -> Result<TreeEntry, AppError> {
     blocking(&app, move |a| a.entry_at(&path)).await
 }
@@ -298,6 +304,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             analysis,
             scan_diff,
             reveal_path,
+            open_rule_docs,
             list_folders,
             report_ui_state,
         ])

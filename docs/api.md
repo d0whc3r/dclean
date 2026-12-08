@@ -32,6 +32,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. |
 | `node_path` | `{ node: number }` | `PathCrumb[]` | The crumbs from the root to the node. |
 | `entry_at` | `{ path: string }` | `TreeEntry` | The entry of a path in the last scan (`~` expands). A path outside the last scan is an error. The Explorer opens `/explorer?path=` with it. |
+| `open_rule_docs` | `{ id: string }` | `null` | Opens the `docs_url` of a rule in the default browser: `open` on macOS and `xdg-open` on Linux. Only the URL of a loaded rule qualifies; a rule without `docs_url` is refused. With `dclean web`, the browser opens on the machine that runs the server, which is the local machine. |
 | `reveal_path` | `{ path: string }` | `null` | Shows a path in the file manager: `open -R` on macOS, and `xdg-open` on its parent folder on Linux. Only a path of the last scan or an exact global cache path qualifies. The app checks it again: a path that no longer exists or a symlink is refused, because the file manager would follow the link. It never runs the file and changes no selection or job. With `dclean web`, the window opens on the machine that runs the server, which is the local machine. |
 | `list_candidates` | none | `Candidate[]` | The cleanable artifacts of the last scan, largest first. A folder with a valid `CACHEDIR.TAG` that no other rule matches has the rule `cachedir-tag`, named "Tagged cache, no rule". A prunable worktree entry has the rule `git-worktree-prunable`, and a folder whose `.git` file points to a missing worktree entry has the rule `git-worktree-orphan` (report only). |
 | `list_caches` | none | `Candidate[]` | The global tool caches that exist, largest first. Measured on the first call after a scan, a rule switch, or an exclusion; later calls return the same result. |
@@ -67,7 +68,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 
 ## History store
 
-`history.db` is an SQLite database in the config folder, in WAL mode, so the app, `dclean web`, the CLI, and the MCP server can write at the same time. `PRAGMA user_version` holds the schema version; `crates/app/src/history.rs` migrates an older file when it opens it. When the file cannot open, the app writes the error to stderr and keeps the history of that run in memory.
+`history.db` is an SQLite database in the config folder, in WAL mode, so the app, `dclean web`, the CLI, and the MCP server can write at the same time. `PRAGMA user_version` holds the schema version of `crates/app/src/history.rs`. dclean keeps no history of another schema version: it deletes such a file, logs its path to stderr, and creates it again. When the file cannot open, the app writes the error to stderr and keeps the history of that run in memory.
 
 - `events`: one row for each cleanup: `at` (Unix seconds), `path`, `method`, `freed_bytes`, `ok`, `error`, `rule_id`, `ecosystem`, and `project`.
 - `scan_snapshots`: one row for each finished scan: `at`, `root`, `total_bytes`, `cleanable_bytes`, `candidates`, and `ecosystems` (a JSON object of the cleanable bytes for each ecosystem), `projects` (a JSON object that maps each project folder to `[cleanable bytes, newest mtime]`; the mtime is the newest of the project folder and its marker files, in Unix seconds), and `rules_hash` (the SHA-256 of the enabled rules and the protected and ignored folders of the scan; empty in a snapshot from before schema version 3). Snapshots hold totals only, no file names or contents, and dclean keeps every row.
@@ -119,9 +120,9 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `Unreadable { path, operation: 'read_dir' | 'metadata', reason: 'denied' | 'missing' | 'error' }`. `read_dir` is a folder that could not be listed, and `metadata` an entry whose size and type could not be read. `denied` is a permission error, and `missing` an entry that went away during the scan. dclean never raises its privileges: the UI and `dclean scan` tell the user to give Full Disk Access on macOS or read permission on Linux.
 - `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null }`
 - `PathCrumb { node, name }`
-- `Candidate { path, size, rule_id, rule_name, ecosystem, safety: 'safe' | 'caution' | 'dangerous', marker: string | null, clean_cmd: string | null, restore: string, project: string | null }`
-- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, keep_newest, command_only, origin: 'builtin' | 'override' | 'custom' | 'proposed' | 'package', file: string | null, found_bytes, found_count }`
-- `Rule { id, name, ecosystem, safety, markers, dirs, paths, clean_cmd, restore, enabled, min_age_days, min_size, keep_newest, command_only }`: the fields of a rule in a file in `rules.d`.
+- `Candidate { path, size, rule_id, rule_name, ecosystem, safety: 'safe' | 'caution' | 'dangerous', marker: string | null, clean_cmd: string | null, docs_url: string | null, restore: string, project: string | null }`
+- `RuleView { id, name, ecosystem, safety, kind: 'project' | 'cache', markers, dirs, paths, clean_cmd, docs_url, restore, enabled, min_age_days, min_size, keep_newest, command_only, origin: 'builtin' | 'override' | 'custom' | 'proposed' | 'package', file: string | null, found_bytes, found_count }`
+- `Rule { id, name, ecosystem, safety, markers, dirs, paths, clean_cmd, docs_url, restore, enabled, min_age_days, min_size, keep_newest, command_only }`: the fields of a rule in a file in `rules.d`.
 - `RuleTest { scanned, count, bytes, paths: { path, bytes }[] }`
 - `CleanResult { path, ok: boolean, freed_bytes, error: string | null }`
 - `CommandOutput { command, status: number | null, stdout, stderr }`
@@ -129,7 +130,7 @@ The names are the names of the Rust types; `bindings.ts` is the reference.
 - `DiskUsage { total_bytes, used_bytes, free_bytes, mount: string }`
 - `TrashStatus { bytes, items, accessible: boolean, dirs: string[] }`
 - `FolderList { path, parent: string | null, folders: Folder[] }` and `Folder { name, path, readable: boolean }`. `parent` is `null` at `/`; `readable` is `false` when dclean cannot list the folder.
-- `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean, error: string | null, rule_id, ecosystem, project: string | null }`
+- `HistoryEntry { at: string (RFC 3339), path, method: 'trash' | 'delete' | 'command', freed_bytes, ok: boolean, error: string | null, rule_id, ecosystem, project: string | null, safety: 'safe' | 'caution' | 'dangerous', command: string | null }`: `safety` is the safety level of the rule when the cleanup ran (`caution` for an app uninstall, `dangerous` for emptying the Trash), and `command` is the exact command of a cleanup by command
 - `ScanDiff { root, current_at: string \| null, previous_at: string \| null, reason: string \| null, caution: string \| null, total: Delta \| null, cleanable: Delta \| null, by_ecosystem: GroupDelta[], by_project: GroupDelta[] }`, `Delta { current, previous, change, percent: number \| null }`, and `GroupDelta { key, status: 'new' \| 'gone' \| 'grown' \| 'reduced' \| 'unchanged', delta: Delta }`. The times are RFC 3339.
 - `HistoryFilter { since?: number (Unix seconds), method?: 'trash' | 'delete' | 'command', ok?: boolean, limit?: number }`: each field is optional, and a missing or null field does not filter.
 - `JobRequest { path: string, action: 'trash' | 'delete' | 'command' | 'uninstall' | 'empty_trash' }`

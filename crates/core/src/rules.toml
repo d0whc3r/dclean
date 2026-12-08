@@ -19,6 +19,8 @@
 # project folder (the parent of the artifact), a global rule in the home folder.
 # command_only = true: dclean cleans only with clean_cmd and never moves or deletes
 # the folder by path. Without clean_cmd, the rule only reports the folder.
+# docs_url: the official page of the tool that documents clean_cmd. Every built-in
+# rule with a clean_cmd has one.
 # min_age_days: skip a candidate modified fewer than this many days ago (the newest
 # mtime of the folder and of its marker). Default 0.
 # min_size: skip a candidate smaller than this many bytes. Default 0.
@@ -47,6 +49,7 @@ safety = "safe"
 markers = ["Cargo.toml"]
 dirs = ["target", ".xwin-cache"]
 clean_cmd = "cargo clean"
+docs_url = "https://doc.rust-lang.org/cargo/commands/cargo-clean.html"
 restore = "The next cargo build compiles it again. A full rebuild can take minutes."
 
 [[rule]]
@@ -110,6 +113,7 @@ safety = "safe"
 markers = ["pom.xml"]
 dirs = ["target"]
 clean_cmd = "mvn clean"
+docs_url = "https://maven.apache.org/plugins/maven-clean-plugin/clean-mojo.html"
 restore = "The next Maven build compiles it again."
 
 [[rule]]
@@ -120,6 +124,7 @@ safety = "safe"
 markers = ["build.gradle", "build.gradle.kts"]
 dirs = ["build", ".gradle"]
 clean_cmd = "gradle clean"
+docs_url = "https://docs.gradle.org/current/userguide/base_plugin.html#sec:base_tasks"
 restore = "The next Gradle build compiles it again."
 
 [[rule]]
@@ -148,6 +153,7 @@ safety = "safe"
 markers = ["*.csproj", "*.fsproj"]
 dirs = ["bin", "obj"]
 clean_cmd = "dotnet clean"
+docs_url = "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-clean"
 restore = "The next dotnet build compiles it again."
 
 [[rule]]
@@ -176,6 +182,7 @@ safety = "safe"
 markers = ["pubspec.yaml"]
 dirs = ["build", ".dart_tool"]
 clean_cmd = "flutter clean"
+docs_url = "https://docs.flutter.dev/reference/flutter-cli"
 restore = "flutter pub get and the next build create it again."
 
 [[rule]]
@@ -266,6 +273,7 @@ ecosystem = "js"
 safety = "safe"
 paths = ["~/.npm/_cacache"]
 clean_cmd = "npm cache clean --force"
+docs_url = "https://docs.npmjs.com/cli/commands/npm-cache"
 restore = "npm downloads packages again on the next install."
 
 [[rule]]
@@ -275,6 +283,7 @@ ecosystem = "js"
 safety = "caution"
 paths = ["~/Library/pnpm/store", "~/.local/share/pnpm/store"]
 clean_cmd = "pnpm store prune"
+docs_url = "https://pnpm.io/cli/store#prune"
 restore = "pnpm store prune removes only packages that no project uses. Deleting the whole store makes every project download again."
 
 [[rule]]
@@ -284,6 +293,7 @@ ecosystem = "js"
 safety = "safe"
 paths = ["~/Library/Caches/Yarn", "~/.cache/yarn"]
 clean_cmd = "yarn cache clean"
+docs_url = "https://classic.yarnpkg.com/en/docs/cli/cache"
 restore = "Yarn downloads packages again on the next install."
 
 [[rule]]
@@ -293,6 +303,7 @@ ecosystem = "go"
 safety = "safe"
 paths = ["~/Library/Caches/go-build", "~/.cache/go-build"]
 clean_cmd = "go clean -cache"
+docs_url = "https://pkg.go.dev/cmd/go#hdr-Remove_object_files_and_cached_files"
 restore = "Go compiles packages again on the next build."
 
 [[rule]]
@@ -302,6 +313,7 @@ ecosystem = "go"
 safety = "caution"
 paths = ["~/go/pkg/mod"]
 clean_cmd = "go clean -modcache"
+docs_url = "https://pkg.go.dev/cmd/go#hdr-Remove_object_files_and_cached_files"
 restore = "Go downloads every module again. Offline builds fail until it does."
 
 [[rule]]
@@ -319,6 +331,7 @@ ecosystem = "python"
 safety = "safe"
 paths = ["~/Library/Caches/pip", "~/.cache/pip"]
 clean_cmd = "pip cache purge"
+docs_url = "https://pip.pypa.io/en/stable/cli/pip_cache/"
 restore = "pip downloads packages again on the next install."
 
 [[rule]]
@@ -328,6 +341,7 @@ ecosystem = "python"
 safety = "safe"
 paths = ["~/.cache/uv"]
 clean_cmd = "uv cache clean"
+docs_url = "https://docs.astral.sh/uv/reference/cli/#uv-cache-clean"
 restore = "uv downloads packages again on the next install."
 
 [[rule]]
@@ -337,6 +351,7 @@ ecosystem = "brew"
 safety = "safe"
 paths = ["~/Library/Caches/Homebrew", "~/.cache/Homebrew"]
 clean_cmd = "brew cleanup"
+docs_url = "https://docs.brew.sh/Manpage#cleanup-options-formulacask-"
 restore = "brew cleanup removes old downloads and versions. Installed tools stay."
 
 [[rule]]
@@ -370,6 +385,7 @@ ecosystem = "apple"
 safety = "safe"
 paths = ["~/Library/Caches/CocoaPods"]
 clean_cmd = "pod cache clean --all"
+docs_url = "https://guides.cocoapods.org/terminal/commands.html#pod_cache_clean"
 restore = "CocoaPods downloads pods again on the next install."
 
 [[rule]]
@@ -395,6 +411,7 @@ ecosystem = "apple"
 safety = "caution"
 paths = ["~/.pub-cache"]
 clean_cmd = "dart pub cache clean"
+docs_url = "https://dart.dev/tools/pub/cmd/pub-cache"
 restore = "pub downloads packages again on the next get."
 
 [[rule]]
@@ -438,6 +455,7 @@ ecosystem = "containers"
 safety = "safe"
 paths = ["~/.local/share/docker"]
 clean_cmd = "docker system prune --force"
+docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
 command_only = true
 restore = "docker system prune removes stopped containers, unused networks, dangling images, and unused build cache. Images download again when you pull them. Volumes stay. The Docker daemon must run."
 
@@ -448,6 +466,7 @@ ecosystem = "containers"
 safety = "safe"
 paths = ["~/.local/share/docker/buildkit"]
 clean_cmd = "docker buildx prune --force"
+docs_url = "https://docs.docker.com/reference/cli/docker/buildx/prune/"
 command_only = true
 restore = "The next docker build runs every step again. The Docker daemon must run."
 
@@ -459,6 +478,7 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/Library/Containers/com.docker.docker/Data/vms/0/data", "~/.docker/desktop/vms/0/data"]
 clean_cmd = "docker system prune --force"
+docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
 command_only = true
 enabled = false
 restore = "The disk image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path. Docker Desktop must run."
@@ -471,6 +491,7 @@ safety = "caution"
 markers = ["HEAD"]
 dirs = ["lfs"]
 clean_cmd = "git lfs prune"
+docs_url = "https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-prune.adoc"
 command_only = true
 min_size = 104857600
 restore = "git lfs prune removes only old local LFS files that a remote has. Git LFS downloads them again when you check out an old commit. Skip a repo that shares lfs.storage with other repos."
@@ -483,6 +504,7 @@ safety = "caution"
 markers = ["HEAD"]
 dirs = ["objects"]
 clean_cmd = "git maintenance run --task=gc"
+docs_url = "https://git-scm.com/docs/git-maintenance"
 command_only = true
 min_size = 1073741824
 restore = "git maintenance packs the objects and removes unreachable ones. No commit that a branch, tag, or reflog keeps is lost."
@@ -499,6 +521,7 @@ ecosystem = "git"
 safety = "safe"
 markers = ["gitdir"]
 clean_cmd = "git worktree prune"
+docs_url = "https://git-scm.com/docs/git-worktree"
 command_only = true
 restore = "The folder of this worktree is gone. git worktree prune removes the entry in the main repo; its branch and commits stay."
 
@@ -521,6 +544,7 @@ ecosystem = "containers"
 safety = "safe"
 paths = ["~/.local/share/containers/storage"]
 clean_cmd = "podman system prune --force"
+docs_url = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html"
 command_only = true
 restore = "podman system prune removes stopped containers, unused networks, dangling images, and build cache. Volumes stay."
 
@@ -532,6 +556,7 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/.local/share/containers/podman/machine"]
 clean_cmd = "podman machine reset --force"
+docs_url = "https://docs.podman.io/en/latest/markdown/podman-machine-reset.1.html"
 command_only = true
 enabled = false
 restore = "Every Podman machine, with its images, containers, and volumes, is lost. You must run podman machine init again."
@@ -543,6 +568,7 @@ ecosystem = "containers"
 safety = "safe"
 paths = ["~/.colima"]
 clean_cmd = "docker system prune --force && colima ssh -- sudo fstrim -a"
+docs_url = "https://colima.run/docs/faq/"
 command_only = true
 restore = "docker system prune removes unused objects in the VM, and fstrim gives the free space back to the host. Volumes stay. Colima must run."
 
@@ -554,6 +580,7 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"]
 clean_cmd = "docker system prune --force"
+docs_url = "https://docs.orbstack.dev/docker/"
 command_only = true
 enabled = false
 restore = "The data image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path."
@@ -565,6 +592,7 @@ ecosystem = "containers"
 safety = "safe"
 paths = ["~/Library/Caches/lima", "~/.cache/lima"]
 clean_cmd = "limactl prune"
+docs_url = "https://lima-vm.io/docs/reference/limactl_prune/"
 restore = "Lima downloads the VM images again when it creates an instance."
 
 # unconfirmed: https://lima-vm.io/docs/
@@ -586,6 +614,7 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/Library/Application Support/rancher-desktop", "~/.local/share/rancher-desktop"]
 clean_cmd = "docker system prune --force"
+docs_url = "https://docs.rancherdesktop.io/ui/preferences/container-engine/general/"
 command_only = true
 enabled = false
 restore = "The folder holds the VM. dclean only runs docker system prune in it; a Factory Reset deletes everything."
@@ -597,6 +626,7 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/.minikube"]
 clean_cmd = "minikube delete --all"
+docs_url = "https://minikube.sigs.k8s.io/docs/commands/delete/"
 command_only = true
 restore = "Every minikube cluster and its state is lost. minikube start creates a new cluster."
 
@@ -607,6 +637,7 @@ ecosystem = "containers"
 safety = "caution"
 paths = ["~/.vagrant.d/boxes"]
 clean_cmd = "vagrant box prune"
+docs_url = "https://developer.hashicorp.com/vagrant/docs/cli/box"
 command_only = true
 restore = "vagrant box prune removes old versions of each box. Vagrant downloads a box again when a Vagrantfile needs it."
 
@@ -639,7 +670,8 @@ name = "Tart image cache"
 ecosystem = "containers"
 safety = "caution"
 paths = ["~/.tart/cache/OCIs"]
-clean_cmd = "tart prune"
+clean_cmd = "tart prune --older-than=30"
+docs_url = "https://github.com/cirruslabs/tart/blob/main/Sources/tart/Commands/Prune.swift"
 command_only = true
 enabled = false
 restore = "Tart downloads the images again when you clone a VM from them."
@@ -662,6 +694,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/nix/store"]
 clean_cmd = "nix-collect-garbage"
+docs_url = "https://nix.dev/manual/nix/latest/command-ref/nix-collect-garbage"
 command_only = true
 restore = "nix-collect-garbage removes store paths that no root keeps. Never delete the store by path."
 
@@ -675,6 +708,7 @@ ecosystem = "js"
 safety = "safe"
 paths = ["~/.bun/install/cache"]
 clean_cmd = "bun pm cache rm"
+docs_url = "https://bun.com/docs/cli/pm"
 enabled = false
 restore = "bun downloads packages again on the next install."
 
@@ -685,6 +719,7 @@ ecosystem = "js"
 safety = "safe"
 paths = ["~/Library/Caches/deno", "~/.cache/deno"]
 clean_cmd = "deno clean"
+docs_url = "https://docs.deno.com/runtime/reference/cli/clean/"
 restore = "Deno downloads and compiles the modules again on the next run."
 
 # unconfirmed: https://yarnpkg.com/cli/cache/clean
@@ -695,6 +730,7 @@ ecosystem = "js"
 safety = "safe"
 paths = ["~/.yarn/berry/cache"]
 clean_cmd = "yarn cache clean --all"
+docs_url = "https://yarnpkg.com/cli/cache/clean"
 enabled = false
 restore = "Yarn downloads packages again on the next install."
 
@@ -717,6 +753,7 @@ safety = "safe"
 markers = ["nx.json"]
 dirs = [".nx"]
 clean_cmd = "nx reset"
+docs_url = "https://nx.dev/docs/reference/nx-commands"
 enabled = false
 restore = "Nx runs the tasks again and fills the cache."
 
@@ -758,6 +795,7 @@ ecosystem = "js"
 safety = "safe"
 paths = ["~/Library/Caches/Cypress", "~/.cache/Cypress"]
 clean_cmd = "cypress cache prune"
+docs_url = "https://docs.cypress.io/app/references/command-line"
 enabled = false
 restore = "cypress cache prune keeps the current version. Cypress downloads a removed version again on install."
 
@@ -820,6 +858,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["~/.ccache", "~/Library/Caches/ccache", "~/.cache/ccache"]
 clean_cmd = "ccache --clear"
+docs_url = "https://ccache.dev/manual/latest.html"
 restore = "The next C and C++ builds compile again and fill the cache."
 
 # unconfirmed: https://github.com/bazelbuild/bazelisk
@@ -841,6 +880,7 @@ safety = "safe"
 markers = [".buckconfig"]
 dirs = ["buck-out"]
 clean_cmd = "buck2 clean"
+docs_url = "https://buck2.build/docs/users/commands/clean/"
 enabled = false
 restore = "The next buck2 build compiles it again."
 
@@ -872,6 +912,7 @@ ecosystem = "python"
 safety = "safe"
 paths = ["~/miniconda3/pkgs", "~/miniforge3/pkgs", "~/.conda/pkgs"]
 clean_cmd = "conda clean --all --yes"
+docs_url = "https://docs.conda.io/projects/conda/en/stable/commands/clean.html"
 command_only = true
 restore = "conda clean removes tarballs, the index cache, and unused packages. Environments stay."
 
@@ -931,6 +972,7 @@ ecosystem = "python"
 safety = "caution"
 paths = ["~/Library/Caches/hatch", "~/.cache/hatch"]
 clean_cmd = "hatch env prune"
+docs_url = "https://hatch.pypa.io/latest/cli/reference/"
 enabled = false
 restore = "Hatch creates the environments again on the next run."
 
@@ -942,6 +984,7 @@ ecosystem = "python"
 safety = "safe"
 paths = ["~/Library/Caches/pdm", "~/.cache/pdm"]
 clean_cmd = "pdm cache clear"
+docs_url = "https://pdm-project.org/latest/reference/cli/"
 enabled = false
 restore = "PDM downloads packages again on the next install."
 
@@ -952,6 +995,7 @@ ecosystem = "python"
 safety = "safe"
 paths = ["~/.cache/pre-commit"]
 clean_cmd = "pre-commit gc"
+docs_url = "https://pre-commit.com/"
 restore = "pre-commit gc removes repos that no config uses. pre-commit installs a hook again on the next run."
 
 # unconfirmed: https://pytorch.org/docs/stable/hub.html
@@ -1005,6 +1049,7 @@ ecosystem = "ruby"
 safety = "caution"
 paths = ["~/.rvm/archives"]
 clean_cmd = "rvm cleanup all"
+docs_url = "https://rvm.io/rvm/cli"
 enabled = false
 restore = "rvm downloads the archives again when it installs a Ruby."
 
@@ -1016,6 +1061,7 @@ ecosystem = "ruby"
 safety = "caution"
 paths = ["~/.gem", "~/.bundle/cache"]
 clean_cmd = "gem cleanup"
+docs_url = "https://guides.rubygems.org/command-reference/#gem-cleanup"
 command_only = true
 enabled = false
 restore = "gem cleanup removes old versions of installed gems. Bundler installs a removed gem again."
@@ -1027,6 +1073,7 @@ ecosystem = "system"
 safety = "caution"
 paths = ["~/.local/share/mise/installs", "~/.cache/mise"]
 clean_cmd = "mise prune --tools"
+docs_url = "https://mise.jdx.dev/cli/prune.html"
 command_only = true
 restore = "mise prune removes tool versions that no config uses. mise installs a version again when a config needs it."
 
@@ -1154,6 +1201,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["~/.opam"]
 clean_cmd = "opam clean --download-cache --logs --repo-cache"
+docs_url = "https://opam.ocaml.org/doc/man/opam-clean.html"
 command_only = true
 enabled = false
 restore = "opam clean removes downloads, logs, and the repo cache. Switches stay."
@@ -1165,6 +1213,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["~/.ghcup/cache"]
 clean_cmd = "ghcup gc --cache"
+docs_url = "https://www.haskell.org/ghcup/guide/"
 restore = "ghcup downloads the files again when it installs a tool."
 
 # unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
@@ -1185,6 +1234,7 @@ ecosystem = "system"
 safety = "caution"
 paths = ["~/.julia/packages", "~/.julia/artifacts"]
 clean_cmd = "julia -e 'using Pkg; Pkg.gc()'"
+docs_url = "https://pkgdocs.julialang.org/v1/api/#Pkg.gc"
 command_only = true
 enabled = false
 restore = "Pkg.gc() removes packages and artifacts that no environment uses."
@@ -1208,6 +1258,7 @@ ecosystem = "cloud"
 safety = "caution"
 paths = ["~/.aws/sso/cache"]
 clean_cmd = "aws sso logout"
+docs_url = "https://docs.aws.amazon.com/cli/latest/reference/sso/logout.html"
 restore = "You must log in again with aws sso login. ~/.aws/config stays."
 
 [[rule]]
@@ -1217,6 +1268,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/log/journal"]
 clean_cmd = "journalctl --vacuum-time=30d"
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/journalctl.html"
 command_only = true
 restore = "journalctl removes journal files older than 30 days. Without root it can remove only your own files."
 
@@ -1327,6 +1379,7 @@ ecosystem = "apple"
 safety = "safe"
 paths = ["~/Library/Developer/CoreSimulator/Devices"]
 clean_cmd = "xcrun simctl delete unavailable"
+docs_url = "https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device"
 command_only = true
 enabled = false
 restore = "xcrun simctl delete unavailable removes only devices whose runtime is gone."
@@ -1405,7 +1458,8 @@ name = "Pulumi plugins"
 ecosystem = "cloud"
 safety = "caution"
 paths = ["~/.pulumi/plugins"]
-clean_cmd = "pulumi plugin rm --all"
+clean_cmd = "pulumi plugin rm --all --yes"
+docs_url = "https://www.pulumi.com/docs/iac/cli/commands/pulumi_plugin_rm/"
 command_only = true
 enabled = false
 restore = "Pulumi downloads the plugins again on the next run. Credentials and local state stay."
@@ -1677,6 +1731,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/lib/systemd/coredump"]
 clean_cmd = "systemd-tmpfiles --clean"
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/systemd-tmpfiles.html"
 command_only = true
 enabled = false
 restore = "Core dumps do not come back. The command needs root."
@@ -1689,6 +1744,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/cache/apt/archives"]
 clean_cmd = "sudo apt-get clean"
+docs_url = "https://manpages.debian.org/stable/apt/apt-get.8.en.html"
 command_only = true
 enabled = false
 restore = "apt downloads packages again when it installs them. The command needs root."
@@ -1701,6 +1757,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/cache/dnf"]
 clean_cmd = "sudo dnf clean all"
+docs_url = "https://dnf5.readthedocs.io/en/latest/dnf5.1.html"
 command_only = true
 enabled = false
 restore = "dnf downloads metadata and packages again. The command needs root."
@@ -1713,6 +1770,7 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/cache/pacman/pkg"]
 clean_cmd = "paccache -r"
+docs_url = "https://man.archlinux.org/man/paccache.8"
 command_only = true
 enabled = false
 restore = "paccache -r keeps the three newest versions of each package. The command needs root."
@@ -1724,7 +1782,8 @@ name = "Unused Flatpak runtimes"
 ecosystem = "system"
 safety = "safe"
 paths = ["~/.local/share/flatpak", "/var/lib/flatpak"]
-clean_cmd = "flatpak uninstall --unused"
+clean_cmd = "flatpak uninstall --unused -y"
+docs_url = "https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-uninstall"
 command_only = true
 enabled = false
 restore = "flatpak uninstall --unused removes runtimes that no app uses."

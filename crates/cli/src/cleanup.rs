@@ -265,6 +265,7 @@ mod tests {
             safety,
             marker: None,
             clean_cmd: None,
+            docs_url: None,
             restore: "rebuild".into(),
             project: Path::new(path)
                 .parent()

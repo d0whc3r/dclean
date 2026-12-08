@@ -342,6 +342,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "save_rule" => reply(app.save_rule(&args::<RuleArgs>(value)?.rule)?),
         "delete_rule" => reply(app.delete_rule(&args::<RuleIdArgs>(value)?.id)?),
+        "open_rule_docs" => reply(app.open_rule_docs(&args::<RuleIdArgs>(value)?.id)?),
         "approve_rule" => reply(app.approve_rule(&args::<RuleIdArgs>(value)?.id)?),
         "test_rule" => reply(app.test_rule(&args::<RuleArgs>(value)?.rule)?),
         "export_rule" => reply(app.export_rule(&args::<RuleIdArgs>(value)?.id)?),
@@ -489,6 +490,24 @@ mod tests {
         ] {
             assert_eq!(
                 status(post("reveal_path", "localhost:4321", Some(TOKEN), body)).await,
+                code,
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn open_rule_docs_refuses_a_rule_without_docs_url() {
+        for (body, code) in [
+            (r#"{"id":"node"}"#, StatusCode::INTERNAL_SERVER_ERROR),
+            (
+                r#"{"id":"no-such-rule"}"#,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            ("", StatusCode::BAD_REQUEST),
+        ] {
+            assert_eq!(
+                status(post("open_rule_docs", "localhost:4321", Some(TOKEN), body)).await,
                 code,
                 "{body}"
             );

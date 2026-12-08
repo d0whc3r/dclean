@@ -780,12 +780,14 @@ fn main() -> Result<()> {
             }
             for h in history {
                 println!(
-                    "{}  {:<7} {:>10}  {}  {}",
+                    "{}  {:<7} {:>10}  {:<6}  {:<9}  {}{}",
                     h.at,
                     format!("{:?}", h.method).to_lowercase(),
                     format_size(h.freed_bytes),
                     if h.ok { "ok" } else { "failed" },
-                    h.path
+                    format!("{:?}", h.safety).to_lowercase(),
+                    h.path,
+                    h.command.map(|c| format!("  $ {c}")).unwrap_or_default()
                 );
             }
         }

@@ -18,6 +18,7 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     safety: 'safe',
     marker: 'package.json',
     clean_cmd: null,
+    docs_url: null,
     restore: 'npm install',
     project: path.replace(/\/[^/]+$/u, ''),
     ...extra,
@@ -32,6 +33,7 @@ describe('SelectionBar', () => {
         rule_name: 'Cargo',
         ecosystem: 'rust',
         clean_cmd: 'cargo clean',
+        docs_url: null,
         safety: 'safe',
       }),
       candidate('/p/web/.next', {

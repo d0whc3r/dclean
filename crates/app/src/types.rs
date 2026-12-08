@@ -85,6 +85,8 @@ pub struct Candidate {
     pub safety: Safety,
     pub marker: Option<String>,
     pub clean_cmd: Option<String>,
+    /// The official page of the tool that documents `clean_cmd`.
+    pub docs_url: Option<String>,
     pub restore: String,
     /// The project folder of a project candidate; null for a global cache.
     pub project: Option<String>,
@@ -108,6 +110,7 @@ pub struct RuleView {
     pub dirs: Vec<String>,
     pub paths: Vec<String>,
     pub clean_cmd: Option<String>,
+    pub docs_url: Option<String>,
     pub restore: String,
     pub enabled: bool,
     pub min_age_days: u32,
@@ -196,6 +199,10 @@ pub struct HistoryEntry {
     pub ecosystem: String,
     /// The project folder of a project candidate; null for a global cache.
     pub project: Option<String>,
+    /// The safety level of the rule when the cleanup ran.
+    pub safety: Safety,
+    /// The exact command of a cleanup by command; null for the Trash and delete.
+    pub command: Option<String>,
 }
 
 /// The filters of `history`. A missing or null field does not filter.

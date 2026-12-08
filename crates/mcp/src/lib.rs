@@ -243,6 +243,7 @@ impl Server {
             dirs: args.dirs,
             paths: args.paths,
             clean_cmd: args.clean_cmd,
+            docs_url: None,
             restore: args.restore,
             enabled: false,
             min_age_days: 0,

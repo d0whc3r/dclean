@@ -1438,6 +1438,7 @@ pub(crate) mod tests {
             safety: Safety::Safe,
             marker: None,
             clean_cmd: cmd.map(Into::into),
+            docs_url: None,
             restore: "npm install".into(),
             project: None,
         }
@@ -1482,6 +1483,7 @@ pub(crate) mod tests {
             dirs: vec!["node_modules".into()],
             paths: Vec::new(),
             clean_cmd: None,
+            docs_url: None,
             restore: "npm install".into(),
             enabled,
             min_age_days: 0,
@@ -2089,6 +2091,7 @@ pub(crate) mod tests {
             safety: Safety::Caution,
             marker: Some("next.config.js".into()),
             clean_cmd: None,
+            docs_url: None,
             restore: "next build".into(),
             project: Some("/home/u/code/dclean".into()),
         });

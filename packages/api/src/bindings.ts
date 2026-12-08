@@ -38,6 +38,7 @@ export const commands = {
 	analysis: (filter: AnalysisFilter | null, options?: InvokeOptions) => typedError<Analysis, AppError>(__TAURI_INVOKE("analysis", { filter }, options)),
 	scanDiff: (root: string | null, options?: InvokeOptions) => typedError<ScanDiff, AppError>(__TAURI_INVOKE("scan_diff", { root }, options)),
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
+	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 };
@@ -115,6 +116,8 @@ export type Candidate = {
 	safety: Safety,
 	marker: string | null,
 	clean_cmd: string | null,
+	/**  The official page of the tool that documents `clean_cmd`. */
+	docs_url: string | null,
 	restore: string,
 	/**  The project folder of a project candidate; null for a global cache. */
 	project: string | null,
@@ -280,6 +283,10 @@ export type HistoryEntry = {
 	ecosystem: string,
 	/**  The project folder of a project candidate; null for a global cache. */
 	project: string | null,
+	/**  The safety level of the rule when the cleanup ran. */
+	safety: Safety,
+	/**  The exact command of a cleanup by command; null for the Trash and delete. */
+	command: string | null,
 };
 
 /**  The filters of `history`. A missing or null field does not filter. */
@@ -424,6 +431,8 @@ export type Rule = {
 	 */
 	paths?: string[],
 	clean_cmd: string | null,
+	/**  The official page of the tool that documents `clean_cmd`. */
+	docs_url?: string | null,
 	/**  How the content comes back after a cleanup, shown to the user. */
 	restore?: string,
 	/**  A rule file can ship a rule switched off, for example a rule proposed by an AI client. */
@@ -493,6 +502,7 @@ export type RuleView = {
 	dirs: string[],
 	paths: string[],
 	clean_cmd: string | null,
+	docs_url: string | null,
 	restore: string,
 	enabled: boolean,
 	min_age_days: number,

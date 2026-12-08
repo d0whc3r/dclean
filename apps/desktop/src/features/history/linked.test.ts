@@ -14,6 +14,8 @@ function entry(path: string, rule_id: string, ok: boolean): HistoryEntry {
     rule_id,
     ecosystem: 'node',
     project: null,
+    safety: 'safe',
+    command: null,
   }
 }
 

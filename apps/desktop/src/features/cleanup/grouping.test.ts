@@ -22,6 +22,7 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     safety: 'safe',
     marker: 'package.json',
     clean_cmd: null,
+    docs_url: null,
     restore: 'npm install',
     project: path.replace(/\/[^/]+$/u, ''),
     ...extra,
@@ -42,6 +43,7 @@ const ITEMS: Candidate[] = [
     rule_name: 'Cargo',
     ecosystem: 'rust',
     clean_cmd: 'cargo clean',
+    docs_url: null,
   }),
   candidate('/Users/dev/work/api/node_modules', { size: 200 }),
 ]

@@ -38,6 +38,9 @@ pub struct Rule {
     #[serde(default)]
     pub paths: Vec<String>,
     pub clean_cmd: Option<String>,
+    /// The official page of the tool that documents `clean_cmd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs_url: Option<String>,
     /// How the content comes back after a cleanup, shown to the user.
     #[serde(default)]
     pub restore: String,
@@ -170,6 +173,13 @@ impl Rule {
         }
         if self.clean_cmd.as_ref().is_some_and(|c| c.trim().is_empty()) {
             return fail("the clean command is empty".into());
+        }
+        if self
+            .docs_url
+            .as_ref()
+            .is_some_and(|u| !u.starts_with("https://"))
+        {
+            return fail("the docs_url is not an https:// link".into());
         }
         Ok(())
     }
@@ -860,6 +870,41 @@ enabled = false
         assert!(
             twice_error.contains("team@1.0.0/bazel.toml"),
             "{twice_error}"
+        );
+    }
+
+    #[test]
+    fn builtin_rules_document_their_command_and_restore() {
+        for rule in builtin_rules() {
+            assert!(
+                !rule.restore.trim().is_empty(),
+                "{} has no restore",
+                rule.id
+            );
+            if rule.clean_cmd.is_some() {
+                assert!(
+                    rule.docs_url.is_some(),
+                    "{} has a clean_cmd without docs_url",
+                    rule.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_rules_validate_refuses_a_docs_url_without_https() {
+        let rule = Rule {
+            docs_url: Some("http://example.com/clean".into()),
+            ..builtin_rules()
+                .into_iter()
+                .find(|r| r.id == "cargo")
+                .unwrap()
+        };
+        assert!(
+            rule.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("docs_url")
         );
     }
 

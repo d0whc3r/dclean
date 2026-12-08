@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{MutexGuard, PoisonError};
 
-use dclean_core::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
+use dclean_core::{Safety, TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 
 use crate::jobs::Outcome;
 use crate::{App, HistoryMethod, JobState, history};
@@ -75,6 +75,9 @@ impl App {
             rule_id: "trash",
             ecosystem: "trash",
             project: None,
+            // Emptying the Trash deletes for good.
+            safety: Safety::Dangerous,
+            command: None,
         });
         let state = if error.is_none() {
             JobState::Done

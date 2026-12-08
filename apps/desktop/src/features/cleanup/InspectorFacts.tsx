@@ -1,8 +1,9 @@
-import type { Candidate } from '@dclean/api'
+import { api, type Candidate } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@dclean/ui/components/tooltip'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
-import { Copy } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
+import { BookOpen, Copy } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -42,6 +43,30 @@ function CleanCommand({ command }: { command: string }) {
   )
 }
 
+/** Opens the official page of the clean command of `ruleId` in the browser. */
+function CommandDocs({ ruleId }: { ruleId: string }) {
+  const open = useMutation({ mutationFn: () => api.openRuleDocs(ruleId) })
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="justify-self-start"
+        disabled={open.isPending}
+        onClick={() => open.mutate()}
+      >
+        <BookOpen aria-hidden="true" />
+        Documentation of the command
+      </Button>
+      {open.error !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {open.error.message}
+        </p>
+      )}
+    </>
+  )
+}
+
 /** What the inspected item is, how safe it is, how it comes back, and its clean command. */
 export function InspectorFacts({ candidate }: { candidate: Candidate }) {
   const project = candidate.project === null ? null : splitPath(candidate.project).name
@@ -64,7 +89,10 @@ export function InspectorFacts({ candidate }: { candidate: Candidate }) {
       <Fact term="How it comes back">{candidate.restore}</Fact>
       {candidate.clean_cmd !== null && (
         <Fact term="Official clean command">
-          <CleanCommand command={candidate.clean_cmd} />
+          <span className="grid gap-1">
+            <CleanCommand command={candidate.clean_cmd} />
+            {candidate.docs_url !== null && <CommandDocs ruleId={candidate.rule_id} />}
+          </span>
         </Fact>
       )}
     </dl>

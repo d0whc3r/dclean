@@ -283,8 +283,8 @@ mod tests {
         error: Option<&str>,
     ) {
         db.execute(
-            "INSERT INTO events (at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project)
-             VALUES (?1, ?2, 'trash', ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO events (at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project, safety)
+             VALUES (?1, ?2, 'trash', ?3, ?4, ?5, ?6, ?7, ?8, 'safe')",
             params![at, format!("{project}/out"), bytes, error.is_none(), error, rule, eco, project],
         )
         .unwrap();
@@ -292,8 +292,8 @@ mod tests {
 
     fn snapshot(db: &Connection, at: u64, root: &str, projects: &str) {
         db.execute(
-            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects)
-             VALUES (?1, ?2, 0, 0, 0, '{}', ?3)",
+            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash)
+             VALUES (?1, ?2, 0, 0, 0, '{}', ?3, '')",
             params![at, root, projects],
         )
         .unwrap();

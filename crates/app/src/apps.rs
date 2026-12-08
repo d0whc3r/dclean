@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use dclean_apps::{AppSize, InstalledApp, Plan, find_app};
+use dclean_core::Safety;
 
 use crate::jobs::Outcome;
 use crate::{App, AppError, HistoryMethod, JobState, history};
@@ -92,6 +93,9 @@ impl App {
             rule_id: &plan.app.id,
             ecosystem: "app",
             project: None,
+            // An app moves to the Trash, and a reinstall brings it back.
+            safety: Safety::Caution,
+            command: None,
         });
         let state = if error.is_none() {
             JobState::Done

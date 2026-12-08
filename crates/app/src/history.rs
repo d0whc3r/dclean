@@ -12,11 +12,15 @@ use rusqlite::{Connection, params};
 mod analysis;
 mod diff;
 
+use dclean_core::Safety;
+
 use crate::{HistoryEntry, HistoryFilter, HistoryMethod, rfc3339};
 
-/// Each entry migrates the schema from version `index` to `index + 1`. Append, never edit.
-const MIGRATIONS: &[&str] = &[
-    "
+/// The version of [`SCHEMA`] in `user_version`. Raise it on each change of the schema: dclean
+/// deletes a history.db with another version and creates it again.
+const SCHEMA_VERSION: usize = 4;
+
+const SCHEMA: &str = "
     CREATE TABLE events (
         id INTEGER PRIMARY KEY,
         at INTEGER NOT NULL,
@@ -27,7 +31,9 @@ const MIGRATIONS: &[&str] = &[
         error TEXT,
         rule_id TEXT NOT NULL,
         ecosystem TEXT NOT NULL,
-        project TEXT
+        project TEXT,
+        safety TEXT NOT NULL CHECK (safety IN ('safe', 'caution', 'dangerous')),
+        command TEXT
     );
     CREATE INDEX events_at ON events (at);
     CREATE TABLE scan_snapshots (
@@ -37,17 +43,12 @@ const MIGRATIONS: &[&str] = &[
         total_bytes INTEGER NOT NULL,
         cleanable_bytes INTEGER NOT NULL,
         candidates INTEGER NOT NULL,
-        ecosystems TEXT NOT NULL
+        ecosystems TEXT NOT NULL,
+        projects TEXT NOT NULL,
+        rules_hash TEXT NOT NULL
     );
     CREATE INDEX scan_snapshots_root_at ON scan_snapshots (root, at);
-",
-    "
-    ALTER TABLE scan_snapshots ADD COLUMN projects TEXT NOT NULL DEFAULT '{}';
-",
-    "
-    ALTER TABLE scan_snapshots ADD COLUMN rules_hash TEXT NOT NULL DEFAULT '';
-",
-];
+";
 
 /// One cleanup to record.
 pub(crate) struct Cleanup<'a> {
@@ -58,6 +59,9 @@ pub(crate) struct Cleanup<'a> {
     pub rule_id: &'a str,
     pub ecosystem: &'a str,
     pub project: Option<&'a str>,
+    pub safety: Safety,
+    /// The exact command of a cleanup by command.
+    pub command: Option<&'a str>,
 }
 
 /// One finished scan to record.
@@ -92,6 +96,7 @@ impl Store {
         let db = std::fs::create_dir_all(dir)
             .map_err(|e| e.to_string())
             .and_then(|()| {
+                replace_other_version(&file)?;
                 Connection::open(&file)
                     .and_then(|c| prepare(c, true))
                     .map_err(|e| e.to_string())
@@ -111,8 +116,8 @@ impl Store {
     pub fn record(&self, c: &Cleanup<'_>) {
         let Some(db) = &self.db else { return };
         let result = db.execute(
-            "INSERT INTO events (at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO events (at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project, safety, command)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 now(),
                 c.path.display().to_string(),
@@ -123,6 +128,8 @@ impl Store {
                 c.rule_id,
                 c.ecosystem,
                 c.project,
+                safety_name(c.safety),
+                c.command,
             ],
         );
         if let Err(e) = result {
@@ -180,7 +187,7 @@ impl Store {
             return Ok(Vec::new());
         };
         let mut stmt = db.prepare_cached(
-            "SELECT at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project
+            "SELECT at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project, safety, command
              FROM events
              WHERE (?1 IS NULL OR at >= ?1) AND (?2 IS NULL OR method = ?2) AND (?3 IS NULL OR ok = ?3)
              ORDER BY at DESC, id DESC
@@ -197,6 +204,7 @@ impl Store {
             |row| {
                 let at: u64 = row.get(0)?;
                 let method: String = row.get(2)?;
+                let safety: String = row.get(9)?;
                 Ok(HistoryEntry {
                     at: rfc3339(UNIX_EPOCH + Duration::from_secs(at)),
                     path: row.get(1)?,
@@ -211,6 +219,12 @@ impl Store {
                     rule_id: row.get(6)?,
                     ecosystem: row.get(7)?,
                     project: row.get(8)?,
+                    safety: match safety.as_str() {
+                        "safe" => Safety::Safe,
+                        "caution" => Safety::Caution,
+                        _ => Safety::Dangerous,
+                    },
+                    command: row.get(10)?,
                 })
             },
         )?;
@@ -229,21 +243,56 @@ impl Store {
     }
 }
 
-/// Sets WAL mode (for a file) and migrates the schema to the last version.
-fn prepare(mut db: Connection, file: bool) -> Result<Connection, rusqlite::Error> {
+/// Deletes `file` when it holds a schema other than [`SCHEMA_VERSION`], so that [`prepare`]
+/// creates it again. dclean keeps no history of an older schema.
+fn replace_other_version(file: &Path) -> Result<(), String> {
+    if !file.exists() {
+        return Ok(());
+    }
+    let version: usize = Connection::open(file)
+        .and_then(|db| db.pragma_query_value(None, "user_version", |r| r.get(0)))
+        .map_err(|e| e.to_string())?;
+    if version == 0 || version == SCHEMA_VERSION {
+        return Ok(());
+    }
+    eprintln!(
+        "dclean: {} has history schema {version}, not {SCHEMA_VERSION}; it is deleted and created again",
+        file.display()
+    );
+    for suffix in ["", "-wal", "-shm"] {
+        let path = format!("{}{suffix}", file.display());
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("{path}: {e}"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Sets WAL mode (for a file) and creates the schema in an empty database.
+fn prepare(db: Connection, file: bool) -> Result<Connection, rusqlite::Error> {
     // The app, `dclean web`, the CLI, and the MCP server can write at the same time.
     db.busy_timeout(Duration::from_secs(5))?;
     if file {
         db.pragma_update(None, "journal_mode", "WAL")?;
     }
     let version: usize = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
-        let tx = db.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", i + 1)?;
-        tx.commit()?;
+    if version == 0 {
+        db.execute_batch(&format!(
+            "BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+        ))?;
     }
     Ok(db)
+}
+
+fn safety_name(safety: Safety) -> &'static str {
+    match safety {
+        Safety::Safe => "safe",
+        Safety::Caution => "caution",
+        Safety::Dangerous => "dangerous",
+    }
 }
 
 fn method_name(method: HistoryMethod) -> &'static str {
@@ -280,6 +329,8 @@ mod tests {
             rule_id: "node",
             ecosystem: "JavaScript",
             project: Some("/p"),
+            safety: Safety::Safe,
+            command: None,
         }
     }
 
@@ -348,7 +399,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(mode, "wal");
-        assert_eq!(version, MIGRATIONS.len());
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]
@@ -384,33 +435,49 @@ mod tests {
     }
 
     #[test]
-    fn history_migrates_a_version_2_database_and_keeps_its_snapshots() {
-        let dir = temp_dir("migrate");
+    fn history_records_the_safety_and_the_command_of_a_cleanup() {
+        let store = Store::open_memory();
+        store.record(&cleanup(Path::new("/a"), HistoryMethod::Trash, None));
+        store.record(&Cleanup {
+            safety: Safety::Caution,
+            command: Some("cargo clean"),
+            ..cleanup(Path::new("/b"), HistoryMethod::Command, None)
+        });
+        let all = store.list(&HistoryFilter::default()).unwrap();
+
+        assert_eq!(
+            (all[0].safety, all[0].command.as_deref()),
+            (Safety::Caution, Some("cargo clean"))
+        );
+        assert_eq!(
+            (all[1].safety, all[1].command.as_deref()),
+            (Safety::Safe, None)
+        );
+    }
+
+    #[test]
+    fn history_records_into_a_new_db_that_replaces_an_older_schema() {
+        let dir = temp_dir("replace");
         std::fs::create_dir_all(&dir).unwrap();
         let old = Connection::open(dir.join("history.db")).unwrap();
-        old.execute_batch(&MIGRATIONS[..2].concat()).unwrap();
-        old.pragma_update(None, "user_version", 2).unwrap();
-        old.execute(
-            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems)
-             VALUES (1, '/r', 100, 40, 2, '{}')",
-            [],
-        )
-        .unwrap();
+        old.execute_batch("CREATE TABLE events (id INTEGER PRIMARY KEY); PRAGMA user_version = 3;")
+            .unwrap();
         drop(old);
 
         let store = Store::open(&dir);
-        let db = store.db.as_ref().unwrap();
-        let version: usize = db
+        store.record(&cleanup(Path::new("/a"), HistoryMethod::Trash, None));
+        let version: usize = store
+            .db
+            .as_ref()
+            .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        let hash: String = db
-            .query_row("SELECT rules_hash FROM scan_snapshots", [], |r| r.get(0))
-            .unwrap();
+        let all = store.list(&HistoryFilter::default()).unwrap();
         drop(store);
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(version, MIGRATIONS.len());
-        assert_eq!(hash, "", "an old snapshot has no fingerprint");
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(all.len(), 1, "the new database records");
     }
 
     #[test]

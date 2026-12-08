@@ -1348,6 +1348,8 @@ mod tests {
             rule_id: "node-modules".into(),
             ecosystem: "Node.js".into(),
             project: None,
+            safety: Safety::Safe,
+            command: None,
         }])));
         m.update(Action::App(dclean_app::Event::JobUpdated(job(
             1,

@@ -17,6 +17,7 @@ function candidate(path: string, size: number, extra: Partial<Candidate> = {}): 
     safety: 'safe',
     marker: 'package.json',
     clean_cmd: null,
+    docs_url: null,
     restore: 'npm install',
     project: path.replace(/\/[^/]+$/u, ''),
     ...extra,

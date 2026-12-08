@@ -18,6 +18,7 @@ const CANDIDATE: Candidate = {
   safety: 'safe',
   marker: 'package.json',
   clean_cmd: null,
+  docs_url: null,
   restore: 'npm install',
   project: '/p/web',
 }

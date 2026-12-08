@@ -15,6 +15,7 @@ function view(patch: Partial<RuleView> = {}): RuleView {
     dirs: ['target'],
     paths: [],
     clean_cmd: 'cargo clean',
+    docs_url: null,
     restore: 'cargo build',
     enabled: true,
     min_age_days: 0,

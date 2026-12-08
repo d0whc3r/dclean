@@ -335,6 +335,11 @@ impl App {
             rule_id: &shown.rule_id,
             ecosystem: &shown.ecosystem,
             project: shown.project.as_deref(),
+            safety: shown.safety,
+            command: shown
+                .clean_cmd
+                .as_deref()
+                .filter(|_| method == HistoryMethod::Command),
         });
     }
 
@@ -548,18 +553,27 @@ impl App {
 
     /// Shows `path` in the file manager. It runs no file and changes no state of the app.
     pub fn reveal_path(&self, path: &str) -> Result<(), AppError> {
-        let mut command = self.reveal_command(path)?;
-        let program = command.get_program().to_string_lossy().into_owned();
-        let status = command
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map_err(|e| AppError::new(format!("cannot start {program}: {e}")))?;
-        if !status.success() {
-            return Err(AppError::new(format!("{program} failed ({status})")));
-        }
-        Ok(())
+        run_opener(self.reveal_command(path)?)
+    }
+
+    /// Opens the `docs_url` of the rule `id` in the default browser: `open` on macOS and
+    /// `xdg-open` on Linux. Only the URL of a loaded rule qualifies.
+    pub fn open_rule_docs(&self, id: &str) -> Result<(), AppError> {
+        let rule = self
+            .rule_book()?
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| AppError::new(format!("no rule with the id {id}")))?;
+        let url = rule
+            .docs_url
+            .ok_or_else(|| AppError::new(format!("the rule {id} has no docs_url")))?;
+        let mut command = std::process::Command::new(if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        });
+        command.arg(url);
+        run_opener(command)
     }
 
     /// The candidate of the last scan or cache list that holds `path`, if any.
@@ -1012,6 +1026,22 @@ fn project_times(found: &[Found]) -> history::Projects {
     projects
 }
 
+/// Runs `command` of the file manager or the browser without input or output, and fails when it
+/// cannot start or exits with an error.
+fn run_opener(mut command: std::process::Command) -> Result<(), AppError> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let status = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| AppError::new(format!("cannot start {program}: {e}")))?;
+    if !status.success() {
+        return Err(AppError::new(format!("{program} failed ({status})")));
+    }
+    Ok(())
+}
+
 fn view(c: &Found, rules: &[Rule]) -> Candidate {
     let rule = rules.iter().find(|r| r.id == c.rule_id);
     Candidate {
@@ -1023,6 +1053,7 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
         safety: c.safety,
         marker: c.marker.clone(),
         clean_cmd: rule.and_then(|r| r.clean_cmd.clone()),
+        docs_url: rule.and_then(|r| r.docs_url.clone()),
         restore: rule.map(|r| r.restore.clone()).unwrap_or_default(),
         project: c
             .marker
