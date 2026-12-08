@@ -72,6 +72,7 @@ function CommandDocs({ ruleId }: { ruleId: string }) {
 /** What the inspected item is, how safe it is, how it comes back, and its clean command. */
 export function InspectorFacts({ candidate }: { candidate: Candidate }) {
   const project = candidate.project === null ? null : splitPath(candidate.project).name
+  const cloudOnly = candidate.size === 0 && candidate.size_notes.includes('cloud_only')
 
   return (
     <dl className="m-0 grid gap-3">
@@ -86,7 +87,11 @@ export function InspectorFacts({ candidate }: { candidate: Candidate }) {
         .
       </Fact>
       <Fact term="Disk">
-        <span className="measured">{formatBytes(candidate.size)}</span>
+        {cloudOnly ? (
+          'Cloud only: takes no local space'
+        ) : (
+          <span className="measured">{formatBytes(candidate.size)}</span>
+        )}
       </Fact>
       <Fact term="Logical">
         <span className="measured">{formatBytes(candidate.logical_bytes)}</span>

@@ -2,7 +2,7 @@
 
 use dclean_app::{Alert, Candidate, JobAction, JobState, Recommendation, RecommendationKind};
 use dclean_apps::{Plan, Scope};
-use dclean_core::{AlertScope, RuleOrigin, Safety, format_size};
+use dclean_core::{AlertScope, RuleOrigin, Safety, SizeNote, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
@@ -205,12 +205,17 @@ fn disk_status_span(m: &Model, room: usize) -> Option<Span<'static>> {
     let pct = percent(d.used_bytes, d.total_bytes);
     let free = format_size(d.free_bytes);
     let volume = volume_label(&d.mount);
+    let snap = if d.local_snapshots.is_some_and(|n| n > 0) {
+        ", snap"
+    } else {
+        ""
+    };
     let forms = [
         format!(
-            " {} {volume} {free} free, {pct}% used ",
+            " {} {volume} {free} free, {pct}% used{snap} ",
             m.bar(d.used_bytes, d.total_bytes, 8)
         ),
-        format!(" {volume} {free} free, {pct}% used "),
+        format!(" {volume} {free} free, {pct}% used{snap} "),
         format!(" {free} free "),
     ];
     let text = forms
@@ -471,6 +476,9 @@ fn overview(m: &Model) -> Text<'static> {
             format_size(d.free_bytes),
             format_size(d.total_bytes)
         )));
+        if let Some(note) = snapshot_note(d.local_snapshots) {
+            lines.push(Line::from(format!("             {note}")).dim());
+        }
     }
     let active = m.active_jobs();
     if active > 0 {
@@ -927,6 +935,9 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
         (Tab::Cleanup | Tab::Caches, Some(i)) => {
             let c = &m.list()[i];
             add("rule", clean(&c.rule_name));
+            if c.size == 0 && c.size_notes.contains(&SizeNote::CloudOnly) {
+                add("size", "cloud only, no local space".to_owned());
+            }
             add("safety", safety(c.safety).0.to_owned());
             add("action", "move to Trash".to_owned());
             if let Some(cmd) = &c.clean_cmd {
@@ -1312,13 +1323,27 @@ fn size_lines(c: &Confirm) -> Vec<Line<'static>> {
             format_size(s.reclaimable_bytes)
         )),
     ];
-    lines.extend(
-        s.size_notes
-            .iter()
-            .filter(|n| n.is_estimate())
-            .map(|n| Line::from(format!("estimate: {}", n.reason())).dim()),
-    );
+    lines.extend(s.size_notes.iter().filter_map(|&n| {
+        let label = match n {
+            _ if n.is_estimate() => "estimate",
+            SizeNote::CloudOnly => "note",
+            _ => return None,
+        };
+        Some(Line::from(format!("{label}: {}", n.reason())).dim())
+    }));
     lines
+}
+
+/// The snapshot note of the Overview disk line: `None` when the volume has no local snapshots.
+fn snapshot_note(local_snapshots: Option<u32>) -> Option<String> {
+    match local_snapshots {
+        Some(0) => None,
+        Some(n) => Some(format!(
+            "{}: free space may not grow after a cleanup",
+            plural(n as usize, "local snapshot")
+        )),
+        None => Some("snapshot analysis unavailable on this filesystem".into()),
+    }
 }
 
 const HELP: [(&str, &str); 22] = [
@@ -1382,6 +1407,7 @@ mod tests {
             used_bytes: 88 << 30,
             free_bytes: 412 << 30,
             mount: "/".into(),
+            local_snapshots: Some(0),
         })));
         m.update(Action::Loaded(Loaded::Trash(dclean_core::TrashStatus {
             bytes: 2 << 30,
@@ -1580,6 +1606,79 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Disk 10.0 GiB; measuring..."), "{text}");
+    }
+
+    #[test]
+    fn snapshot_note_on_overview_disk_line() {
+        let disk = |local_snapshots| {
+            let mut m = full();
+            m.update(Action::Loaded(Loaded::Disk(DiskUsage {
+                total_bytes: 500 << 30,
+                used_bytes: 88 << 30,
+                free_bytes: 412 << 30,
+                mount: "/".into(),
+                local_snapshots,
+            })));
+            draw(&mut m, 120, 30)
+        };
+        let some = disk(Some(3));
+        assert!(
+            some.contains("3 local snapshots: free space may not grow after a cleanup"),
+            "{some}"
+        );
+        assert!(
+            some.contains("used, snap "),
+            "the footer marks snapshots: {some}"
+        );
+        let unavailable = disk(None);
+        assert!(
+            unavailable.contains("snapshot analysis unavailable on this filesystem"),
+            "{unavailable}"
+        );
+        let none = disk(Some(0));
+        assert!(!none.contains("snapshot"), "{none}");
+        assert!(!none.contains("snap "), "{none}");
+    }
+
+    #[test]
+    fn snapshot_and_cloud_reasons_in_confirmation() {
+        let mut m = full();
+        m.update(Action::Tab(Tab::Cleanup));
+        m.update(Action::Trash);
+        let paths = vec!["/home/u/code/dclean/target".to_string()];
+        let size = dclean_app::SelectionSize {
+            count: 1,
+            size: 8 << 30,
+            logical_bytes: 9 << 30,
+            reclaimable_bytes: 8 << 30,
+            estimated: true,
+            size_notes: vec![SizeNote::Snapshots, SizeNote::CloudOnly],
+        };
+        m.update(Action::Loaded(Loaded::Selection(paths, size)));
+        let text = draw(&mut m, 120, 30);
+        // The dialog wraps the long reason.
+        assert!(
+            text.contains("estimate: local snapshots keep the blocks of")
+                && text.contains("deleted files until they expire"),
+            "{text}"
+        );
+        assert!(
+            text.contains("note: cloud-only files take no local space"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn snapshot_free_cloud_only_candidate_state() {
+        let mut m = full();
+        let mut cloud = crate::model::tests::candidate("/home/u/Drive/build", "Cargo", 0, None);
+        cloud.logical_bytes = 4 << 30;
+        cloud.reclaimable_bytes = 0;
+        cloud.size_notes = vec![SizeNote::CloudOnly];
+        m.update(Action::Loaded(Loaded::Candidates(vec![cloud])));
+        m.update(Action::Tab(Tab::Cleanup));
+        let text = draw(&mut m, 120, 30);
+        assert!(text.contains("size: cloud only, no local space"), "{text}");
     }
 
     #[test]

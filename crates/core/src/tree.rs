@@ -251,7 +251,8 @@ fn scan_dir(path: &Path, name: Box<str>, meta: &fs::Metadata, ctx: &Ctx<'_>) -> 
         is_dir: true,
         cache_tag: false,
     }];
-    if ctx.cancel.load(Ordering::Relaxed) {
+    // Reading a dataless (cloud-only) folder downloads it.
+    if ctx.cancel.load(Ordering::Relaxed) || crate::measure::is_dataless(meta) {
         return nodes;
     }
     let mut subdirs = Vec::new();

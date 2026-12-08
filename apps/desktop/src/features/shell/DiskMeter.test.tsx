@@ -13,12 +13,14 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Overview } from '@/features/overview/Overview'
 import { DISK_POLL_MS, useOverview } from '@/features/overview/queries'
 
 import {
   DISK_CRITICAL_PCT,
   DISK_WARNING_PCT,
   diskTone,
+  snapshotNote,
   usedPercent,
   volumeLabel,
 } from './disk-meter'
@@ -28,12 +30,13 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const GIB = 1024 ** 3
 
-function disk(freeGib: number): DiskUsage {
+function disk(freeGib: number, localSnapshots: number | null = 0): DiskUsage {
   return {
     total_bytes: 500 * GIB,
     used_bytes: (500 - freeGib) * GIB,
     free_bytes: freeGib * GIB,
     mount: '/Volumes/Data',
+    local_snapshots: localSnapshots,
   }
 }
 
@@ -87,8 +90,8 @@ function sampleState(): AppState {
 
 describe('DiskMeter helpers', () => {
   it('computes used percentage, calm semantic tones, and volume labels', () => {
-    expect(usedPercent({ total_bytes: 0, used_bytes: 0, free_bytes: 0, mount: '/' })).toBe(0)
-    expect(usedPercent({ total_bytes: 100, used_bytes: 85, free_bytes: 15, mount: '/' })).toBe(85)
+    expect(usedPercent({ ...disk(0), total_bytes: 0, used_bytes: 0 })).toBe(0)
+    expect(usedPercent({ ...disk(0), total_bytes: 100, used_bytes: 85, free_bytes: 15 })).toBe(85)
 
     expect(diskTone(DISK_WARNING_PCT - 1)).toBe('normal')
     expect(diskTone(DISK_WARNING_PCT)).toBe('warning')
@@ -97,6 +100,19 @@ describe('DiskMeter helpers', () => {
 
     expect(volumeLabel('/')).toBe('/')
     expect(volumeLabel('/Volumes/Data')).toBe('Data')
+  })
+
+  it('writes the snapshot note for snapshots present, unavailable, and none', () => {
+    expect(snapshotNote(disk(70, 3))).toBe(
+      'Free space may not grow after a cleanup because 3 local snapshots keep the blocks.',
+    )
+    expect(snapshotNote(disk(70, 1))).toBe(
+      'Free space may not grow after a cleanup because 1 local snapshot keeps the blocks.',
+    )
+    expect(snapshotNote(disk(70, null))).toBe(
+      'Snapshot analysis is unavailable on this filesystem.',
+    )
+    expect(snapshotNote(disk(70, 0))).toBeNull()
   })
 })
 
@@ -115,7 +131,7 @@ async function settle() {
   })
 }
 
-async function renderMeter(client: QueryClient, withLists = false) {
+async function renderMeter(client: QueryClient, withLists = false, initialPath = '/cleanup') {
   const rootRoute = createRootRoute({
     component: () => (
       <QueryClientProvider client={client}>
@@ -128,8 +144,11 @@ async function renderMeter(client: QueryClient, withLists = false) {
   const childRoute = (path: string) =>
     createRoute({ getParentRoute: () => rootRoute, path, component: () => null })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([childRoute('/'), childRoute('/cleanup')]),
-    history: createMemoryHistory({ initialEntries: ['/cleanup'] }),
+    routeTree: rootRoute.addChildren([
+      createRoute({ getParentRoute: () => rootRoute, path: '/', component: Overview }),
+      childRoute('/cleanup'),
+    ]),
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
   })
   const container = document.createElement('div')
   document.body.append(container)
@@ -140,6 +159,7 @@ async function renderMeter(client: QueryClient, withLists = false) {
   })
   await settle()
   return {
+    container,
     trigger: () => container.querySelector<HTMLButtonElement>('button[data-tone]'),
     unmount: () => {
       act(() => root.unmount())
@@ -222,4 +242,34 @@ describe('DiskMeter component', () => {
 
     meter.unmount()
   })
+  it.each([
+    [3, 'Free space may not grow after a cleanup because 3 local snapshots keep the blocks.'],
+    [null, 'Snapshot analysis is unavailable on this filesystem.'],
+    [0, null],
+  ])(
+    'shows the snapshot note for %s snapshots in the popover and on the Overview Disk panel',
+    async (count, note) => {
+      api.diskUsage.mockResolvedValue(disk(70, count))
+      api.getState.mockResolvedValue(sampleState())
+      api.listCaches.mockResolvedValue([CACHE])
+      api.listCandidates.mockResolvedValue([])
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const page = await renderMeter(client, true, '/')
+      await settle()
+
+      const panel = page.container
+        .querySelector('[role="group"][aria-label="Disk"]')
+        ?.closest('[data-slot="card"]')
+      expect(panel).not.toBeNull()
+      expect(panel?.querySelector('[role="note"]')?.textContent ?? null).toBe(note)
+
+      act(() => {
+        page.trigger()?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      const popover = document.body.querySelector('[role="note"][aria-label="Snapshots"]')
+      expect(popover?.textContent ?? null).toBe(note)
+
+      page.unmount()
+    },
+  )
 })

@@ -101,8 +101,53 @@ describe('SelectionBar sizes', () => {
     )
     const estimate = host.querySelector('[aria-label="Estimate"]')
     expect(estimate?.textContent).toBe(
-      'Estimate: The filesystem can share blocks between files (clones, reflinks, snapshots), so a cleanup can free less.',
+      'Estimate: The filesystem can share blocks between files (clones, reflinks), so a cleanup can free less.',
     )
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  it('names snapshots in the estimate line and adds a cloud only line', async () => {
+    stubMeasure({
+      count: 1,
+      size: 1024 ** 2,
+      logical_bytes: 4 * 1024 ** 2,
+      reclaimable_bytes: 1024 ** 2,
+      estimated: true,
+      size_notes: ['snapshots', 'cloud_only'],
+    })
+    const { host, root } = mount([candidate('/p/web/node_modules')])
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20)
+      })
+    })
+    expect(host.querySelector('[aria-label="Estimate"]')?.textContent).toBe(
+      'Estimate: Local snapshots keep the blocks of deleted files until they expire, so free space can grow later.',
+    )
+    expect(host.querySelector('[aria-label="Cloud only"]')?.textContent).toBe(
+      'Cloud only: Some files are in the cloud only, so they take no local space.',
+    )
+    act(() => root.unmount())
+    host.remove()
+  })
+
+  it('shows no cloud only line without cloud-only files', async () => {
+    stubMeasure({
+      count: 1,
+      size: 1024 ** 2,
+      logical_bytes: 1024 ** 2,
+      reclaimable_bytes: 1024 ** 2,
+      estimated: false,
+      size_notes: [],
+    })
+    const { host, root } = mount([candidate('/p/web/node_modules')])
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20)
+      })
+    })
+    expect(host.querySelector('[aria-label="Cloud only"]')).toBeNull()
     act(() => root.unmount())
     host.remove()
   })

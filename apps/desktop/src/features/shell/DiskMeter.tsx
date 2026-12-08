@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { diskQuery, trashQuery } from '@/features/overview/queries'
 import { formatBytes } from '@/lib/format'
 
-import { diskTone, usedPercent, volumeLabel, type DiskTone } from './disk-meter'
+import { diskTone, snapshotNote, usedPercent, volumeLabel, type DiskTone } from './disk-meter'
 import { DiskBreakdown } from './DiskBreakdown'
 
 const BAR_CLASS: Record<DiskTone, string> = {
@@ -66,6 +66,7 @@ export function DiskMeter({ state }: { state: AppState }) {
         pct={pct}
         cleanableBytes={state.summary?.cleanable_bytes}
         trash={trash}
+        note={snapshotNote(disk)}
         onNavigate={() => setOpen(false)}
       />
     </Popover>

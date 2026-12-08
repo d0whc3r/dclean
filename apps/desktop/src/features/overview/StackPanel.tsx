@@ -1,3 +1,4 @@
+import type { DiskUsage } from '@dclean/api'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@dclean/ui/components/card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@dclean/ui/components/tooltip'
 import { cn } from '@dclean/ui/lib/utils'
@@ -5,6 +6,7 @@ import { useState } from 'react'
 import type * as React from 'react'
 
 import { Swatch } from '@/components/data'
+import { snapshotNote } from '@/features/shell/disk-meter'
 import { formatBytes, percent } from '@/lib/format'
 
 import { PartLink } from './PartLink'
@@ -55,11 +57,14 @@ export function StackPanel({
   aside,
   parts,
   withShare = false,
+  note = null,
 }: {
   title: string
   aside?: React.ReactNode
   parts: StackPart[]
   withShare?: boolean
+  /** A sentence under the legend, for example why free space may not grow. */
+  note?: string | null
 }) {
   const [active, setActive] = useState<string | null>(null)
   const total = parts.reduce((sum, part) => sum + part.bytes, 0)
@@ -118,7 +123,32 @@ export function StackPanel({
             </li>
           ))}
         </ul>
+        {note !== null && (
+          <p role="note" className="m-0 mt-3 text-xs text-muted-foreground">
+            {note}
+          </p>
+        )}
       </CardContent>
     </Card>
+  )
+}
+
+/** The Disk panel of the Overview: the volume, its parts, and why free space may not grow. */
+export function DiskPanel({ disk, parts }: { disk: DiskUsage | undefined; parts: StackPart[] }) {
+  return (
+    <StackPanel
+      title="Disk"
+      withShare
+      aside={
+        disk !== undefined && (
+          <span className="text-muted-foreground">
+            <span className="measured">{disk.mount}</span>,{' '}
+            <span className="measured">{formatBytes(disk.total_bytes)}</span>
+          </span>
+        )
+      }
+      parts={parts}
+      note={disk === undefined ? null : snapshotNote(disk)}
+    />
   )
 }

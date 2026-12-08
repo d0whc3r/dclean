@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -22,16 +25,20 @@ pub enum SizeNote {
     Sparse,
     /// The filesystem compresses a file: its logical size is above its disk usage.
     Compressed,
-    /// The filesystem can share blocks between files (clones, reflinks, snapshots).
+    /// The filesystem can share blocks between files (clones, reflinks).
     Clones,
     /// An entry could not be read: its bytes are not in the totals.
     Unreadable,
+    /// The volume has local snapshots: they keep the blocks of deleted files until they expire.
+    Snapshots,
+    /// A file or folder is in the cloud only (dataless): it takes no local space.
+    CloudOnly,
 }
 
 impl SizeNote {
     /// True when the note makes the reclaimable bytes an estimate.
     pub fn is_estimate(self) -> bool {
-        matches!(self, Self::Clones | Self::Unreadable)
+        matches!(self, Self::Clones | Self::Unreadable | Self::Snapshots)
     }
 
     /// A short reason for the CLI and the TUI.
@@ -42,16 +49,20 @@ impl SizeNote {
             Self::Compressed => "the filesystem compresses files",
             Self::Clones => "the filesystem can share blocks",
             Self::Unreadable => "some entries could not be read",
+            Self::Snapshots => "local snapshots keep the blocks of deleted files until they expire",
+            Self::CloudOnly => "cloud-only files take no local space",
         }
     }
 }
 
-const ALL_NOTES: [SizeNote; 5] = [
+const ALL_NOTES: [SizeNote; 7] = [
     SizeNote::HardLinks,
     SizeNote::Sparse,
     SizeNote::Compressed,
     SizeNote::Clones,
     SizeNote::Unreadable,
+    SizeNote::Snapshots,
+    SizeNote::CloudOnly,
 ];
 
 /// The three sizes of one or more paths, in bytes.
@@ -118,6 +129,9 @@ impl Walk {
         if clones_possible(fs_type(path).as_deref()) {
             self.note(SizeNote::Clones);
         }
+        if local_snapshots(path).is_some_and(|n| n > 0) {
+            self.note(SizeNote::Snapshots);
+        }
         match fs::symlink_metadata(path) {
             Ok(meta) => self.entry(path, &meta, meta.dev()),
             Err(_) => self.note(SizeNote::Unreadable),
@@ -126,16 +140,22 @@ impl Walk {
 
     fn entry(&self, path: &Path, meta: &fs::Metadata, dev: u64) {
         let disk = meta.blocks() * 512;
+        if is_dataless(meta) {
+            // Reading a dataless entry downloads it; its logical size is all it has here.
+            self.note(SizeNote::CloudOnly);
+            if !meta.is_dir() {
+                self.logical.fetch_add(meta.len(), Ordering::Relaxed);
+            }
+            return;
+        }
         if meta.is_dir() {
             self.disk.fetch_add(disk, Ordering::Relaxed);
             self.reclaimable.fetch_add(disk, Ordering::Relaxed);
             self.dir(path, dev);
             return;
         }
-        if compressed(meta) {
-            self.note(SizeNote::Compressed);
-        } else if meta.len() > disk {
-            self.note(SizeNote::Sparse);
+        if let Some(note) = file_note(st_flags(meta), meta.len(), meta.blocks()) {
+            self.note(note);
         }
         if meta.nlink() > 1 {
             let mut links = self.links.lock().unwrap();
@@ -232,16 +252,143 @@ fn fs_type(path: &Path) -> Option<String> {
     Some(name.into())
 }
 
+const UF_COMPRESSED: u32 = 0x20;
+const SF_DATALESS: u32 = 0x4000_0000;
+
+/// The note of a file from its `st_flags`, size, and 512-byte blocks: dataless wins over
+/// compressed, and compressed over sparse.
+fn file_note(flags: u32, len: u64, blocks: u64) -> Option<SizeNote> {
+    if flags & SF_DATALESS != 0 {
+        Some(SizeNote::CloudOnly)
+    } else if flags & UF_COMPRESSED != 0 {
+        Some(SizeNote::Compressed)
+    } else if len > blocks * 512 {
+        Some(SizeNote::Sparse)
+    } else {
+        None
+    }
+}
+
+/// True when the content of the entry is in the cloud only (a File Provider dataless entry).
+pub(crate) fn is_dataless(meta: &fs::Metadata) -> bool {
+    st_flags(meta) & SF_DATALESS != 0
+}
+
 #[cfg(target_os = "macos")]
-fn compressed(meta: &fs::Metadata) -> bool {
-    use std::os::macos::fs::MetadataExt;
-    const UF_COMPRESSED: u32 = 0x20;
-    meta.st_flags() & UF_COMPRESSED != 0
+fn st_flags(meta: &fs::Metadata) -> u32 {
+    std::os::macos::fs::MetadataExt::st_flags(meta)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn compressed(_: &fs::Metadata) -> bool {
-    false
+fn st_flags(_: &fs::Metadata) -> u32 {
+    0
+}
+
+/// The highest folder above `canonical` on the same device: its mount point on Linux.
+pub fn mount_point(canonical: &Path) -> &Path {
+    let dev = |p: &Path| fs::metadata(p).map(|m| m.dev()).ok();
+    let here = dev(canonical);
+    canonical
+        .ancestors()
+        .take_while(|p| dev(p) == here)
+        .last()
+        .unwrap_or(canonical)
+}
+
+/// The mount point of the filesystem of `path`, as the kernel names it.
+#[cfg(target_os = "macos")]
+fn snapshot_mount(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let st = rustix::fs::statfs(path).ok()?;
+    let name: Vec<u8> = st
+        .f_mntonname
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&name)))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn snapshot_mount(path: &Path) -> Option<PathBuf> {
+    Some(mount_point(&path.canonicalize().ok()?).to_path_buf())
+}
+
+/// When a snapshot count was taken, and the count.
+type SnapshotEntry = (Instant, Option<u32>);
+
+/// The number of local snapshots of the volume of `path`: `Some(0)` for none, `None` when the
+/// filesystem has no snapshot analysis or the count fails.
+pub fn local_snapshots(path: &Path) -> Option<u32> {
+    // ponytail: a count is cached per device for 60 s, so a new or expired snapshot shows up to 60 s late; drop the cache if tmutil gets fast.
+    static CACHE: OnceLock<Mutex<HashMap<u64, SnapshotEntry>>> = OnceLock::new();
+    const TTL: Duration = Duration::from_secs(60);
+    let dev = fs::metadata(path).ok()?.dev();
+    let cache = CACHE.get_or_init(Mutex::default);
+    if let Some(&(at, count)) = cache.lock().unwrap().get(&dev)
+        && at.elapsed() < TTL
+    {
+        return count;
+    }
+    let count = snapshot_mount(path).and_then(|mount| {
+        snapshot_count(fs_type(path).as_deref(), &mount, &|m| {
+            let mut cmd = Command::new("/usr/bin/tmutil");
+            cmd.arg("listlocalsnapshots").arg(m);
+            run_with_timeout(cmd, Duration::from_secs(2))
+        })
+    });
+    cache.lock().unwrap().insert(dev, (Instant::now(), count));
+    count
+}
+
+/// Counts the snapshots of the filesystem of type `fs_type` mounted at `mount`. `tmutil` runs
+/// `tmutil listlocalsnapshots` on an APFS mount and returns its output.
+fn snapshot_count(
+    fs_type: Option<&str>,
+    mount: &Path,
+    tmutil: &dyn Fn(&Path) -> Option<String>,
+) -> Option<u32> {
+    let entries = |dir: PathBuf| fs::read_dir(dir).ok().map(|d| d.count() as u32);
+    match fs_type? {
+        "apfs" => Some(
+            tmutil(mount)?
+                .lines()
+                .filter(|l| l.starts_with("com.apple.TimeMachine."))
+                .count() as u32,
+        ),
+        "zfs" => entries(mount.join(".zfs/snapshot")),
+        "btrfs" => entries(mount.join(".snapshots")),
+        _ => None,
+    }
+}
+
+/// The stdout of `cmd` when it exits with success within `limit`; kills it on a timeout.
+fn run_with_timeout(mut cmd: Command, limit: Duration) -> Option<String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait().ok()? {
+            Some(status) if status.success() => break,
+            Some(_) => return None,
+            None if start.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    // ponytail: stdout is read only after the exit, so more output than the pipe buffer (about
+    // 64 KiB, some 1,000 snapshots) blocks the child until the timeout; read it on a thread if that
+    // happens.
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(out)
 }
 
 #[cfg(test)]
@@ -348,5 +495,123 @@ mod tests {
         assert_eq!(m.notes.contains(&SizeNote::Clones), possible);
         assert_eq!(m.estimated(), possible);
         assert!(SizeNote::Clones.is_estimate() && !SizeNote::Sparse.is_estimate());
+    }
+
+    #[test]
+    fn cloud_only_dataless_flag_wins_over_sparse_and_compressed() {
+        let dataless = SF_DATALESS | UF_COMPRESSED;
+        assert_eq!(file_note(dataless, 4096, 0), Some(SizeNote::CloudOnly));
+        assert_eq!(file_note(SF_DATALESS, 4096, 0), Some(SizeNote::CloudOnly));
+        assert_eq!(
+            file_note(UF_COMPRESSED, 4096, 0),
+            Some(SizeNote::Compressed)
+        );
+        assert_eq!(file_note(0, 4096, 0), Some(SizeNote::Sparse));
+        assert_eq!(file_note(0, 4096, 8), None);
+    }
+
+    #[test]
+    fn cloud_only_note_is_not_an_estimate() {
+        assert!(!SizeNote::CloudOnly.is_estimate());
+        let m = Measure {
+            logical_bytes: 4096,
+            notes: vec![SizeNote::CloudOnly],
+            ..Measure::default()
+        };
+        assert!(!m.estimated());
+    }
+
+    #[test]
+    fn cloud_local_files_have_no_cloud_or_snapshot_note() {
+        let dir = temp("local");
+        fs::write(dir.join("f"), vec![1u8; 8192]).unwrap();
+        let meta = fs::metadata(dir.join("f")).unwrap();
+        let m = measure(&dir);
+        let snapshots = local_snapshots(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(!is_dataless(&meta));
+        assert!(!m.notes.contains(&SizeNote::CloudOnly), "{m:?}");
+        // Snapshots belong to the volume: the note comes only from a positive count.
+        assert_eq!(
+            m.notes.contains(&SizeNote::Snapshots),
+            snapshots.is_some_and(|n| n > 0)
+        );
+    }
+
+    #[test]
+    fn snapshot_count_parses_tmutil_output() {
+        let out = "Snapshots for disk /:\ncom.apple.TimeMachine.2026-12-01-101010.local\n\
+                   com.apple.TimeMachine.2026-12-01-111010.local\ncom.apple.os.update-1\n";
+        let tmutil = |m: &Path| (m == Path::new("/")).then(|| out.to_string());
+        assert_eq!(
+            snapshot_count(Some("apfs"), Path::new("/"), &tmutil),
+            Some(2)
+        );
+        let empty = |_: &Path| Some("Snapshots for disk /:\n".to_string());
+        assert_eq!(
+            snapshot_count(Some("apfs"), Path::new("/"), &empty),
+            Some(0)
+        );
+        assert_eq!(
+            snapshot_count(Some("apfs"), Path::new("/"), &|_| None),
+            None
+        );
+    }
+
+    #[test]
+    fn snapshot_count_reads_zfs_and_snapper_folders() {
+        let dir = temp("snapdirs");
+        let no_tmutil = |_: &Path| -> Option<String> { panic!("tmutil runs on APFS only") };
+        assert_eq!(snapshot_count(Some("btrfs"), &dir, &no_tmutil), None);
+        assert_eq!(snapshot_count(Some("zfs"), &dir, &no_tmutil), None);
+        fs::create_dir_all(dir.join(".zfs/snapshot/daily-1")).unwrap();
+        fs::create_dir_all(dir.join(".zfs/snapshot/daily-2")).unwrap();
+        fs::create_dir_all(dir.join(".snapshots/1")).unwrap();
+        let zfs = snapshot_count(Some("zfs"), &dir, &no_tmutil);
+        let btrfs = snapshot_count(Some("btrfs"), &dir, &no_tmutil);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(zfs, Some(2));
+        assert_eq!(btrfs, Some(1));
+    }
+
+    #[test]
+    fn snapshot_unsupported_filesystem_is_unavailable() {
+        let tmutil = |_: &Path| Some("com.apple.TimeMachine.x\n".to_string());
+        for fs_type in [Some("ext4"), Some("other"), Some("xfs"), None] {
+            assert_eq!(snapshot_count(fs_type, Path::new("/"), &tmutil), None);
+        }
+    }
+
+    #[test]
+    fn snapshot_command_timeout_kills_a_slow_command() {
+        let mut slow = Command::new("sleep");
+        slow.arg("5");
+        let start = Instant::now();
+        assert_eq!(run_with_timeout(slow, Duration::from_millis(100)), None);
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+        let mut fast = Command::new("echo");
+        fast.arg("ok");
+        assert_eq!(
+            run_with_timeout(fast, Duration::from_secs(2)).as_deref(),
+            Some("ok\n")
+        );
+        assert_eq!(
+            run_with_timeout(Command::new("false"), Duration::from_secs(2)),
+            None
+        );
+    }
+
+    #[test]
+    fn snapshot_note_marks_reclaimable_as_estimate() {
+        assert!(SizeNote::Snapshots.is_estimate());
+        let m = Measure {
+            notes: vec![SizeNote::Snapshots],
+            ..Measure::default()
+        };
+        assert!(m.estimated());
     }
 }

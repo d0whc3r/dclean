@@ -937,6 +937,7 @@ struct DfReport {
     used_percent: f64,
     reclaimable_artifacts_bytes: Option<u64>,
     reclaimable_caches_bytes: Option<u64>,
+    local_snapshots: Option<u32>,
 }
 
 fn used_percent(used_bytes: u64, total_bytes: u64) -> f64 {
@@ -1056,6 +1057,7 @@ fn build_df_report(app: &App, path: Option<&str>) -> Result<DfReport> {
         used_percent: used_percent(usage.used_bytes, usage.total_bytes),
         reclaimable_artifacts_bytes,
         reclaimable_caches_bytes: None,
+        local_snapshots: usage.local_snapshots,
     })
 }
 
@@ -1077,6 +1079,14 @@ fn format_df_report(report: &DfReport) -> String {
     }
     if !parts.is_empty() {
         out.push_str(&format!("\nreclaimable: {}", parts.join(", ")));
+    }
+    match report.local_snapshots {
+        Some(0) => {}
+        Some(n) => out.push_str(&format!(
+            "\nnote: {n} local snapshots on {}: free space may not grow after a cleanup until they expire",
+            report.mount
+        )),
+        None => out.push_str("\nnote: snapshot analysis unavailable on this filesystem"),
     }
     out
 }
@@ -1126,5 +1136,32 @@ mod tests {
         assert_eq!(used_percent(0, 0), 0.0);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn df_reports_snapshot_state_in_json_and_text() {
+        let report = |local_snapshots| DfReport {
+            mount: "/Volumes/Data".into(),
+            total_bytes: 100,
+            used_bytes: 50,
+            free_bytes: 50,
+            used_percent: 50.0,
+            reclaimable_artifacts_bytes: None,
+            reclaimable_caches_bytes: None,
+            local_snapshots,
+        };
+        let json = serde_json::to_value(report(Some(3))).unwrap();
+        assert_eq!(json["local_snapshots"], 3);
+        let json = serde_json::to_value(report(None)).unwrap();
+        assert!(json["local_snapshots"].is_null());
+
+        let some = format_df_report(&report(Some(3)));
+        assert!(
+            some.ends_with("\nnote: 3 local snapshots on /Volumes/Data: free space may not grow after a cleanup until they expire"),
+            "{some}"
+        );
+        let unavailable = format_df_report(&report(None));
+        assert!(unavailable.ends_with("\nnote: snapshot analysis unavailable on this filesystem"));
+        assert!(!format_df_report(&report(Some(0))).contains("note:"));
     }
 }

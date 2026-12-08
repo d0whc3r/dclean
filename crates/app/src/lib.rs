@@ -15,7 +15,6 @@ mod types;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -980,16 +979,8 @@ impl App {
 fn resolve_mount(path: &Path) -> Result<ResolvedMount, AppError> {
     let fail = |e: &dyn std::fmt::Display| AppError::new(format!("{}: {e}", path.display()));
     let canonical = path.canonicalize().map_err(|e| fail(&e))?;
-    // The mount point is the highest folder on the same device.
-    let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
-    let here = dev(&canonical);
-    let mount = canonical
-        .ancestors()
-        .take_while(|p| dev(p) == here)
-        .last()
-        .unwrap_or(&canonical);
     Ok(ResolvedMount {
-        mount: mount.display().to_string(),
+        mount: dclean_core::mount_point(&canonical).display().to_string(),
         canonical,
     })
 }
@@ -1003,6 +994,7 @@ fn statvfs_mount(resolved: &ResolvedMount, original: &Path) -> Result<DiskUsage,
         used_bytes: vfs.f_blocks.saturating_sub(vfs.f_bfree) * block,
         free_bytes: vfs.f_bavail * block,
         mount: resolved.mount.clone(),
+        local_snapshots: dclean_core::local_snapshots(&resolved.canonical),
     })
 }
 
@@ -1418,6 +1410,15 @@ mod tests {
         assert!(usage.used_bytes + usage.free_bytes <= usage.total_bytes);
         assert!(Path::new(&usage.mount).is_absolute());
         assert!(missing.is_err());
+    }
+
+    #[test]
+    fn disk_usage_reports_snapshot_state() {
+        let dir = std::env::temp_dir().canonicalize().unwrap();
+        let usage = disk_usage_of(&dir).unwrap();
+        assert_eq!(usage.local_snapshots, dclean_core::local_snapshots(&dir));
+        let json = serde_json::to_value(&usage).unwrap();
+        assert!(json.get("local_snapshots").is_some(), "{json}");
     }
 
     #[test]

@@ -208,6 +208,8 @@ pub struct DiskUsage {
     pub used_bytes: u64,
     pub free_bytes: u64,
     pub mount: String,
+    /// The local snapshots of the volume; `None` when the filesystem has no snapshot analysis.
+    pub local_snapshots: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -16,12 +16,15 @@ export function DiskBreakdown({
   pct,
   cleanableBytes,
   trash,
+  note,
   onNavigate,
 }: {
   disk: DiskUsage
   pct: number
   cleanableBytes: number | undefined
   trash: TrashStatus | undefined
+  /** Why free space may not grow after a cleanup, from `snapshotNote`. */
+  note: string | null
   onNavigate: () => void
 }) {
   // Disabled observers read the cached lists and never fetch them, so the meter starts no cache
@@ -74,6 +77,11 @@ export function DiskBreakdown({
           {trashText(trash)}
         </Row>
       </dl>
+      {note !== null && (
+        <p role="note" aria-label="Snapshots" className="m-0 text-xs text-muted-foreground">
+          {note}
+        </p>
+      )}
       <div className="flex items-center gap-2 border-t pt-2">
         <Link
           to="/"

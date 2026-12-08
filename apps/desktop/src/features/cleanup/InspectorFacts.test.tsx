@@ -83,7 +83,7 @@ it('shows the disk, logical, and reclaimable bytes with one explanation per note
   const notes = [...(facts['Why the sizes differ']?.querySelectorAll('li') ?? [])]
   expect(notes.map((li) => li.textContent)).toEqual([
     'Some files have hard links outside, so their blocks stay after the cleanup.',
-    'The filesystem can share blocks between files (clones, reflinks, snapshots), so a cleanup can free less.',
+    'The filesystem can share blocks between files (clones, reflinks), so a cleanup can free less.',
   ])
   act(() => root.unmount())
 })
@@ -93,6 +93,35 @@ it('shows no estimate and no notes for an exact measure', () => {
   const { host, root } = render(exact)
   expect(host.textContent).not.toContain('estimate')
   expect(host.textContent).not.toContain('Why the sizes differ')
+  act(() => root.unmount())
+})
+
+it('shows a cloud only state for a cloud-only candidate with no local space', () => {
+  const cloud: Candidate = {
+    ...CARGO,
+    size: 0,
+    reclaimable_bytes: 0,
+    estimated: false,
+    size_notes: ['cloud_only'],
+  }
+  const { host, root } = render(cloud)
+  const facts = Object.fromEntries(
+    [...host.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling]),
+  )
+  expect(facts.Disk?.textContent).toBe('Cloud only: takes no local space')
+  expect(facts.Logical?.textContent).toBe('2.0 MiB')
+  const notes = [...(facts['Why the sizes differ']?.querySelectorAll('li') ?? [])]
+  expect(notes.map((li) => li.textContent)).toEqual([
+    'Some files are in the cloud only, so they take no local space.',
+  ])
+  act(() => root.unmount())
+})
+
+it('shows the disk bytes, not the cloud only state, for a local candidate', () => {
+  const { host, root } = render({ ...CARGO, size_notes: ['snapshots'] })
+  const disk = [...host.querySelectorAll('dt')].find((dt) => dt.textContent === 'Disk')
+  expect(disk?.nextElementSibling?.textContent).toBe('1.0 MiB')
+  expect(host.textContent).not.toContain('Cloud only')
   act(() => root.unmount())
 })
 

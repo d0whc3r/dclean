@@ -262,6 +262,8 @@ export type DiskUsage = {
 	used_bytes: number,
 	free_bytes: number,
 	mount: string,
+	/**  The local snapshots of the volume; `None` when the filesystem has no snapshot analysis. */
+	local_snapshots: number | null,
 };
 
 /**  One regular file, as the scan saw it. */
@@ -722,10 +724,14 @@ export type SizeNote =
 "sparse" | 
 /**  The filesystem compresses a file: its logical size is above its disk usage. */
 "compressed" | 
-/**  The filesystem can share blocks between files (clones, reflinks, snapshots). */
+/**  The filesystem can share blocks between files (clones, reflinks). */
 "clones" | 
 /**  An entry could not be read: its bytes are not in the totals. */
-"unreadable";
+"unreadable" | 
+/**  The volume has local snapshots: they keep the blocks of deleted files until they expire. */
+"snapshots" | 
+/**  A file or folder is in the cloud only (dataless): it takes no local space. */
+"cloud_only";
 
 /**  Where an app comes from. */
 export type Source = 

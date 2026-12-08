@@ -1,14 +1,14 @@
 import { Link } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
-import { formatBytes, sumSizes } from '@/lib/format'
+import { sumSizes } from '@/lib/format'
 
 import { AlertBanner } from './AlertBanner'
 import { EcosystemPanel } from './EcosystemPanel'
 import { LargestPanel } from './LargestPanel'
 import { bySafety, diskParts } from './parts'
 import { useOverview } from './queries'
-import { StackPanel } from './StackPanel'
+import { DiskPanel, StackPanel } from './StackPanel'
 import { IncompleteScan, Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
@@ -39,17 +39,8 @@ export function Overview() {
         trashedBytes={trashedBytes}
         trash={trash}
       />
-      <StackPanel
-        title="Disk"
-        withShare
-        aside={
-          disk !== undefined && (
-            <span className="text-muted-foreground">
-              <span className="measured">{disk.mount}</span>,{' '}
-              <span className="measured">{formatBytes(disk.total_bytes)}</span>
-            </span>
-          )
-        }
+      <DiskPanel
+        disk={disk}
         parts={
           disk === undefined ? [] : diskParts(disk, artifactBytes, cacheBytes, trash?.bytes ?? 0)
         }

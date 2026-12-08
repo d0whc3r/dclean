@@ -24,6 +24,20 @@ export function diskTone(usedPct: number): DiskTone {
   return 'normal'
 }
 
+/** Why free space may not grow after a cleanup, or `null` when the volume has no local snapshots. */
+export function snapshotNote(disk: DiskUsage): string | null {
+  const count = disk.local_snapshots
+  if (count === null) {
+    return 'Snapshot analysis is unavailable on this filesystem.'
+  }
+  if (count === 0) {
+    return null
+  }
+  return count === 1
+    ? 'Free space may not grow after a cleanup because 1 local snapshot keeps the blocks.'
+    : `Free space may not grow after a cleanup because ${count} local snapshots keep the blocks.`
+}
+
 /** Compact label for a mount point: `/` stays `/`, `/Volumes/Data` becomes `Data`. */
 export function volumeLabel(mount: string): string {
   if (mount === '/' || mount === '') {

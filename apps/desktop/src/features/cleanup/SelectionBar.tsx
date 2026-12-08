@@ -49,6 +49,7 @@ function SelectionSizes({ items }: { items: readonly Candidate[] }) {
     queryFn: () => api.measureSelection(paths),
   })
   const estimates = estimateNotes(query.data?.size_notes ?? [])
+  const cloudOnly = query.data?.size_notes.includes('cloud_only') === true
   return (
     <>
       <p role="status" className="text-sm">
@@ -60,6 +61,12 @@ function SelectionSizes({ items }: { items: readonly Candidate[] }) {
         <p role="note" aria-label="Estimate" className="text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Estimate:</span>{' '}
           {estimates.map((note) => SIZE_NOTE_TEXT[note]).join(' ')}
+        </p>
+      )}
+      {cloudOnly && (
+        <p role="note" aria-label="Cloud only" className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Cloud only:</span>{' '}
+          {SIZE_NOTE_TEXT.cloud_only}
         </p>
       )}
     </>
