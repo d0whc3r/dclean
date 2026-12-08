@@ -28,7 +28,7 @@ The CLI only shows what it found. To clean, use the desktop app or the web UI.
 ## Clean with the UI
 
 1. Start the web UI with `dclean web`, or open the desktop app.
-2. Start a scan. Without a folder, the app scans the first folder of `scan.roots` in the config. The default is `~/projects`.
+2. Start a scan. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan): the first of `scan.roots`, else the folder where dclean runs, else a likely project folder such as `~/projects`.
 3. Open the **Cleanup** tab. It lists each artifact with its rule, its safety level, and how it comes back.
 4. Select the folders to clean.
 5. Click **Move to Trash**. **Delete permanently** asks for a confirmation first.

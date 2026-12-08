@@ -19,3 +19,6 @@ playwright-report
 
 # Agent worktrees of Claude Code
 .claude/worktrees/
+
+# Local research notes, not part of the project
+reports/

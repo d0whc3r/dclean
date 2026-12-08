@@ -272,7 +272,7 @@ impl App {
 
     /// Like [`App::new`], with other app and leftover folders than the ones of this system.
     pub(crate) fn with_roots(config: Config, dir: PathBuf, emit: Emit, roots: Roots) -> Self {
-        let root = expand_home(config.scan.roots.first().map_or("~", String::as_str));
+        let root = config.scan.default_root();
         Self(Arc::new(Inner {
             history: Mutex::new(history::Store::open(&dir)),
             dir,
@@ -385,14 +385,7 @@ impl App {
     fn prepare_scan(&self, root: Option<String>) -> Result<ScanJob, AppError> {
         let root = match root {
             Some(r) => expand_home(&r),
-            None => expand_home(
-                self.lock()
-                    .config
-                    .scan
-                    .roots
-                    .first()
-                    .map_or("~", String::as_str),
-            ),
+            None => self.lock().config.scan.default_root(),
         };
         let root = root
             .canonicalize()

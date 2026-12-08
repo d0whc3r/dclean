@@ -14,13 +14,13 @@ dclean tui
 dclean tui ~/projects
 ```
 
-The UI scans the folder first. Without a folder, it scans the first of `scan.roots` in the config. Press `q` to quit.
+The UI scans the folder first. Without a folder, it scans [the start folder](/dclean/reference/config/#scan). Press `q` to quit.
 
 ## Options
 
 | Option       | Effect                                                         |
 | ------------ | -------------------------------------------------------------- |
-| `PATH`       | Scan this folder instead of the first of `scan.roots`.         |
+| `PATH`       | Scan this folder instead of the start folder.                  |
 | `--no-mouse` | Do not capture the mouse, so that you can select text with it. |
 
 ## Tabs

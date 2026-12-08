@@ -13,7 +13,7 @@ The `dclean` CLI scans folders, shows what you can clean, and cleans it with `dc
 dclean scan ~/projects
 ```
 
-Without a path, `dclean scan` scans the first folder of `scan.roots` in the config. Use `--top` to show more or fewer entries in each list:
+Without a path, `dclean scan` scans [the start folder](/dclean/reference/config/#scan). Use `--top` to show more or fewer entries in each list:
 
 ```sh
 dclean scan ~/projects --top 30

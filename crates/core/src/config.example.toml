@@ -8,8 +8,10 @@ protected = []
 ignored = []
 
 [scan]
-# Folders the app scans when you do not name one. "~/" is the home directory.
-roots = ["~/projects"]
+# Folders the app scans when you do not name one; it uses the first. "~/" is the home directory.
+# Without roots, it scans the folder where dclean runs, or else the first of ~/projects, ~/code,
+# ~/dev, ~/Developer, ~/src, ~/workspace, ~/repos, ~/git, or ~/github that exists, or else home.
+# roots = ["~/projects"]
 
 [rules]
 # Ids of rules to switch off, for example ["python-venv"].

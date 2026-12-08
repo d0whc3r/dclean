@@ -18,7 +18,7 @@ pub struct Config {
     pub mcp: McpConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, specta::Type)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScanConfig {
     pub roots: Vec<String>,
@@ -46,12 +46,45 @@ pub struct McpConfig {
     pub gui_link: bool,
 }
 
-impl Default for ScanConfig {
-    fn default() -> Self {
-        Self {
-            roots: vec!["~/projects".into()],
-        }
+/// Folders under home where developers keep their projects, the most likely first.
+const LIKELY_PROJECT_DIRS: [&str; 11] = [
+    "projects",
+    "Projects",
+    "code",
+    "Code",
+    "dev",
+    "Developer",
+    "src",
+    "workspace",
+    "repos",
+    "git",
+    "github",
+];
+
+impl ScanConfig {
+    /// The folder to scan when none is named: the first of `roots`; else the working directory,
+    /// unless it is `/` or home (a desktop launch or a new terminal says nothing); else the first
+    /// likely project folder under home that exists; else home.
+    pub fn default_root(&self) -> PathBuf {
+        let home = expand_home("~");
+        let home = home.canonicalize().unwrap_or(home);
+        let cwd = std::env::current_dir().ok();
+        pick_root(&self.roots, cwd.as_deref(), &home)
     }
+}
+
+fn pick_root(roots: &[String], cwd: Option<&Path>, home: &Path) -> PathBuf {
+    if let Some(first) = roots.first() {
+        return expand_home(first);
+    }
+    if let Some(cwd) = cwd.filter(|d| *d != Path::new("/") && *d != home) {
+        return cwd.to_path_buf();
+    }
+    LIKELY_PROJECT_DIRS
+        .iter()
+        .map(|d| home.join(d))
+        .find(|d| d.is_dir())
+        .unwrap_or_else(|| home.to_path_buf())
 }
 
 impl Default for McpConfig {
@@ -140,6 +173,67 @@ mod tests {
         let loaded = Config::load_from(&dir).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(loaded, config);
+    }
+
+    fn temp_home(name: &str, dirs: &[&str]) -> PathBuf {
+        let home = std::env::temp_dir().join(format!("dclean-home-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in dirs {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        std::fs::create_dir_all(&home).unwrap();
+        home
+    }
+
+    #[test]
+    fn default_root_takes_the_first_configured_root() {
+        let home = temp_home("roots", &["code"]);
+        let roots = vec!["/w/a".into(), "/w/b".into()];
+        assert_eq!(
+            pick_root(&roots, Some(Path::new("/w/run")), &home),
+            Path::new("/w/a")
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn default_root_takes_the_working_directory() {
+        let home = temp_home("cwd", &["code"]);
+        assert_eq!(
+            pick_root(&[], Some(Path::new("/w/run")), &home),
+            Path::new("/w/run")
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn default_root_skips_the_filesystem_root_and_home() {
+        let home = temp_home("skip", &["src", "code"]);
+        assert_eq!(
+            pick_root(&[], Some(Path::new("/")), &home),
+            home.join("code")
+        );
+        assert_eq!(pick_root(&[], Some(&home), &home), home.join("code"));
+        assert_eq!(pick_root(&[], None, &home), home.join("code"));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn default_root_falls_back_to_home() {
+        let home = temp_home("none", &["Documents"]);
+        assert_eq!(pick_root(&[], Some(Path::new("/")), &home), home);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn default_root_ignores_a_likely_name_that_is_a_file() {
+        let home = temp_home("file", &["dev"]);
+        std::fs::write(home.join("projects"), "").unwrap();
+        assert_eq!(
+            pick_root(&[], Some(Path::new("/")), &home),
+            home.join("dev")
+        );
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

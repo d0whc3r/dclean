@@ -45,7 +45,7 @@ Usage: dclean scan [OPTIONS] [PATH]
 
 Arguments:
   [PATH]
-          Folder to scan. Defaults to the first of `scan.roots` in the config
+          Folder to scan. Defaults to the first of `scan.roots` in the config, else the current folder (unless it is `/` or home), else the first likely project folder, such as ~/projects
 
 Options:
       --at <AT>
@@ -365,7 +365,7 @@ Show the total, used, free, used %, and reclaimable space of the volume of a fol
 Usage: dclean df [OPTIONS] [PATH]
 
 Arguments:
-  [PATH]  Defaults to the first of `scan.roots` in the config
+  [PATH]  Defaults to the start folder of `dclean scan`
 
 Options:
       --json  Print JSON
@@ -404,7 +404,7 @@ Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the fo
 Usage: dclean tui [OPTIONS] [PATH]
 
 Arguments:
-  [PATH]  Folder to scan. Defaults to the first of `scan.roots` in the config
+  [PATH]  Folder to scan. Defaults to the start folder of `dclean scan`
 
 Options:
       --no-mouse  Do not capture the mouse, so the terminal can select text

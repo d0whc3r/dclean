@@ -20,7 +20,13 @@ sidebar:
 
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `roots` | list of paths | `["~/projects"]` | The folders to scan when you do not name one. The CLI and the app use the first one. |
+| `roots` | list of paths | `[]` | The folders to scan when you do not name one. The CLI and the app use the first one. |
+
+Without a folder in the command and without `roots`, dclean picks the start folder in this order:
+
+1. The folder where dclean runs, unless it is `/` or your home folder. The desktop app opened from the Dock or a launcher runs in one of those two.
+2. The first of these folders in your home folder that exists: `projects`, `Projects`, `code`, `Code`, `dev`, `Developer`, `src`, `workspace`, `repos`, `git`, `github`.
+3. Your home folder.
 
 ## `[rules]`
 
@@ -47,7 +53,7 @@ protected = []
 ignored = []
 
 [scan]
-roots = ["~/projects"]
+roots = []
 
 [rules]
 disabled = []

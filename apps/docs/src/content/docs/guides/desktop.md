@@ -13,7 +13,7 @@ At start, the app checks the latest GitHub release. When a newer version exists,
 
 ## Start a scan
 
-Start a scan from the top bar. Without a folder, the app scans the first folder of `scan.roots` in the config. The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
+Start a scan from the top bar. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan). The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
 
 ## The tabs
 

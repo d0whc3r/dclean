@@ -32,7 +32,8 @@ struct Cli {
 enum Command {
     /// Scan a directory: show the biggest entries and the artifacts that can be cleaned.
     Scan {
-        /// Folder to scan. Defaults to the first of `scan.roots` in the config.
+        /// Folder to scan. Defaults to the first of `scan.roots` in the config, else the current
+        /// folder (unless it is `/` or home), else the first likely project folder, such as ~/projects.
         path: Option<PathBuf>,
         /// Show the entries of this folder inside the scan instead of the root. A relative path
         /// starts at the scanned folder.
@@ -127,7 +128,7 @@ enum Command {
     Analysis(analysis::AnalysisArgs),
     /// Show the total, used, free, used %, and reclaimable space of the volume of a folder.
     Df {
-        /// Defaults to the first of `scan.roots` in the config.
+        /// Defaults to the start folder of `dclean scan`.
         path: Option<PathBuf>,
         /// Print JSON.
         #[arg(long)]
@@ -146,7 +147,7 @@ enum Command {
     },
     /// Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first.
     Tui {
-        /// Folder to scan. Defaults to the first of `scan.roots` in the config.
+        /// Folder to scan. Defaults to the start folder of `dclean scan`.
         path: Option<PathBuf>,
         /// Do not capture the mouse, so the terminal can select text.
         #[arg(long)]
