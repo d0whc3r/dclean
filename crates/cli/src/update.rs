@@ -135,9 +135,7 @@ fn verify_sha256(file: &Path, sums: &str) -> Result<()> {
         .split_whitespace()
         .next()
         .ok_or_else(|| anyhow!("the .sha256 file is empty"))?;
-    let mut hasher = Sha256::new();
-    io::copy(&mut fs::File::open(file)?, &mut hasher)?;
-    let actual = format!("{:x}", hasher.finalize());
+    let actual = sha256_hex(&fs::read(file)?);
     if !actual.eq_ignore_ascii_case(expected) {
         bail!(
             "the SHA-256 sum of {} does not match: {actual}, expected {expected}",
@@ -145,6 +143,13 @@ fn verify_sha256(file: &Path, sums: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Copies `new` next to `target`, then renames it over `target`: the rename is atomic, and a
@@ -198,8 +203,12 @@ mod tests {
         let dir = temp_dir("sum");
         let file = dir.join("a.tar.gz");
         fs::write(&file, b"dclean").unwrap();
-        let real = format!("{:x}", Sha256::digest(b"dclean"));
-        let wrong = format!("{:x}", Sha256::digest(b"other"));
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let real = sha256_hex(b"dclean");
+        let wrong = sha256_hex(b"other");
         assert!(verify_sha256(&file, &format!("{real}  a.tar.gz\n")).is_ok());
         assert!(verify_sha256(&file, &format!("{wrong}  a.tar.gz\n")).is_err());
         assert!(verify_sha256(&file, "").is_err());
