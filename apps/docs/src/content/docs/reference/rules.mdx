@@ -15,6 +15,7 @@ A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rule
 | --- | --- | --- | --- |
 | `id` | string | yes | The unique id. A rule with the id of an earlier rule replaces it. |
 | `name` | string | yes | The name in the UI. |
+| `description` | string | no | What the other fields cannot say. The rule details show it after the text that dclean builds from the fields. |
 | `ecosystem` | string | no | The group in the UI, for example `js`, `rust`, or `python`. A built-in rule has the name of its file. |
 | `safety` | string | yes | `safe`, `caution`, or `dangerous`. Read [the safety model](/dclean/concepts/safety/). |
 | `markers` | list of strings | project rule | Names of entries next to the artifact. `*.ext` matches a name ending. |
@@ -60,6 +61,8 @@ For a custom IDE location, put a rule in `rules.d` pointing to the actual cache 
 Make a draft rule from a folder with "New rule from this folder" in the Explorer or in the Cleanup inspector, or with `dclean rules new --from <path>`. The draft is a global rule with the folder as its only path, a path under home as `~/...`, the id and the name from the folder name, safety `caution`, and a `restore` text to fill in. dclean refuses a path that is not absolute, does not exist, or is a symlink. Closing the editor without Save writes nothing.
 
 The preview and `dclean rules test` explain a rule that finds nothing. For a global rule, they name each path that is missing, is a symlink, matches no glob entry, or is under `protected` or `ignored`, and the matches that `min_age_days` or `min_size` skip. For a project rule, they say that no folder of `dirs` is next to `markers` in the last scan. They also warn about each absolute path under home, which works for one user only. In the editor, "Use ~/" replaces that path with its `~/` form. The preview never runs a clean command and never deletes.
+
+Open the details of a rule with its info button in the Rules section, with Enter on a rule in the Rules tab of `dclean tui`, or with `dclean rules show <id>`. The details say what the rule matches, with each cache path expanded for this machine and whether it exists, what cleaning does, how the space comes back, the limits of the rule, its documentation link, and where the rule comes from. They also say what the last scan found: the count, the size, and the largest paths, or why the rule was not evaluated, for example because it is off or no scan ran.
 
 Export rules with "Export selected" in the Rules section, or with `dclean rules export <id>... --output file.toml`. The desktop app opens a save dialog, and the browser downloads `dclean-rules.toml`. Add the file to `[rules] files` of `config.toml` to load the rules again. A rule with a `clean_cmd` loads only from `rules.d`, so put such a rule in `rules.d`.
 

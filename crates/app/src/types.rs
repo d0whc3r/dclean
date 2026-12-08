@@ -191,6 +191,11 @@ pub enum RuleKind {
 pub struct RuleView {
     pub id: String,
     pub name: String,
+    /// One line built from the fields: what the rule matches and how safe it is to free.
+    pub summary: String,
+    /// What the safety level means for the space of the rule.
+    pub safety_note: String,
+    pub description: Option<String>,
     pub ecosystem: String,
     pub safety: Safety,
     pub kind: RuleKind,
@@ -210,6 +215,36 @@ pub struct RuleView {
     pub file: Option<String>,
     pub found_bytes: u64,
     pub found_count: u64,
+    /// Why the last scan or cache measure did not evaluate the rule, apart from a rule that it
+    /// evaluated and that found nothing.
+    pub not_evaluated: Option<String>,
+}
+
+/// The details of a rule, built from its fields, and what the last scan found for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RuleDetails {
+    pub rule: RuleView,
+    /// Each cache path, expanded for this machine.
+    pub paths: Vec<RulePath>,
+    /// What a cleanup does: the move to the Trash, or the clean command and where it runs.
+    pub cleaning: String,
+    /// The limits in words, or that the rule has none.
+    pub limits: String,
+    /// Where the rule comes from.
+    pub source: String,
+    /// The largest matches of the last scan or cache measure, at most 5.
+    pub largest: Vec<RuleMatch>,
+}
+
+/// A cache path of a rule on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RulePath {
+    /// The path as the rule writes it.
+    pub path: String,
+    /// The absolute path or glob on this machine; `None` for a path that the rule check refuses.
+    pub expanded: Option<String>,
+    /// True when the path, or an entry that the glob names, exists.
+    pub exists: bool,
 }
 
 /// What a draft rule finds now.

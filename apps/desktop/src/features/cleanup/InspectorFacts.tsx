@@ -46,7 +46,7 @@ function CleanCommand({ command }: { command: string }) {
 }
 
 /** Opens the official page of the clean command of `ruleId` in the browser. */
-function CommandDocs({ ruleId }: { ruleId: string }) {
+export function CommandDocs({ ruleId }: { ruleId: string }) {
   const open = useMutation({ mutationFn: () => api.openRuleDocs(ruleId) })
   return (
     <>

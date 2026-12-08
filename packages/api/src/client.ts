@@ -41,6 +41,7 @@ import type {
   PausedDuplicates,
   Plan,
   Rule,
+  RuleDetails,
   RuleImportCheck,
   RuleTest,
   RuleView,
@@ -260,6 +261,7 @@ export const api = {
   deleteRule: (id: string) => call<null>('delete_rule', { id }),
   /** Opens the official documentation page of the clean command of a rule. */
   openRuleDocs: (id: string) => call<null>('open_rule_docs', { id }),
+  ruleDetails: (id: string) => call<RuleDetails>('rule_details', { id }),
   approveRule: (id: string) => call<null>('approve_rule', { id }),
   testRule: (rule: Rule) => call<RuleTest>('test_rule', { rule }),
   /** The TOML of the rules `ids`. */

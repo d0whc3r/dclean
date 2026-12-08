@@ -1,7 +1,14 @@
 import type { Candidate } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
-import { countShown, DEFAULT_FILTERS, mergeFilter, toFilter, withFilter } from './filters.ts'
+import {
+  countShown,
+  DEFAULT_FILTERS,
+  linkedFilters,
+  mergeFilter,
+  toFilter,
+  withFilter,
+} from './filters.ts'
 
 function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
   return {
@@ -104,5 +111,23 @@ describe('the GUI link Filter and the table filter state', () => {
       'caution',
       'dangerous',
     ])
+  })
+})
+
+describe('rule_link_', () => {
+  it('rule_link_ keeps only the candidates of the rule, not a path or project that names it', () => {
+    const items = [
+      candidate('/p/web/node_modules'),
+      candidate('/p/node-tools/target', { rule_id: 'cargo', rule_name: 'Rust (Cargo)' }),
+      candidate('/p/app/node/.venv', { rule_id: 'venv', project: '/p/node' }),
+    ]
+    const filters = linkedFilters({ rule: 'node', safety: 'safe' })
+    expect(filters?.globalFilter).toBe('')
+    expect(filters === null ? 0 : countShown(items, filters)).toBe(1)
+    expect(linkedFilters({ rule: 'cargo' })?.columnFilters).toContainEqual({
+      id: 'path',
+      value: 'cargo',
+    })
+    expect(linkedFilters({})).toBeNull()
   })
 })

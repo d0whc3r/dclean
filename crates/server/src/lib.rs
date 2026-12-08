@@ -451,6 +451,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "save_rule" => reply(app.save_rule(&args::<RuleArgs>(value)?.rule)?),
         "delete_rule" => reply(app.delete_rule(&args::<RuleIdArgs>(value)?.id)?),
         "open_rule_docs" => reply(app.open_rule_docs(&args::<RuleIdArgs>(value)?.id)?),
+        "rule_details" => reply(app.rule_details(&args::<RuleIdArgs>(value)?.id)?),
         "approve_rule" => reply(app.approve_rule(&args::<RuleIdArgs>(value)?.id)?),
         "test_rule" => reply(app.test_rule(&args::<RuleArgs>(value)?.rule)?),
         // The browser downloads the text: the HTTP route never writes a file.

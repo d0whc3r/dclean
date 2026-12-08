@@ -26,7 +26,7 @@ export function Rules() {
         beside the folder, so <span className="measured">target</span> counts only next to{' '}
         <span className="measured">Cargo.toml</span>.
       </ViewHead>
-      <SafetyLevels />
+      <SafetyLevels rules={rules} />
       {q !== undefined && (
         <LinkedFilter onClear={() => void navigate({ search: {} })}>
           The rule <span className="measured">{q}</span> only.

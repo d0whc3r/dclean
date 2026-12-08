@@ -1,4 +1,6 @@
-import type { Filter, Safety } from '@dclean/api'
+import type { Candidate, Filter, Safety } from '@dclean/api'
+
+import { ecoName } from './ecosystems'
 
 /**
  * The filters that a link puts in the URL of a section, and their parsers for `validateSearch`.
@@ -21,6 +23,8 @@ export interface CleanupSearch {
   safety?: Safety
   /** The project folder, as the search text of the table. */
   project?: string
+  /** The id of a rule: only its candidates show, by an exact match. */
+  rule?: string
 }
 
 export function cleanupSearch(search: Search): CleanupSearch {
@@ -30,6 +34,7 @@ export function cleanupSearch(search: Search): CleanupSearch {
     ecosystem: text(search.ecosystem),
     safety,
     project: text(search.project),
+    rule: text(search.rule),
   }
 }
 
@@ -38,7 +43,8 @@ export function linkedFilter(search: CleanupSearch): Filter | null {
   if (
     search.ecosystem === undefined &&
     search.safety === undefined &&
-    search.project === undefined
+    search.project === undefined &&
+    search.rule === undefined
   ) {
     return null
   }
@@ -54,10 +60,33 @@ export function linkedFilter(search: CleanupSearch): Filter | null {
 export interface CachesSearch {
   path?: string
   ecosystem?: string
+  /** The id of a rule: only its caches show. */
+  rule?: string
 }
 
 export function cachesSearch(search: Search): CachesSearch {
-  return { path: text(search.path), ecosystem: text(search.ecosystem) }
+  return { path: text(search.path), ecosystem: text(search.ecosystem), rule: text(search.rule) }
+}
+
+/** Whether a link to Tool caches keeps `cache`: its ecosystem, and its rule by the exact id. */
+export function keepsCache(cache: Candidate, search: CachesSearch): boolean {
+  return (
+    (search.ecosystem === undefined || cache.ecosystem === search.ecosystem) &&
+    (search.rule === undefined || cache.rule_id === search.rule)
+  )
+}
+
+/** The note of a link from a rule: only the matches or the caches of the rule show. */
+export function ruleLinkNote(rule: string, items: 'matches' | 'caches'): string {
+  return `The ${items} of the rule ${rule} only.`
+}
+
+/** The note of a link to Tool caches; null when the link keeps every cache. */
+export function cachesLinkNote(search: CachesSearch): string | null {
+  if (search.rule !== undefined) {
+    return ruleLinkNote(search.rule, 'caches')
+  }
+  return search.ecosystem === undefined ? null : `The caches of ${ecoName(search.ecosystem)} only.`
 }
 
 /** The search text of a table, such as a rule id. */

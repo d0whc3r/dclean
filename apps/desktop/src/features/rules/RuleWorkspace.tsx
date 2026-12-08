@@ -1,23 +1,24 @@
 import type { RuleView } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
-import type { RowSelectionState } from '@tanstack/react-table'
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ComponentProps } from 'react'
 
 import { blankDraft, draftFromRule, type EditorMode } from './draft'
 import { ExportRules } from './ExportRules'
 import { NO_FILTER, type RuleFilter } from './filters'
 import { ImportRules } from './ImportRules'
+import { RuleDetails } from './RuleDetails'
 import { RuleEditor, type Editing } from './RuleEditor'
 import { RuleTabs } from './RuleTabs'
 
 /**
  * The rules table with its filters and selection, New rule, Import TOML, Export selected, the
- * proposals banner, and the editor.
+ * proposals banner, the details of a rule, and the editor.
  */
 export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
   const [filter, setFilter] = useState<RuleFilter>(NO_FILTER)
   const [editing, setEditing] = useState<Editing | null>(null)
-  const [selection, setSelection] = useState<RowSelectionState>({})
+  const [selection, setSelection] = useState<ComponentProps<typeof RuleTabs>['selection']>({})
+  const [details, setDetails] = useState<string | null>(null)
   const onEdit = useCallback(
     (rule: RuleView, mode: EditorMode) => setEditing({ draft: draftFromRule(rule, mode), mode }),
     [],
@@ -52,7 +53,9 @@ export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
         onEdit={onEdit}
         selection={selection}
         onSelection={setSelection}
+        onDetails={setDetails}
       />
+      <RuleDetails id={details} onClose={() => setDetails(null)} />
       <RuleEditor editing={editing} onClose={() => setEditing(null)} />
     </>
   )

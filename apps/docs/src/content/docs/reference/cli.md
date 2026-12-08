@@ -188,6 +188,7 @@ List the cleanup rules (built-in plus rules.d), also the disabled ones, or switc
 Usage: dclean rules [OPTIONS] [COMMAND]
 
 Commands:
+  show     Show what a rule matches, what cleaning does, how to restore, its limits, its sources, and what the last scan found
   enable   Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`
   disable  Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`
   import   Check each [[rule]] of TOML files (or stdin), print what the import does, and save the rules to rules.d/<id>.toml. With an invalid rule it saves nothing and exits 1
@@ -202,6 +203,22 @@ Commands:
 
 Options:
       --scan <SCAN>  Scan this folder and measure the global caches first, so the found counts are filled
+      --json
+  -h, --help         Print help
+```
+
+#### `dclean rules show`
+
+```text
+Show what a rule matches, what cleaning does, how to restore, its limits, its sources, and what the last scan found
+
+Usage: dclean rules show [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+
+Options:
+      --scan <SCAN>  Scan this folder and measure the tool caches first, so the details count the matches
       --json
   -h, --help         Print help
 ```

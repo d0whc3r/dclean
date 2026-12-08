@@ -1,4 +1,4 @@
-//! `dclean rules <action>`: switch, import, draft, clone, edit, test, remove, approve, and export rules.
+//! `dclean rules <action>`: show, switch, import, draft, clone, edit, test, remove, approve, and export rules.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,15 @@ use crate::{err, print_json};
 
 #[derive(Subcommand)]
 pub enum RulesAction {
+    /// Show what a rule matches, what cleaning does, how to restore, its limits, its sources, and what the last scan found.
+    Show {
+        id: String,
+        /// Scan this folder and measure the tool caches first, so the details count the matches.
+        #[arg(long)]
+        scan: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Switch a rule on: remove it from `[rules] disabled` in config.toml, or add a package rule to `[rules] approved`.
     Enable { id: String },
     /// Switch a rule off: add it to `[rules] disabled` in config.toml, or remove a package rule from `[rules] approved`.
@@ -77,6 +86,7 @@ struct Exported {
 
 pub fn run(app: &App, action: RulesAction) -> Result<()> {
     match action {
+        RulesAction::Show { id, scan, json } => return show(app, &id, scan.as_deref(), json),
         RulesAction::Enable { id } => app.set_rule_enabled(&id, true).map_err(err)?,
         RulesAction::Disable { id } => app.set_rule_enabled(&id, false).map_err(err)?,
         RulesAction::Import {
@@ -179,6 +189,23 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 None => print!("{toml}"),
             }
         }
+    }
+    Ok(())
+}
+
+/// `dclean rules show`: the details of the rule `id`, after a scan of `scan` when given.
+fn show(app: &App, id: &str, scan: Option<&Path>, json: bool) -> Result<()> {
+    if let Some(path) = scan {
+        app.scan(Some(path.display().to_string())).map_err(err)?;
+        app.list_caches().map_err(err)?;
+    }
+    let details = app.rule_details(id).map_err(err)?;
+    if json {
+        return print_json(&details);
+    }
+    println!("{} ({})", details.rule.name, details.rule.id);
+    for (label, text) in details.lines() {
+        println!("{:<10} {text}", format!("{label}:"));
     }
     Ok(())
 }

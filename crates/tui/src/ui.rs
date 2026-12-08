@@ -253,7 +253,9 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
             Tab::Cleanup | Tab::Caches => {
                 "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
             }
-            Tab::Rules => "o origin  A approve  t test  e edit  C clone  D remove  ? help",
+            Tab::Rules => {
+                "Enter details  o origin  A approve  t test  e edit  C clone  D remove  ? help"
+            }
             Tab::History => "1-8 tab  j/k move  Enter details  / filter  ? help  q quit",
             Tab::Apps => "Enter plan  u uninstall  S system apps  s sort  / filter  ? help",
             Tab::Mcp => "e server  t Trash moves  g GUI link  1-8 tab  ? help  q quit",
@@ -1013,31 +1015,13 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
             let r = &m.rules.as_deref().unwrap_or_default()[i];
             add("name", clean(&r.name));
             add("ecosystem", clean(&r.ecosystem));
-            add("kind", format!("{:?}", r.kind).to_lowercase());
-            add(
-                "origin",
-                match &r.file {
-                    Some(file) => format!("{} (rules.d/{})", origin_word(r.origin), clean(file)),
-                    None => origin_word(r.origin).to_owned(),
-                },
-            );
-            add("safety", safety(r.safety).0.to_owned());
-            for (k, v) in [
-                ("markers", &r.markers),
-                ("dirs", &r.dirs),
-                ("paths", &r.paths),
-            ] {
-                if !v.is_empty() {
-                    add(k, clean(&v.join(", ")));
-                }
+            let lines = match &m.rule_details {
+                Some(d) if d.rule.id == r.id => d.lines(),
+                _ => r.detail_lines(),
+            };
+            for (label, text) in lines {
+                add(label, clean(&text));
             }
-            if let Some(cmd) = &r.clean_cmd {
-                add("command", clean(cmd));
-            }
-            add(
-                "found",
-                format!("{} in {}", format_size(r.found_bytes), r.found_count),
-            );
         }
         (Tab::Apps, Some(i)) => {
             let a = &m.apps.as_deref().unwrap_or_default()[i];
@@ -1968,6 +1952,54 @@ mod tests {
             screen.contains("2 of 3 app sizes are incomplete (>=); /c cannot be read for 2 apps"),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn tui_rule_details_show_the_expanded_cache_paths_and_print_the_docs_link() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update(Action::Tab(Tab::Rules));
+        let mut npm = rule("npm", false);
+        npm.kind = dclean_app::RuleKind::Cache;
+        npm.summary = "Matches the cache ~/.npm/_cacache; safe.".into();
+        npm.paths = vec!["~/.npm/_cacache".into()];
+        npm.docs_url = Some("https://docs.npmjs.com/cli/cache".into());
+        npm.min_age_days = 30;
+        npm.not_evaluated = Some("the rule is off".into());
+        m.update(Action::Loaded(Loaded::Rules(vec![npm.clone()])));
+        // Below 100 columns, Enter opens the details over the whole width and reads them.
+        let effects = m.update(Action::Enter);
+        assert!(
+            matches!(effects.as_slice(), [crate::model::Effect::RuleDetails(id)] if id == "npm"),
+            "{effects:?}"
+        );
+        m.update(Action::Loaded(Loaded::RuleDetails(Box::new(
+            dclean_app::RuleDetails {
+                cleaning: npm.cleaning(),
+                limits: npm.limits(),
+                source: npm.source(),
+                paths: vec![dclean_app::RulePath {
+                    path: "~/.npm/_cacache".into(),
+                    expanded: Some("/home/u/.npm/_cacache".into()),
+                    exists: true,
+                }],
+                largest: vec![],
+                rule: npm,
+            },
+        ))));
+        let screen = draw(&mut m, 99, 40);
+        for text in [
+            "summary: Matches the cache ~/.npm/_cacache; safe.",
+            "safety: safe: The tool creates it again",
+            "path: /home/u/.npm/_cacache (exists)",
+            "cleaning: Moves each match to the Trash",
+            "restore: npm install",
+            "limits: Only matches older than 30 days.",
+            "docs: https://docs.npmjs.com/cli/cache",
+            "source: Built into dclean.",
+            "last scan: not evaluated: the rule is off",
+        ] {
+            assert!(screen.contains(text), "{text} missing in\n{screen}");
+        }
     }
 
     #[test]

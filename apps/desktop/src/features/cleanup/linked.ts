@@ -1,16 +1,16 @@
 import { useEffect } from 'react'
 
-import { linkedFilter, type CleanupSearch } from '@/lib/links'
+import type { CleanupSearch } from '@/lib/links'
 
-import { DEFAULT_FILTERS, mergeFilter } from './filters'
+import { linkedFilters } from './filters'
 import { setFilters } from './view'
 
-/** A link from Overview or Analysis replaces the filters once; the user changes them after. */
-export function useLinkedFilter({ ecosystem, safety, project }: CleanupSearch): void {
+/** A link from Overview, Analysis, or Rules replaces the filters once; the user changes them after. */
+export function useLinkedFilter({ ecosystem, safety, project, rule }: CleanupSearch): void {
   useEffect(() => {
-    const filter = linkedFilter({ ecosystem, safety, project })
-    if (filter !== null) {
-      setFilters(mergeFilter(DEFAULT_FILTERS, filter))
+    const filters = linkedFilters({ ecosystem, safety, project, rule })
+    if (filters !== null) {
+      setFilters(filters)
     }
-  }, [ecosystem, safety, project])
+  }, [ecosystem, safety, project, rule])
 }

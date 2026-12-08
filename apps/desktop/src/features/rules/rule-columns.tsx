@@ -8,7 +8,7 @@ import type { DataColumn } from '@/components/data-table/features'
 import { sortBySafety } from '@/lib/safety'
 
 import { RuleActions, type OnEdit } from './RuleActions'
-import { Found, Matches, OriginBadge } from './RuleCells'
+import { Found, Matches, OriginBadge, RuleHint } from './RuleCells'
 
 const ORIGIN_COLUMN: DataColumn<RuleView> = {
   id: 'origin',
@@ -63,6 +63,7 @@ function actionsColumn(onEdit: OnEdit): DataColumn<RuleView> {
 export function ruleColumns(
   onEnabled: (id: string, enabled: boolean) => void,
   onEdit: OnEdit,
+  onDetails: (id: string) => void,
 ): DataColumn<RuleView>[] {
   return [
     SELECT_COLUMN,
@@ -94,7 +95,10 @@ export function ruleColumns(
       sortFn: 'text',
       enableGlobalFilter: true,
       cell: ({ row }) => (
-        <RuleCell ecosystem={row.original.ecosystem}>{row.original.name}</RuleCell>
+        <span className="inline-flex items-center gap-1">
+          <RuleCell ecosystem={row.original.ecosystem}>{row.original.name}</RuleCell>
+          <RuleHint rule={row.original} onOpen={onDetails} />
+        </span>
       ),
     },
     ORIGIN_COLUMN,

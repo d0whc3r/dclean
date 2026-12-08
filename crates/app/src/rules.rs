@@ -27,6 +27,8 @@ impl App {
     pub fn list_rules(&self) -> Result<Vec<RuleView>, AppError> {
         let mut st = self.lock();
         let rules = st.rule_book(&self.0.dir)?.to_vec();
+        let scanned = st.local_tree().is_some();
+        let measured = st.caches_measured == Some(st.cache_epoch);
         Ok(rules
             .into_iter()
             .map(|s| {
@@ -38,13 +40,26 @@ impl App {
                     .filter(|c| c.rule_id == r.id);
                 let (found_count, found_bytes) =
                     found.fold((0, 0), |(n, b), c| (n + 1, b + c.size));
+                let enabled = r.is_on(&st.config.rules.disabled);
+                let not_evaluated = if !enabled {
+                    Some("the rule is off".to_owned())
+                } else if r.is_project_rule() && !scanned {
+                    Some("no scan of this machine yet".to_owned())
+                } else if !r.is_project_rule() && !measured {
+                    Some("the tool caches are not measured since the last change".to_owned())
+                } else {
+                    None
+                };
                 RuleView {
-                    enabled: r.is_on(&st.config.rules.disabled),
+                    enabled,
                     kind: if r.is_project_rule() {
                         RuleKind::Project
                     } else {
                         RuleKind::Cache
                     },
+                    summary: crate::rule_details::summary(&r),
+                    safety_note: crate::rule_details::safety_note(r.safety).to_owned(),
+                    description: r.description,
                     origin: s.origin,
                     file: s.file,
                     id: r.id,
@@ -63,6 +78,7 @@ impl App {
                     command_only: r.command_only,
                     found_bytes,
                     found_count,
+                    not_evaluated,
                 }
             })
             .collect())
@@ -169,6 +185,7 @@ impl App {
             min_size: 0,
             keep_newest: 0,
             command_only: false,
+            description: None,
         };
         rule.validate()?;
         Ok(rule)
@@ -385,7 +402,7 @@ fn cache_notes(rule: &Rule, config: &Config) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -394,7 +411,7 @@ mod tests {
 
     use super::*;
 
-    fn fixture(name: &str) -> (PathBuf, App) {
+    pub(crate) fn fixture(name: &str) -> (PathBuf, App) {
         let dir =
             std::env::temp_dir().join(format!("dclean-app-rules-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -405,7 +422,7 @@ mod tests {
         (dir, app)
     }
 
-    fn zig() -> Rule {
+    pub(crate) fn zig() -> Rule {
         Rule {
             id: "myzig".into(),
             name: "Zig output".into(),
@@ -422,6 +439,7 @@ mod tests {
             min_size: 0,
             keep_newest: 0,
             command_only: false,
+            description: None,
         }
     }
 

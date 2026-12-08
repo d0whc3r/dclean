@@ -25,6 +25,9 @@ pub enum Safety {
 pub struct Rule {
     pub id: String,
     pub name: String,
+    /// What the other fields cannot say, shown after the text that dclean builds from them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Groups rules in the UI: js, rust, go, apple, python, jvm, brew.
     #[serde(default)]
     pub ecosystem: String,

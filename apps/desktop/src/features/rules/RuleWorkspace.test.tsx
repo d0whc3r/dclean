@@ -29,6 +29,9 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
   return {
     id,
     name: `Rule ${id}`,
+    summary: 'Matches target folders next to Cargo.toml; safe.',
+    safety_note: 'The tool creates it again by itself on the next build or install.',
+    description: null,
     ecosystem: 'rust',
     safety: 'safe',
     kind: 'project',
@@ -47,6 +50,7 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
     file: null,
     found_bytes: 0,
     found_count: 0,
+    not_evaluated: null,
     ...patch,
   }
 }

@@ -9,8 +9,8 @@ use dclean_app::{
     CommandOutput, ConfigView, DiskUsage, DuplicateSearch, Emit, Event, ExcludeKind, Exclusion,
     ExclusionChange, ExclusionList, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp,
     Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan, OrphanReport,
-    PathCrumb, PausedDuplicates, Plan, RuleImportCheck, RuleTest, RuleView, ScanDiff, ScanRoot,
-    SelectionSize, TreeEntry,
+    PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest, RuleView, ScanDiff,
+    ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus};
 use serde::{Deserialize, Serialize};
@@ -82,6 +82,12 @@ async fn reveal_path(app: State<'_, App>, path: String) -> Result<(), AppError> 
 #[specta::specta]
 async fn open_rule_docs(app: State<'_, App>, id: String) -> Result<(), AppError> {
     blocking(&app, move |a| a.open_rule_docs(&id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn rule_details(app: State<'_, App>, id: String) -> Result<RuleDetails, AppError> {
+    blocking(&app, move |a| a.rule_details(&id)).await
 }
 
 #[tauri::command]
@@ -524,6 +530,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp_calls,
             reveal_path,
             open_rule_docs,
+            rule_details,
             list_folders,
             scan_roots,
             add_scan_root,

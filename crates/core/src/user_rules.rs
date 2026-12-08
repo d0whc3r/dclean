@@ -34,6 +34,7 @@ pub const MAX_RULES_TEXT: usize = 1 << 20;
 const RULE_KEYS: &[&str] = &[
     "id",
     "name",
+    "description",
     "ecosystem",
     "safety",
     "markers",
@@ -297,6 +298,7 @@ mod tests {
             min_size: 0,
             keep_newest: 0,
             command_only: false,
+            description: None,
         }
     }
 
@@ -447,6 +449,7 @@ mod tests {
         let full = Rule {
             clean_cmd: Some("zig clean".into()),
             docs_url: Some("https://ziglang.org".into()),
+            description: Some("Zig keeps its build output here.".into()),
             min_age_days: 1,
             min_size: 1,
             keep_newest: 1,

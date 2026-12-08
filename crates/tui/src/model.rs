@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use dclean_app::{
     Alert, AlertCheck, Analysis, AppsProgress, Candidate, DiskUsage, Event, ExcludeKind,
-    HistoryEntry, Job, JobAction, JobRequest, RuleTest, RuleView, ScanOutcome, ScanProgress,
-    ScanSummary, SelectionSize, TreeEntry,
+    HistoryEntry, Job, JobAction, JobRequest, RuleDetails, RuleTest, RuleView, ScanOutcome,
+    ScanProgress, ScanSummary, SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{McpConfig, RuleOrigin, Safety, TrashStatus};
@@ -131,6 +131,8 @@ pub enum Effect {
     ApproveRule(String),
     DeleteRule(String),
     TestRule(String),
+    /// Reads the details of the rule, with its cache paths on this machine.
+    RuleDetails(String),
     /// Opens the rule as TOML in the editor of the user; a clone gets a new id first.
     EditRule {
         id: String,
@@ -180,6 +182,7 @@ pub enum Loaded {
     /// `(node, size)` of each folder from the root to an open folder.
     Crumbs(Vec<(u32, u64)>),
     RuleTest(String, RuleTest),
+    RuleDetails(Box<RuleDetails>),
     Plan(Plan),
     Mcp(Box<McpPage>),
     Selection(Vec<String>, SelectionSize),
@@ -324,6 +327,8 @@ pub struct Model {
     /// `None` until the caches are measured.
     pub caches: Option<Vec<Candidate>>,
     pub rules: Option<Vec<RuleView>>,
+    /// The details of the rule that Enter opened last; the details pane shows them for that rule.
+    pub rule_details: Option<RuleDetails>,
     /// Shows only the rules of this origin in the Rules tab.
     pub rule_origin: Option<RuleOrigin>,
     pub history: Option<Vec<HistoryEntry>>,
@@ -391,6 +396,7 @@ impl Model {
             candidates: Vec::new(),
             caches: None,
             rules: None,
+            rule_details: None,
             rule_origin: None,
             history: None,
             apps: None,
@@ -1062,6 +1068,9 @@ impl Model {
             return self.open_plan();
         }
         self.details = !self.details;
+        if self.tab == Tab::Rules {
+            return self.rule_effect(Effect::RuleDetails);
+        }
         Vec::new()
     }
 
@@ -1510,7 +1519,11 @@ impl Model {
                 }
             }
             Loaded::Caches(c) => self.caches = Some(c),
-            Loaded::Rules(r) => self.rules = Some(r),
+            Loaded::Rules(r) => {
+                self.rules = Some(r);
+                self.rule_details = None;
+            }
+            Loaded::RuleDetails(d) => self.rule_details = Some(*d),
             Loaded::History(h) => self.history = Some(h),
             Loaded::Disk(d) => self.disk = Some(d),
             Loaded::Trash(t) => self.trash = Some(t),
@@ -1617,6 +1630,9 @@ pub(crate) mod tests {
         RuleView {
             id: id.into(),
             name: id.into(),
+            summary: "Matches node_modules folders next to package.json; safe.".into(),
+            safety_note: "The tool creates it again by itself on the next build or install.".into(),
+            description: None,
             ecosystem: "Node.js".into(),
             safety: Safety::Safe,
             kind: RuleKind::Project,
@@ -1635,6 +1651,7 @@ pub(crate) mod tests {
             file: None,
             found_bytes: 0,
             found_count: 0,
+            not_evaluated: None,
         }
     }
 

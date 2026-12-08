@@ -3,6 +3,7 @@ import type { Safety } from '@dclean/ui/patterns/safety'
 import type { ColumnFiltersState, FilterFn } from '@tanstack/react-table'
 
 import type { Features } from '@/components/data-table/features'
+import { linkedFilter, type CleanupSearch } from '@/lib/links'
 
 /** The filters of the cleanup table: the search is the global filter, the rest are column filters. */
 export interface CleanupFilters {
@@ -12,6 +13,9 @@ export interface CleanupFilters {
 
 /** The column of each field of the GUI link `Filter`. The Rule column filters by ecosystem. */
 export const FILTER_COLUMN = { safety: 'safety', ecosystem: 'rule', minBytes: 'size' } as const
+
+/** The column whose filter keeps the candidates of one rule, by the exact rule id. */
+export const RULE_ID_COLUMN = 'path'
 
 const LEVELS: readonly Safety[] = ['safe', 'caution', 'dangerous']
 
@@ -51,6 +55,8 @@ export function matchesColumn(candidate: Candidate, id: string, value: unknown):
       return candidate.ecosystem === value
     case FILTER_COLUMN.minBytes:
       return typeof value === 'number' && candidate.size >= value
+    case RULE_ID_COLUMN:
+      return candidate.rule_id === value
     default:
       return true
   }
@@ -113,4 +119,14 @@ export function toFilter(filters: CleanupFilters): Filter {
     ecosystem: typeof ecosystem === 'string' ? ecosystem : '',
     min_bytes: typeof minBytes === 'number' ? minBytes : 0,
   }
+}
+
+/** The filters that a link sets once, from the defaults; null when the link sets no filter. */
+export function linkedFilters(search: CleanupSearch): CleanupFilters | null {
+  const filter = linkedFilter(search)
+  if (filter === null) {
+    return null
+  }
+  const filters = mergeFilter(DEFAULT_FILTERS, filter)
+  return search.rule === undefined ? filters : withFilter(filters, RULE_ID_COLUMN, search.rule)
 }

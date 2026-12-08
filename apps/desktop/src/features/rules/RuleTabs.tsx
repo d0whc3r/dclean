@@ -35,6 +35,7 @@ export function RuleTabs({
   onEdit,
   selection,
   onSelection,
+  onDetails,
 }: Selection & {
   rules: RuleView[]
   filter: RuleFilter
@@ -67,7 +68,10 @@ export function RuleTabs({
         </div>
         <TabsContent value="found" className="p-4">
           {anyFound ? (
-            <RuleTable rules={found} {...{ onEdit, selection, onSelection, ...filters }} />
+            <RuleTable
+              rules={found}
+              {...{ onEdit, selection, onSelection, onDetails, ...filters }}
+            />
           ) : (
             <p className="m-0 text-muted-foreground">
               No rule found anything yet. Scan a folder, or open Tool caches to measure the caches.
@@ -75,7 +79,7 @@ export function RuleTabs({
           )}
         </TabsContent>
         <TabsContent value="other" className="p-4">
-          <RuleTable rules={other} {...{ onEdit, selection, onSelection, ...filters }} />
+          <RuleTable rules={other} {...{ onEdit, selection, onSelection, onDetails, ...filters }} />
         </TabsContent>
       </Tabs>
     </Card>

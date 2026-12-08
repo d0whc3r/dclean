@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router'
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
-import { ScanError } from './CleanupStates'
+import { RuleLinkNotice, ScanError } from './CleanupStates'
 import { DEFAULT_FILTERS } from './filters'
 import { useLinkedFilter } from './linked'
 import { candidatesQuery } from './queries'
@@ -33,7 +33,12 @@ export function Cleanup() {
       <Workspace
         candidates={candidates}
         linked={linked ?? null}
-        notice={state.error !== null && <ScanError message={state.error} root={state.root} />}
+        notice={
+          <>
+            {state.error !== null && <ScanError message={state.error} root={state.root} />}
+            <RuleLinkNotice rule={search.rule} />
+          </>
+        }
         onClearFilters={() => setFilters(DEFAULT_FILTERS)}
       />
     </div>

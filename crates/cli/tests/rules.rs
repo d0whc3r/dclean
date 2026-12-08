@@ -5,6 +5,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod common;
+
 const ZIG: &str = r#"[[rule]]
 id = "myzig"
 name = "Zig output"
@@ -341,6 +343,71 @@ fn rules_import_limits_the_size_of_each_file_not_of_all_files() {
     assert!(
         stderr.contains("big.toml") && stderr.contains("1.0 MiB"),
         "{stderr}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rules_show_cli_prints_the_details_and_what_the_last_scan_found() {
+    let dir = temp("show");
+    common::no_engines(dir.join("config"));
+    let home = dir.join("home");
+    fs::create_dir_all(home.join(".toolcache")).unwrap();
+    // A rule path never goes through a symlink, and the temp folder is one on macOS.
+    let home = home.canonicalize().unwrap().display().to_string();
+    let cache = format!("{home}/.cache");
+    let env = [("HOME", home.as_str()), ("XDG_CACHE_HOME", cache.as_str())];
+    let projects = dir.join("projects").display().to_string();
+
+    let before = rules(&dir, &["show", "zig"], "", &env);
+    assert!(before.status.success(), "{before:?}");
+    let text = String::from_utf8_lossy(&before.stdout);
+    assert!(text.contains("summary:   Matches "), "{text}");
+    assert!(text.contains("zig-out next to build.zig"), "{text}");
+    assert!(text.contains("cleaning:  "), "{text}");
+    assert!(text.contains("limits:    No limits"), "{text}");
+    assert!(text.contains("source:    Built into dclean."), "{text}");
+    assert!(
+        text.contains("last scan: not evaluated: no scan of this machine yet"),
+        "{text}"
+    );
+
+    let after = rules(&dir, &["show", "zig", "--scan", &projects], "", &env);
+    assert!(after.status.success(), "{after:?}");
+    let text = String::from_utf8_lossy(&after.stdout);
+    assert!(text.contains("last scan: 1 match, "), "{text}");
+    assert!(text.contains("web/zig-out"), "{text}");
+
+    let json = rules(&dir, &["show", "cargo", "--json"], "", &env);
+    let details: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(details["schema_version"], 1, "{details}");
+    assert_eq!(details["rule"]["id"], "cargo", "{details}");
+    assert!(details["rule"]["docs_url"].is_string(), "{details}");
+
+    fs::write(
+        rules_d(&dir).join("toolcache.toml"),
+        "[[rule]]\nid = \"toolcache\"\nname = \"Tool cache\"\nsafety = \"safe\"\npaths = [\"~/.toolcache\", \"~/.toolgone\"]\n",
+    )
+    .unwrap();
+    let cache = rules(&dir, &["show", "toolcache"], "", &env);
+    assert!(cache.status.success(), "{cache:?}");
+    let text = String::from_utf8_lossy(&cache.stdout);
+    assert_eq!(text.matches(".toolcache").count(), 1, "{text}");
+    assert!(
+        text.contains(&format!("path:      {home}/.toolcache (exists)")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("path:      {home}/.toolgone (missing)")),
+        "{text}"
+    );
+    assert!(!text.contains("~/.toolcache"), "{text}");
+
+    let unknown = rules(&dir, &["show", "nothing"], "", &env);
+    assert!(!unknown.status.success());
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("no rule with the id nothing"),
+        "{unknown:?}"
     );
     fs::remove_dir_all(dir).unwrap();
 }

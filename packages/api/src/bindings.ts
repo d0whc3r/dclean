@@ -59,6 +59,7 @@ export const commands = {
 	mcpCalls: (limit: number, options?: InvokeOptions) => typedError<McpCall[], AppError>(__TAURI_INVOKE("mcp_calls", { limit }, options)),
 	revealPath: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_path", { path }, options)),
 	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
+	ruleDetails: (id: string, options?: InvokeOptions) => typedError<RuleDetails, AppError>(__TAURI_INVOKE("rule_details", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
 	scanRoots: (options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("scan_roots", undefined, options)),
 	addScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("add_scan_root", { path }, options)),
@@ -949,6 +950,8 @@ export type Regrowth = {
 export type Rule = {
 	id: string,
 	name: string,
+	/**  What the other fields cannot say, shown after the text that dclean builds from them. */
+	description?: string | null,
 	/**  Groups rules in the UI: js, rust, go, apple, python, jvm, brew. */
 	ecosystem?: string,
 	safety: Safety,
@@ -982,6 +985,21 @@ export type Rule = {
 	 *  Without `clean_cmd`, the rule only reports the folder.
 	 */
 	command_only?: boolean,
+};
+
+/**  The details of a rule, built from its fields, and what the last scan found for it. */
+export type RuleDetails = {
+	rule: RuleView,
+	/**  Each cache path, expanded for this machine. */
+	paths: RulePath[],
+	/**  What a cleanup does: the move to the Trash, or the clean command and where it runs. */
+	cleaning: string,
+	/**  The limits in words, or that the rule has none. */
+	limits: string,
+	/**  Where the rule comes from. */
+	source: string,
+	/**  The largest matches of the last scan or cache measure, at most 5. */
+	largest: RuleMatch[],
 };
 
 /**  The failed cleanups of one rule. */
@@ -1028,6 +1046,16 @@ export type RuleOrigin =
 /**  A standalone rule file of `[rules] files`. */
 "external";
 
+/**  A cache path of a rule on this machine. */
+export type RulePath = {
+	/**  The path as the rule writes it. */
+	path: string,
+	/**  The absolute path or glob on this machine; `None` for a path that the rule check refuses. */
+	expanded: string | null,
+	/**  True when the path, or an entry that the glob names, exists. */
+	exists: boolean,
+};
+
 /**  What a draft rule finds now. */
 export type RuleTest = {
 	/**  False for a project rule before the first scan: there is no tree to match. */
@@ -1045,6 +1073,11 @@ export type RuleTest = {
 export type RuleView = {
 	id: string,
 	name: string,
+	/**  One line built from the fields: what the rule matches and how safe it is to free. */
+	summary: string,
+	/**  What the safety level means for the space of the rule. */
+	safety_note: string,
+	description: string | null,
 	ecosystem: string,
 	safety: Safety,
 	kind: RuleKind,
@@ -1064,6 +1097,11 @@ export type RuleView = {
 	file: string | null,
 	found_bytes: number,
 	found_count: number,
+	/**
+	 *  Why the last scan or cache measure did not evaluate the rule, apart from a rule that it
+	 *  evaluated and that found nothing.
+	 */
+	not_evaluated: string | null,
 };
 
 export type RulesConfig = {

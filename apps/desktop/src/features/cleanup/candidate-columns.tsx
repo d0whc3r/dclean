@@ -39,6 +39,8 @@ function pathColumn(
     enableGlobalFilter: true,
     accessorFn: (row) => row.path,
     sortFn: 'text',
+    // A link from a rule keeps its candidates by the exact rule id.
+    filterFn: columnFilter,
     cell: ({ row }) => {
       const ageDays = staleDaysFor(row.original, staleProjects)
       return (

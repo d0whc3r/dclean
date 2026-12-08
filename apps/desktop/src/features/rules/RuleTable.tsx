@@ -16,6 +16,8 @@ const PINNING = { start: ['select', 'enabled'], end: ['actions'] }
 export interface Selection {
   selection: RowSelectionState
   onSelection: OnChangeFn<RowSelectionState>
+  /** Opens the details of the rule `id`. */
+  onDetails: (id: string) => void
 }
 
 /** The rule filters of the toolbar, shared by the tables of both tabs. */
@@ -34,6 +36,7 @@ export function RuleTable({
   onEdit,
   selection,
   onSelection,
+  onDetails,
   filters,
   filtersActive,
   onClearFilters,
@@ -41,8 +44,8 @@ export function RuleTable({
   'use no memo'
   const { mutate } = useSetRuleEnabled()
   const columns = useMemo(
-    () => ruleColumns((id, enabled) => mutate({ id, enabled }), onEdit),
-    [mutate, onEdit],
+    () => ruleColumns((id, enabled) => mutate({ id, enabled }), onEdit, onDetails),
+    [mutate, onEdit, onDetails],
   )
   const model = useDataTable({
     id: 'rules',

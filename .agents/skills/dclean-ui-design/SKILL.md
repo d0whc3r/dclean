@@ -57,7 +57,7 @@ Color carries meaning, and a word or a shape always carries the same meaning too
 
 Every number that names a project, an ecosystem, a safety level, or a rule is a link to the view that acts on it.
 
-- The URL filters and their parsers are in `apps/desktop/src/lib/links.ts`: `/cleanup?ecosystem=&safety=&project=`, `/caches?ecosystem=`, `/rules?q=`, `/history?q=&failed=1`, and `/explorer?path=`. A value of the wrong type becomes undefined, so an old link still opens the view.
+- The URL filters and their parsers are in `apps/desktop/src/lib/links.ts`: `/cleanup?ecosystem=&safety=&project=&rule=`, `/caches?ecosystem=&rule=`, `/rules?q=`, `/history?q=&failed=1`, and `/explorer?path=`. A value of the wrong type becomes undefined, so an old link still opens the view.
 - A view that a link filtered shows `LinkedFilter` (`components/LinkedFilter.tsx`) with what the filter keeps and a "Show all" button.
 - A new filter goes into `links.ts` with a test in `links.test.ts` that fails when the filter is lost.
 

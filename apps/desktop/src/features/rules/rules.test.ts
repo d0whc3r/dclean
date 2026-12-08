@@ -8,6 +8,9 @@ function view(patch: Partial<RuleView> = {}): RuleView {
   return {
     id: 'cargo',
     name: 'Rust',
+    summary: 'Matches target folders next to Cargo.toml; safe.',
+    safety_note: 'The tool creates it again by itself on the next build or install.',
+    description: null,
     ecosystem: 'rust',
     safety: 'safe',
     kind: 'project',
@@ -26,6 +29,7 @@ function view(patch: Partial<RuleView> = {}): RuleView {
     file: null,
     found_bytes: 0,
     found_count: 0,
+    not_evaluated: null,
     ...patch,
   }
 }
@@ -41,6 +45,14 @@ describe('rule drafts', () => {
     expect(rule.markers).toEqual([])
     expect(rule.paths).toEqual(['~/.cache/a'])
     expect(rule.clean_cmd).toBeNull()
+  })
+
+  it('keeps the description of a rule through an edit', () => {
+    const rule = view({ description: 'Cargo keeps its build output here.' })
+    expect(ruleFromDraft(draftFromRule(rule, 'edit')).description).toBe(
+      'Cargo keeps its build output here.',
+    )
+    expect(ruleFromDraft(draftFromRule(view(), 'edit')).description).toBeNull()
   })
 
   it('gives a copy a new id and round-trips a rule', () => {

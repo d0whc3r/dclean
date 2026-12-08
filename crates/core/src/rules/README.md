@@ -8,6 +8,7 @@ Each `<ecosystem>.toml` file in this folder holds the built-in rules of one ecos
 - A global rule: `paths` are cache folders or files. `~/` is the home folder. A path that does not exist on this machine is skipped, and a symlink is never a candidate. A `*`, `?`, or `[...]` in a path component matches the names of one folder level, for example `~/.gemini/tmp/*/checkpoints`, and a `**` component matches zero or more folder levels, for example `~/ide-data/vscode-*/**/CachedData`. A path cannot end in a bare `*` unless the rule sets `keep_newest`.
 - `keep_newest`: for each path, the N newest matches by mtime are not candidates, for example the installed version of a tool next to its old versions. The default is 0.
 - `safety`: `safe` is regenerated automatically, `caution` means a large download again or lost local state, and `dangerous` can lose data.
+- `description`: optional text for what the other fields cannot say. The rule details show it after the text that dclean builds from the fields.
 - `restore`: how the content comes back after a cleanup. The UI shows it.
 - `clean_cmd`: the official clean command of the tool. A project rule runs it in the project folder (the parent of the artifact), and a global rule runs it in the home folder.
 - `docs_url`: the official page of the tool that documents `clean_cmd`. Every built-in rule with a `clean_cmd` has one.

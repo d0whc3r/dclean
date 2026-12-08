@@ -14,6 +14,7 @@ mod job_sizes_tests;
 mod jobs;
 mod mcp;
 mod mcp_clients;
+mod rule_details;
 mod rules;
 mod scan_file;
 mod scan_roots;

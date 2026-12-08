@@ -1,9 +1,28 @@
 import { Button } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
+import { useNavigate } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 
 import { StateBlock } from '@/components/data'
+import { LinkedFilter } from '@/components/LinkedFilter'
+import { ruleLinkNote } from '@/lib/links'
 import { useStartScan } from '@/lib/scan-actions'
+
+import { DEFAULT_FILTERS } from './filters'
+import { setFilters } from './view'
+
+/** The note of a link from a rule; Show all clears the rule filter and the link. */
+export function RuleLinkNotice({ rule }: { rule: string | undefined }) {
+  const navigate = useNavigate({ from: '/cleanup' })
+  if (rule === undefined) {
+    return null
+  }
+  const clear = () => {
+    setFilters(DEFAULT_FILTERS)
+    void navigate({ search: {} })
+  }
+  return <LinkedFilter onClear={clear}>{ruleLinkNote(rule, 'matches')}</LinkedFilter>
+}
 
 /** A banner when the last scan stopped with an error. The results so far stay below it. */
 export function ScanError({ message, root }: { message: string; root: string }) {

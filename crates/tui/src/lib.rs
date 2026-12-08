@@ -287,6 +287,10 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                 }
                 Effect::ApproveRule(id) => after_rule_change(&app, app.approve_rule(&id), &send),
                 Effect::DeleteRule(id) => after_rule_change(&app, app.delete_rule(&id), &send),
+                Effect::RuleDetails(id) => match app.rule_details(&id) {
+                    Ok(details) => send(Loaded::RuleDetails(Box::new(details))),
+                    Err(e) => error(e),
+                },
                 Effect::TestRule(id) => match app.rule(&id).and_then(|rule| app.test_rule(&rule)) {
                     Ok(test) => send(Loaded::RuleTest(id, test)),
                     Err(e) => error(e),

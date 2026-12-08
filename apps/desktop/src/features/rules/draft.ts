@@ -5,6 +5,8 @@ export interface Draft {
   kind: RuleView['kind']
   id: string
   name: string
+  /** The `description` of the rule file, kept as it is: the editor has no field for it. */
+  description: string
   ecosystem: string
   safety: Safety
   markers: string
@@ -27,6 +29,7 @@ export function blankDraft(): Draft {
     kind: 'project',
     id: '',
     name: '',
+    description: '',
     ecosystem: '',
     safety: 'safe',
     markers: '',
@@ -48,6 +51,7 @@ export function draftFromRule(rule: RuleView, mode: EditorMode): Draft {
     kind: rule.kind,
     id: mode === 'copy' ? `${rule.id}-copy` : rule.id,
     name: rule.name,
+    description: rule.description ?? '',
     ecosystem: rule.ecosystem,
     safety: rule.safety,
     markers: rule.markers.join('\n'),
@@ -91,9 +95,11 @@ export function splitList(text: string): string[] {
 export function ruleFromDraft(draft: Draft): Rule {
   const project = draft.kind === 'project'
   const cmd = draft.clean_cmd.trim()
+  const description = draft.description.trim()
   return {
     id: draft.id.trim(),
     name: draft.name.trim(),
+    description: description === '' ? null : description,
     ecosystem: draft.ecosystem.trim(),
     safety: draft.safety,
     markers: project ? splitList(draft.markers) : [],
