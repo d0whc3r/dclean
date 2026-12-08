@@ -2,6 +2,7 @@
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
 mod apps;
+mod duplicates;
 mod editor;
 mod folders;
 mod gui_link;
@@ -28,6 +29,7 @@ use dclean_core::{
 };
 
 pub use dclean_apps::{Confidence, InstalledApp, Plan, PlanItem, Source};
+pub use dclean_core::{DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet};
 pub use editor::edit_in_editor;
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
@@ -110,6 +112,8 @@ struct State {
     plans: Vec<Plan>,
     /// The measured size of each app, by its path, until an uninstall job of that app.
     app_sizes: HashMap<PathBuf, AppSize>,
+    /// The last `find_duplicates` result: a duplicate job accepts only its members.
+    duplicates: Option<dclean_core::Duplicates>,
 }
 
 impl State {
@@ -296,6 +300,7 @@ impl App {
                 rules: None,
                 plans: Vec::new(),
                 app_sizes: HashMap::new(),
+                duplicates: None,
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),

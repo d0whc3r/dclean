@@ -27,7 +27,10 @@ fn print(job: &Job) {
     }
     match (job.state, &job.error) {
         (JobState::Done, _) => {
-            if matches!(job.action, JobAction::Trash | JobAction::Uninstall) {
+            if matches!(
+                job.action,
+                JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate
+            ) {
                 println!(
                     "moved {} to Trash (pending empty)  {}",
                     format_size(job.freed_bytes),

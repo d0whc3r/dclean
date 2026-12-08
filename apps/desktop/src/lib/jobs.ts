@@ -58,6 +58,7 @@ const ACTION_LABEL: Record<JobAction, string> = {
   command: 'Running',
   uninstall: 'Uninstalling',
   empty_trash: 'Emptying',
+  duplicate: 'Trashing',
 }
 
 /** The decoration of a row for its newest job, or null for a row without a job. */
@@ -72,7 +73,10 @@ export function rowJob(job: Job | undefined): RowJob | null {
       return { label: ACTION_LABEL[job.action], tone: 'busy', detail: null }
     case 'done':
       return {
-        label: job.action === 'trash' || job.action === 'uninstall' ? 'In the Trash' : 'Cleaned',
+        label:
+          job.action === 'trash' || job.action === 'uninstall' || job.action === 'duplicate'
+            ? 'In the Trash'
+            : 'Cleaned',
         tone: 'done',
         detail: null,
       }
@@ -95,7 +99,7 @@ export function jobMessage(job: Job): string {
         ? `Running the clean command of ${name}.`
         : `Cleaning ${name}.`
     case 'done':
-      if (job.action === 'trash' || job.action === 'uninstall') {
+      if (job.action === 'trash' || job.action === 'uninstall' || job.action === 'duplicate') {
         return `Moved ${name} to the Trash. Empty the Trash to free ${freed}.`
       }
       if (job.action === 'empty_trash') {
@@ -122,6 +126,9 @@ export function jobInvalidations(job: Job, ran: boolean): QueryKey[] {
   }
   if (job.action === 'uninstall') {
     return [['state'], ['apps'], ['history'], ['disk'], ['trash']]
+  }
+  if (job.action === 'duplicate') {
+    return [['history'], ['disk'], ['trash']]
   }
   if (job.action === 'empty_trash') {
     return [['state'], ['history'], ['disk'], ['trash']]
@@ -171,7 +178,7 @@ export function sessionJobTotals(
       activeJobs += 1
       reclaimingBytes += sizeByPath.get(job.path) ?? 0
     } else if (isEnded(job.state) && job.freed_bytes > 0) {
-      if (job.action === 'trash' || job.action === 'uninstall') {
+      if (job.action === 'trash' || job.action === 'uninstall' || job.action === 'duplicate') {
         trashedBytes += job.freed_bytes
       } else {
         freedBytes += job.freed_bytes

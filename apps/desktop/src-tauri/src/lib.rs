@@ -6,7 +6,7 @@ use std::sync::Arc;
 use dclean_app::ipc::GuiState;
 use dclean_app::{
     Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult, CommandOutput,
-    ConfigView, DiskUsage, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
+    ConfigView, DiskUsage, Duplicates, Emit, Event, ExcludeKind, FolderList, GuiLink, HistoryEntry,
     HistoryFilter, InstalledApp, Job, JobRequest, PathCrumb, Plan, RuleTest, RuleView, ScanDiff,
     TreeEntry,
 };
@@ -155,6 +155,16 @@ async fn app_sizes(app: State<'_, App>) -> Result<Vec<AppSize>, AppError> {
 
 #[tauri::command]
 #[specta::specta]
+async fn find_duplicates(
+    app: State<'_, App>,
+    roots: Vec<String>,
+    min_size: Option<u64>,
+) -> Result<Duplicates, AppError> {
+    blocking(&app, move |a| a.find_duplicates(roots, min_size)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn plan_uninstall(app: State<'_, App>, id: String) -> Result<Plan, AppError> {
     blocking(&app, move |a| a.plan_uninstall(&id)).await
 }
@@ -289,6 +299,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_apps,
             app_sizes,
             plan_uninstall,
+            find_duplicates,
             exclude_path,
             set_rule_enabled,
             save_rule,

@@ -24,6 +24,8 @@ pub enum ReadOp {
     ReadDir,
     /// Read the size and type of an entry.
     Metadata,
+    /// Read the content of a file.
+    Read,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -42,6 +44,20 @@ pub struct Unreadable {
     pub path: String,
     pub operation: ReadOp,
     pub reason: UnreadableReason,
+}
+
+impl Unreadable {
+    pub(crate) fn new(path: &Path, operation: ReadOp, error: &std::io::Error) -> Self {
+        Self {
+            path: path.display().to_string(),
+            operation,
+            reason: match error.kind() {
+                std::io::ErrorKind::PermissionDenied => UnreadableReason::Denied,
+                std::io::ErrorKind::NotFound => UnreadableReason::Missing,
+                _ => UnreadableReason::Error,
+            },
+        }
+    }
 }
 
 /// One file or directory. Nodes are stored in pre-order, so the subtree of
@@ -141,15 +157,7 @@ impl Ctx<'_> {
         self.errors.fetch_add(1, Ordering::Relaxed);
         let mut sample = self.unreadable.lock().unwrap();
         if sample.len() < UNREADABLE_SAMPLE {
-            sample.push(Unreadable {
-                path: path.display().to_string(),
-                operation,
-                reason: match error.kind() {
-                    std::io::ErrorKind::PermissionDenied => UnreadableReason::Denied,
-                    std::io::ErrorKind::NotFound => UnreadableReason::Missing,
-                    _ => UnreadableReason::Error,
-                },
-            });
+            sample.push(Unreadable::new(path, operation, error));
         }
     }
 

@@ -633,7 +633,12 @@ impl Model {
     pub fn pending_in_trash(&self) -> u64 {
         self.jobs
             .iter()
-            .filter(|j| matches!(j.action, JobAction::Trash | JobAction::Uninstall))
+            .filter(|j| {
+                matches!(
+                    j.action,
+                    JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate
+                )
+            })
             .map(|j| j.freed_bytes)
             .sum()
     }

@@ -1,0 +1,100 @@
+import { api, hasFolderDialog } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
+import { Input } from '@dclean/ui/components/input'
+import { Label } from '@dclean/ui/components/label'
+import { Search } from 'lucide-react'
+import { useState } from 'react'
+
+import { FolderBrowser } from '@/features/shell/FolderBrowser'
+
+const MIB = 1024 * 1024
+
+export interface FindRequest {
+  root: string
+  minSize: number
+}
+
+/** The folder to read and the smallest file size, and "Find duplicates". */
+export function FindForm({
+  root,
+  pending,
+  onFind,
+}: {
+  root: string
+  pending: boolean
+  onFind: (request: FindRequest) => void
+}) {
+  // An empty field reads the root of the scan.
+  const [folder, setFolder] = useState('')
+  const [minMib, setMinMib] = useState('1')
+  const [browsing, setBrowsing] = useState(false)
+  const chosen = folder.trim() === '' ? root : folder.trim()
+  const minSize = Math.round(Number(minMib) * MIB)
+  const valid = chosen !== '' && Number.isFinite(minSize) && minSize >= 0
+
+  async function browse() {
+    if (!hasFolderDialog()) {
+      setBrowsing((b) => !b)
+      return
+    }
+    const picked = await api.pickFolder(chosen)
+    if (picked !== null) {
+      setFolder(picked)
+    }
+  }
+
+  return (
+    <form
+      className="grid max-w-3xl gap-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onFind({ root: chosen, minSize })
+      }}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="grid min-w-64 flex-1 gap-2">
+          <Label htmlFor="duplicates-root">Folder</Label>
+          <div className="flex gap-2">
+            <Input
+              id="duplicates-root"
+              value={folder}
+              placeholder={root}
+              onChange={(event) => setFolder(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className="measured"
+            />
+            <Button type="button" variant="outline" onClick={() => void browse()}>
+              Browse
+            </Button>
+          </div>
+        </div>
+        <div className="grid w-32 gap-2">
+          <Label htmlFor="duplicates-min">Smallest file, MiB</Label>
+          <Input
+            id="duplicates-min"
+            type="number"
+            min={0}
+            step="any"
+            value={minMib}
+            onChange={(event) => setMinMib(event.target.value)}
+            className="measured"
+          />
+        </div>
+        <Button type="submit" disabled={!valid || pending}>
+          <Search aria-hidden="true" />
+          {pending ? 'Reading the files' : 'Find duplicates'}
+        </Button>
+      </div>
+      {browsing && (
+        <FolderBrowser
+          start={chosen}
+          onPick={(path) => {
+            setFolder(path)
+            setBrowsing(false)
+          }}
+        />
+      )}
+    </form>
+  )
+}

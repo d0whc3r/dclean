@@ -1103,6 +1103,7 @@ fn render_jobs(frame: &mut Frame, m: &Model, area: Rect) {
                 JobAction::Command => "command",
                 JobAction::Uninstall => "uninstall",
                 JobAction::EmptyTrash => "empty",
+                JobAction::Duplicate => "duplicate",
             };
             let state = match j.state {
                 JobState::Queued => Span::from("queued"),
@@ -1157,7 +1158,7 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
             ],
         ),
         // The TUI asks no uninstall; it goes to the Trash too.
-        Pending::Jobs(JobAction::Trash | JobAction::Uninstall, paths) => (
+        Pending::Jobs(JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate, paths) => (
             " Move to Trash ",
             vec![
                 Line::from(format!("Move {} to the Trash?", items(paths.len()))),

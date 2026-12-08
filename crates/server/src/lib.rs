@@ -288,6 +288,14 @@ struct AppIdArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DuplicatesArgs {
+    #[serde(default)]
+    roots: Vec<String>,
+    min_size: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct JobIdArgs {
     id: u32,
 }
@@ -332,6 +340,10 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "list_apps" => reply(app.list_apps()),
         "app_sizes" => reply(app.app_sizes()),
         "plan_uninstall" => reply(app.plan_uninstall(&args::<AppIdArgs>(value)?.id)?),
+        "find_duplicates" => {
+            let a: DuplicatesArgs = args(value)?;
+            reply(app.find_duplicates(a.roots, a.min_size)?)
+        }
         "exclude_path" => {
             let a: ExcludeArgs = args(value)?;
             reply(app.exclude_path(&a.path, a.kind)?)

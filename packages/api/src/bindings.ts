@@ -23,6 +23,7 @@ export const commands = {
 	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
 	appSizes: (options?: InvokeOptions) => typedError<AppSize[], AppError>(__TAURI_INVOKE("app_sizes", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
+	findDuplicates: (roots: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, minSize }, options)),
 	excludePath: (path: string, kind: ExcludeKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("exclude_path", { path, kind }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	saveRule: (rule: Rule, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("save_rule", { rule }, options)),
@@ -195,6 +196,36 @@ export type DiskUsage = {
 	mount: string,
 };
 
+/**  One regular file, as the scan saw it. */
+export type DuplicateFile = {
+	path: string,
+	len: number,
+	dev: number,
+	ino: number,
+};
+
+/**  Files of at least two distinct inodes with the same content. */
+export type DuplicateGroup = {
+	len: number,
+	/**  The SHA-256 of the content, in hex. */
+	hash: string,
+	/**  One path per inode, sorted. */
+	files: DuplicateFile[],
+};
+
+export type Duplicates = {
+	/**  The real paths of the roots that were read. */
+	roots: string[],
+	/**  The most wasted bytes first. */
+	groups: DuplicateGroup[],
+	hard_links: HardLinkSet[],
+	/**  The first entries that could not be read; `errors` counts all of them. */
+	unreadable: Unreadable[],
+	errors: number,
+	/**  The files that changed while they were read; they are in no group. */
+	changed: number,
+};
+
 /**
  *  A push from the app to the UI. Both transports send its JSON as is:
  *  `{ "type": "scan_progress", "data": { ... } }`.
@@ -271,6 +302,12 @@ export type GuiState = {
 	selected_bytes: number,
 };
 
+/**  Paths that are hard links to one inode: they share their storage. */
+export type HardLinkSet = {
+	len: number,
+	paths: string[],
+};
+
 export type HistoryEntry = {
 	/**  RFC 3339, UTC. */
 	at: string,
@@ -335,7 +372,9 @@ export type JobAction = "trash" | "delete" |
 /**  Moves an item of the last uninstall plan of its app (`plan_uninstall`) to the Trash. */
 "uninstall" | 
 /**  Empties the Trash of the user. The path of the request is ignored. */
-"empty_trash";
+"empty_trash" | 
+/**  Moves a member of a group of the last `find_duplicates` result to the Trash. */
+"duplicate";
 
 /**  One item of `start_jobs`. */
 export type JobRequest = {
@@ -386,7 +425,9 @@ export type ReadOp =
 /**  List a folder. */
 "read_dir" | 
 /**  Read the size and type of an entry. */
-"metadata";
+"metadata" | 
+/**  Read the content of a file. */
+"read";
 
 export type Recommendation = {
 	kind: RecommendationKind,

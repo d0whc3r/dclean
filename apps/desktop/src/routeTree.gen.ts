@@ -14,6 +14,7 @@ import { Route as AnalysisRouteImport } from './routes/analysis'
 import { Route as AppsRouteImport } from './routes/apps'
 import { Route as CachesRouteImport } from './routes/caches'
 import { Route as CleanupRouteImport } from './routes/cleanup'
+import { Route as DuplicatesRouteImport } from './routes/duplicates'
 import { Route as ExplorerRouteImport } from './routes/explorer'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as RulesRouteImport } from './routes/rules'
@@ -43,6 +44,11 @@ const CleanupRoute = CleanupRouteImport.update({
   path: '/cleanup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DuplicatesRoute = DuplicatesRouteImport.update({
+  id: '/duplicates',
+  path: '/duplicates',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ExplorerRoute = ExplorerRouteImport.update({
   id: '/explorer',
   path: '/explorer',
@@ -65,6 +71,7 @@ export interface FileRoutesByFullPath {
   '/apps': typeof AppsRoute
   '/caches': typeof CachesRoute
   '/cleanup': typeof CleanupRoute
+  '/duplicates': typeof DuplicatesRoute
   '/explorer': typeof ExplorerRoute
   '/history': typeof HistoryRoute
   '/rules': typeof RulesRoute
@@ -75,6 +82,7 @@ export interface FileRoutesByTo {
   '/apps': typeof AppsRoute
   '/caches': typeof CachesRoute
   '/cleanup': typeof CleanupRoute
+  '/duplicates': typeof DuplicatesRoute
   '/explorer': typeof ExplorerRoute
   '/history': typeof HistoryRoute
   '/rules': typeof RulesRoute
@@ -86,6 +94,7 @@ export interface FileRoutesById {
   '/apps': typeof AppsRoute
   '/caches': typeof CachesRoute
   '/cleanup': typeof CleanupRoute
+  '/duplicates': typeof DuplicatesRoute
   '/explorer': typeof ExplorerRoute
   '/history': typeof HistoryRoute
   '/rules': typeof RulesRoute
@@ -98,6 +107,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/caches'
     | '/cleanup'
+    | '/duplicates'
     | '/explorer'
     | '/history'
     | '/rules'
@@ -108,6 +118,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/caches'
     | '/cleanup'
+    | '/duplicates'
     | '/explorer'
     | '/history'
     | '/rules'
@@ -118,6 +129,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/caches'
     | '/cleanup'
+    | '/duplicates'
     | '/explorer'
     | '/history'
     | '/rules'
@@ -129,6 +141,7 @@ export interface RootRouteChildren {
   AppsRoute: typeof AppsRoute
   CachesRoute: typeof CachesRoute
   CleanupRoute: typeof CleanupRoute
+  DuplicatesRoute: typeof DuplicatesRoute
   ExplorerRoute: typeof ExplorerRoute
   HistoryRoute: typeof HistoryRoute
   RulesRoute: typeof RulesRoute
@@ -171,6 +184,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CleanupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/duplicates': {
+      id: '/duplicates'
+      path: '/duplicates'
+      fullPath: '/duplicates'
+      preLoaderRoute: typeof DuplicatesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/explorer': {
       id: '/explorer'
       path: '/explorer'
@@ -201,6 +221,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppsRoute: AppsRoute,
   CachesRoute: CachesRoute,
   CleanupRoute: CleanupRoute,
+  DuplicatesRoute: DuplicatesRoute,
   ExplorerRoute: ExplorerRoute,
   HistoryRoute: HistoryRoute,
   RulesRoute: RulesRoute,

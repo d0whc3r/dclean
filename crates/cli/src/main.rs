@@ -1,6 +1,7 @@
 mod analysis;
 mod apps;
 mod cleanup;
+mod duplicates;
 mod jobs;
 mod rules;
 mod trash;
@@ -174,6 +175,9 @@ enum Command {
         #[command(subcommand)]
         action: apps::AppsAction,
     },
+    /// Find groups of files with the same content under the folders, and move the copies that
+    /// you name to the Trash. Hard links are listed apart: they share one copy on disk.
+    Duplicates(duplicates::DuplicatesArgs),
     /// Show the size of the Trash, and empty it.
     Trash {
         #[command(subcommand)]
@@ -242,7 +246,7 @@ fn print_clean_item(path: &str, is_trash: bool, bytes: u64, error: Option<&str>)
 
 fn job_method(action: JobAction) -> HistoryMethod {
     match action {
-        JobAction::Trash | JobAction::Uninstall => HistoryMethod::Trash,
+        JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate => HistoryMethod::Trash,
         JobAction::Delete | JobAction::EmptyTrash => HistoryMethod::Delete,
         JobAction::Command => HistoryMethod::Command,
     }
@@ -379,7 +383,10 @@ fn run_command_sync(app: &App, c: &dclean_app::Candidate, json: bool) -> Result<
 
 /// The report of an ended job: a trash job moves bytes to the Trash, the others free them.
 fn job_report(job: Job) -> CleanItemReport {
-    let is_trash = matches!(job.action, JobAction::Trash | JobAction::Uninstall);
+    let is_trash = matches!(
+        job.action,
+        JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate
+    );
     let ok = job.state == JobState::Done;
     let error = job
         .error
@@ -854,6 +861,7 @@ fn run(cli: Cli) -> Result<()> {
                 .map_err(err)?,
         },
         Command::Apps { action } => apps::run(&app, action)?,
+        Command::Duplicates(args) => duplicates::run(&app, args)?,
         Command::Trash { action } => trash::run(&app, action)?,
         Command::Update(args) => update::run(args)?,
         Command::Completions { shell } => {

@@ -389,6 +389,8 @@ pub enum JobAction {
     /// Empties the Trash of the user. The path of the request is ignored.
     #[serde(rename = "empty_trash")]
     EmptyTrash,
+    /// Moves a member of a group of the last `find_duplicates` result to the Trash.
+    Duplicate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

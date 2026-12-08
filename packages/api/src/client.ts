@@ -15,6 +15,7 @@ import type {
   CommandOutput,
   ConfigView,
   DiskUsage,
+  Duplicates,
   Event,
   ExcludeKind,
   FolderList,
@@ -278,6 +279,8 @@ export const api = {
   listApps: () => call<InstalledApp[]>('list_apps'),
   appSizes: () => call<AppSize[]>('app_sizes'),
   planUninstall: (id: string) => call<Plan>('plan_uninstall', { id }),
+  findDuplicates: (roots: string[], minSize: number | null) =>
+    call<Duplicates>('find_duplicates', { roots, minSize }),
   excludePath: (path: string, kind: ExcludeKind) => call<null>('exclude_path', { path, kind }),
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   saveRule: (rule: Rule) => call<null>('save_rule', { rule }),

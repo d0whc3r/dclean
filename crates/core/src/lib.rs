@@ -1,5 +1,6 @@
 mod clean;
 mod config;
+mod duplicates;
 mod rules;
 mod trash;
 mod tree;
@@ -14,6 +15,9 @@ pub use clean::{
 };
 pub use config::{
     Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir, init as init_config,
+};
+pub use duplicates::{
+    DuplicateFile, DuplicateGroup, Duplicates, HardLinkSet, find_duplicates, verify_duplicate,
 };
 use rules::load_rules;
 pub use rules::{Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules};

@@ -1,0 +1,194 @@
+//! The duplicate files, over `dclean_core::find_duplicates`. A removal runs as jobs: one
+//! [`crate::JobAction::Duplicate`] job per selected member of a group of the last result.
+
+use std::path::Path;
+
+use dclean_core::{
+    DuplicateGroup, Duplicates, Safety, expand_home, move_to_trash, verify_duplicate,
+};
+
+use crate::jobs::Outcome;
+use crate::{App, AppError, HistoryMethod, JobState, history};
+
+/// The smallest file that `find_duplicates` reads when the request names no size.
+const DEFAULT_MIN_SIZE: u64 = 1024 * 1024;
+
+impl App {
+    /// The groups of duplicate files of at least `min_size` bytes (1 MiB when `None`) under
+    /// `roots`, or under the root of the last scan when `roots` is empty. Blocks until the files
+    /// are read. It replaces the last result; a duplicate job accepts only its members.
+    pub fn find_duplicates(
+        &self,
+        roots: Vec<String>,
+        min_size: Option<u64>,
+    ) -> Result<Duplicates, AppError> {
+        let (roots, config) = {
+            let st = self.lock();
+            let roots = if roots.is_empty() {
+                vec![st.root.clone()]
+            } else {
+                roots.iter().map(|r| expand_home(r)).collect()
+            };
+            (roots, st.config.clone())
+        };
+        let found =
+            dclean_core::find_duplicates(&roots, min_size.unwrap_or(DEFAULT_MIN_SIZE), &config)?;
+        self.lock().duplicates = Some(found.clone());
+        Ok(found)
+    }
+
+    /// The group of the last result that has a member at `path`.
+    pub(crate) fn duplicate_group(&self, path: &Path) -> Option<DuplicateGroup> {
+        self.lock()
+            .duplicates
+            .as_ref()?
+            .groups
+            .iter()
+            .find(|g| g.files.iter().any(|f| f.path == path))
+            .cloned()
+    }
+
+    /// Moves one member of a group to the Trash when it is still the file that the find saw and
+    /// another member of its group still is too. Records the history with the method trash and
+    /// the rule and ecosystem `duplicate`.
+    pub(crate) fn duplicate_job(&self, path: &str) -> Outcome {
+        let path = expand_home(path);
+        let Some(group) = self.duplicate_group(&path) else {
+            return (
+                JobState::Failed,
+                0,
+                Some("not a member of the last find_duplicates result".into()),
+            );
+        };
+        let target = group.files.iter().find(|f| f.path == path);
+        let kept = group
+            .files
+            .iter()
+            .any(|f| f.path != path && verify_duplicate(f).is_ok());
+        let error = target
+            .and_then(|f| verify_duplicate(f).err())
+            .map(|e| e.to_string())
+            .or_else(|| {
+                (!kept).then(|| {
+                    "no other copy of the group is unchanged: find duplicates again".to_owned()
+                })
+            })
+            .or_else(|| move_to_trash(&path).err().map(|e| e.to_string()));
+        let freed_bytes = if error.is_none() { group.len } else { 0 };
+        if error.is_none()
+            && let Some(found) = &mut self.lock().duplicates
+        {
+            for g in &mut found.groups {
+                g.files.retain(|f| f.path != path);
+            }
+            found.groups.retain(|g| g.files.len() > 1);
+        }
+        self.history_store().record(&history::Cleanup {
+            path: &path,
+            method: HistoryMethod::Trash,
+            freed_bytes,
+            error: error.as_deref(),
+            rule_id: "duplicate",
+            ecosystem: "duplicate",
+            project: None,
+            // The same content is not always redundant: a copy may belong where it is.
+            safety: Safety::Caution,
+            command: None,
+        });
+        let state = if error.is_none() {
+            JobState::Done
+        } else {
+            JobState::Failed
+        };
+        (state, freed_bytes, error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::SystemTime;
+
+    use dclean_core::Config;
+
+    use crate::{App, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState};
+
+    /// A fresh folder with the duplicate files `a` and `b`, and the file `other`.
+    fn fixture(name: &str) -> (PathBuf, App) {
+        let dir =
+            std::env::temp_dir().join(format!("dclean-app-dup-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("files")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        fs::write(dir.join("files/a"), "same").unwrap();
+        fs::write(dir.join("files/b"), "same").unwrap();
+        fs::write(dir.join("files/other"), "else").unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        (dir, app)
+    }
+
+    fn duplicate(path: &Path) -> JobRequest {
+        JobRequest {
+            path: path.display().to_string(),
+            action: JobAction::Duplicate,
+        }
+    }
+
+    fn error(job: &Job) -> String {
+        job.error.clone().unwrap_or_default()
+    }
+
+    #[test]
+    fn duplicate_job_refuses_a_path_outside_the_last_result() {
+        let (dir, app) = fixture("outside");
+        let before = app.start_jobs(vec![duplicate(&dir.join("files/a"))]);
+        let found = app
+            .find_duplicates(vec![dir.join("files").display().to_string()], Some(1))
+            .unwrap();
+        let after = app.start_jobs(vec![duplicate(&dir.join("files/other"))]);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(found.groups.len(), 1);
+        for job in [&before[0], &after[0]] {
+            assert_eq!(job.state, JobState::Failed);
+            assert!(
+                error(job).contains("not a member of the last find_duplicates result"),
+                "{job:?}"
+            );
+        }
+    }
+
+    /// No file reaches the Trash: the only job that runs fails its check, so the test never
+    /// touches the Trash of the user.
+    #[test]
+    fn duplicate_job_refuses_the_last_copy_and_a_changed_file() {
+        let (dir, app) = fixture("last");
+        let (a, b) = (dir.join("files/a"), dir.join("files/b"));
+        app.find_duplicates(vec![dir.join("files").display().to_string()], Some(1))
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&a)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+
+        let started = app.start_jobs(vec![duplicate(&a), duplicate(&b)]);
+        let ended = app.wait_jobs(&[started[0].id], |_| {});
+        let history = app.history(&HistoryFilter::default()).unwrap();
+        let kept = a.exists() && b.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(started[1].state, JobState::Failed);
+        assert!(error(&started[1]).contains("would keep no copy"));
+        assert_eq!(ended[0].state, JobState::Failed);
+        assert!(error(&ended[0]).contains("changed"), "{:?}", ended[0]);
+        assert!(kept);
+        assert_eq!(history.len(), 1, "only the job that ran is recorded");
+        assert_eq!(history[0].method, HistoryMethod::Trash);
+        assert_eq!(history[0].rule_id, "duplicate");
+        assert!(!history[0].ok);
+    }
+}

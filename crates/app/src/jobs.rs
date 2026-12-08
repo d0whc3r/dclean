@@ -13,7 +13,7 @@ use std::sync::{MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use dclean_core::{Method, clean_cmd_command, expand_home};
+use dclean_core::{DuplicateGroup, Method, clean_cmd_command, expand_home};
 
 use crate::{App, AppError, Event, Job, JobAction, JobRequest, JobState};
 
@@ -79,6 +79,20 @@ impl Jobs {
             })
     }
 
+    /// True when the active duplicate jobs and one more would move every member of `group`.
+    fn keeps_no_copy(&self, group: &DuplicateGroup) -> bool {
+        let moving = self
+            .list
+            .iter()
+            .filter(|e| e.job.state.is_active() && e.job.action == JobAction::Duplicate)
+            .filter(|e| {
+                let path = expand_home(&e.job.path);
+                group.files.iter().any(|f| f.path == path)
+            })
+            .count();
+        moving + 1 >= group.files.len()
+    }
+
     /// Drops the oldest ended jobs beyond [`KEEP_ENDED`].
     fn prune(&mut self) {
         let mut extra = self
@@ -124,6 +138,7 @@ impl App {
 
     fn add_job(&self, item: JobRequest) -> Job {
         let path = expand_home(&item.path);
+        let mut group = None;
         let item = if item.action == JobAction::EmptyTrash {
             JobRequest {
                 path: self.home_trash_path(),
@@ -137,12 +152,24 @@ impl App {
         } else if item.action == JobAction::Uninstall {
             let in_plan = self.plan_holding(&path).is_some();
             (!in_plan).then_some("not an item of an uninstall plan: call plan_uninstall first")
+        } else if item.action == JobAction::Duplicate {
+            group = self.duplicate_group(&path);
+            group
+                .is_none()
+                .then_some("not a member of the last find_duplicates result")
         } else {
             let is_candidate = self.lock().find(&path).is_some();
             (!is_candidate).then_some("not a candidate of the last scan or cache list")
         };
         let mut jobs = self.jobs();
-        let error = jobs.overlap(&path).or_else(|| missing.map(str::to_owned));
+        let error = jobs
+            .overlap(&path)
+            .or_else(|| missing.map(str::to_owned))
+            .or_else(|| {
+                group
+                    .filter(|g| jobs.keeps_no_copy(g))
+                    .map(|_| "would keep no copy of the group".to_owned())
+            });
         jobs.next_id += 1;
         let job = Job {
             id: jobs.next_id,
@@ -294,8 +321,9 @@ impl App {
                 .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
             JobAction::Uninstall => self.uninstall_job(&job.path),
             JobAction::EmptyTrash => self.empty_trash_job(),
+            JobAction::Duplicate => self.duplicate_job(&job.path),
         };
-        if job.action == JobAction::Uninstall {
+        if matches!(job.action, JobAction::Uninstall | JobAction::Duplicate) {
             self.forget_trash();
         }
         {
