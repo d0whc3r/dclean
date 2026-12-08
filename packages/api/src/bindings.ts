@@ -24,7 +24,7 @@ export const commands = {
 	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
 	startApps: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_apps", undefined, options)),
 	planUninstall: (id: string, options?: InvokeOptions) => typedError<Plan, AppError>(__TAURI_INVOKE("plan_uninstall", { id }, options)),
-	findDuplicates: (roots: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, minSize }, options)),
+	findDuplicates: (roots: string[], references: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, references, minSize }, options)),
 	excludePaths: (paths: string[], kind: ExcludeKind, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("exclude_paths", { paths, kind }, options)),
 	undoExclusions: (change: ExclusionChange, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("undo_exclusions", { change }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
@@ -355,6 +355,8 @@ export type DuplicateFile = {
 	ino: number,
 	/**  The modification time in seconds since the Unix epoch. */
 	modified_secs: number,
+	/**  The path is under a reference folder: a removal never moves it. */
+	reference: boolean,
 };
 
 /**  Files of at least two distinct inodes with the same content. */
@@ -378,6 +380,8 @@ export type DuplicatePhase =
 export type Duplicates = {
 	/**  The real paths of the roots that were read. */
 	roots: string[],
+	/**  The real paths of the reference folders that were read. A copy under one is a reference. */
+	references: string[],
 	/**  The most wasted bytes first. */
 	groups: DuplicateGroup[],
 	hard_links: HardLinkSet[],

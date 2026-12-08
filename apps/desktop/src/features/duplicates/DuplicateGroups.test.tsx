@@ -11,11 +11,12 @@ import { DuplicateGroups } from './DuplicateGroups'
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 function file(path: string, ino: number): DuplicateFile {
-  return { path, len: 10, dev: 1, ino, modified_secs: 0 }
+  return { path, len: 10, dev: 1, ino, modified_secs: 0, reference: false }
 }
 
 const FOUND: Duplicates = {
   roots: ['/w'],
+  references: [],
   groups: [
     { len: 10, hash: 'a', files: [file('/w/photos/a.jpg', 1), file('/w/photos/b.jpg', 2)] },
     { len: 10, hash: 'c', files: [file('/w/music/c.mp3', 3), file('/w/music/d.mp3', 4)] },

@@ -8,9 +8,27 @@ export function defaultSelection(): Selection {
   return new Set()
 }
 
-/** Only a member of a group can be selected; a path of a hard link set never. */
+/** Only a member of a group that is not a reference can be selected; a path of a hard link set never. */
 export function canSelect(found: Duplicates, path: string): boolean {
-  return found.groups.some((group) => group.files.some((file) => file.path === path))
+  return found.groups.some((group) =>
+    group.files.some((file) => file.path === path && !file.reference),
+  )
+}
+
+/** The copies that are not references and have no job (`busy`), in each group that holds a reference copy. */
+export function withReference(
+  found: Duplicates,
+  busy: { has: (path: string) => boolean },
+): Selection {
+  return new Set(
+    found.groups
+      .filter((group) => group.files.some((file) => file.reference))
+      .flatMap((group) =>
+        group.files
+          .filter((file) => !file.reference && !busy.has(file.path))
+          .map((file) => file.path),
+      ),
+  )
 }
 
 export function toggle(selection: Selection, path: string): Selection {

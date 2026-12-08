@@ -326,6 +326,8 @@ struct AppIdArgs {
 struct DuplicatesArgs {
     #[serde(default)]
     roots: Vec<String>,
+    #[serde(default)]
+    references: Vec<String>,
     min_size: Option<u64>,
 }
 
@@ -377,7 +379,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "plan_uninstall" => reply(app.plan_uninstall(&args::<AppIdArgs>(value)?.id)?),
         "find_duplicates" => {
             let a: DuplicatesArgs = args(value)?;
-            reply(app.find_duplicates(a.roots, a.min_size)?)
+            reply(app.find_duplicates(a.roots, a.references, a.min_size)?)
         }
         "exclude_paths" => {
             let a: ExcludeArgs = args(value)?;

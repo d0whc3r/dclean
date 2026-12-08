@@ -35,6 +35,8 @@ pub struct DuplicateFile {
     pub modified: SystemTime,
     /// The modification time in seconds since the Unix epoch.
     pub modified_secs: u64,
+    /// The path is under a reference folder: a removal never moves it.
+    pub reference: bool,
 }
 
 impl DuplicateFile {
@@ -46,6 +48,7 @@ impl DuplicateFile {
             ino: meta.ino(),
             modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
             modified_secs: u64::try_from(meta.mtime()).unwrap_or(0),
+            reference: false,
         }
     }
 
@@ -80,6 +83,8 @@ pub struct HardLinkSet {
 pub struct Duplicates {
     /// The real paths of the roots that were read.
     pub roots: Vec<String>,
+    /// The real paths of the reference folders that were read. A copy under one is a reference.
+    pub references: Vec<String>,
     /// The most wasted bytes first.
     pub groups: Vec<DuplicateGroup>,
     pub hard_links: Vec<HardLinkSet>,
@@ -175,44 +180,57 @@ impl<'a> Log<'a> {
 }
 
 /// Finds the groups of duplicate files of at least `min_size` bytes (and never empty files)
-/// under `roots`. Does not follow symlinks, stays on the device of each root, and skips the
-/// protected and ignored paths of `config`. A root inside another root is read once. Reports
-/// its progress to `report`.
+/// under `roots` and `references`, and marks each copy under a reference folder as a reference.
+/// Does not follow symlinks, stays on the device of each root, and skips the protected and
+/// ignored paths of `config`. A root inside another root, or a reference folder that overlaps a
+/// root, is read once. Reports its progress to `report`.
 pub fn find_duplicates(
     roots: &[PathBuf],
+    references: &[PathBuf],
     min_size: u64,
     config: &Config,
     report: DuplicatesReport<'_>,
 ) -> Result<Duplicates, Error> {
-    let mut real = roots
-        .iter()
-        .map(|r| r.canonicalize().map_err(|e| Error::io(r, e)))
-        .collect::<Result<Vec<_>, _>>()?;
-    real.sort();
-    real.dedup();
-    let real: Vec<PathBuf> = real
-        .iter()
-        .filter(|r| !real.iter().any(|o| o != *r && r.starts_with(o)))
-        .cloned()
-        .collect();
+    let real = outermost(roots)?;
+    let refs = outermost(references)?;
     let log = Log::new(report);
     log.send(DuplicatePhase::Listing);
     let mut files = Vec::new();
-    for root in &real {
-        let dev = fs::symlink_metadata(root)
-            .map_err(|e| Error::io(root, e))?
+    for root in outermost(&[real.clone(), refs.clone()].concat())? {
+        let dev = fs::symlink_metadata(&root)
+            .map_err(|e| Error::io(&root, e))?
             .dev();
-        files.extend(walk(root, dev, min_size.max(1), config, &log));
+        files.extend(walk(&root, dev, min_size.max(1), config, &log));
+    }
+    for file in &mut files {
+        file.reference = refs.iter().any(|r| file.path.starts_with(r));
     }
     let (groups, hard_links) = group(files, &log);
+    let display = |paths: &[PathBuf]| paths.iter().map(|r| r.display().to_string()).collect();
     Ok(Duplicates {
-        roots: real.iter().map(|r| r.display().to_string()).collect(),
+        roots: display(&real),
+        references: display(&refs),
         groups,
         hard_links,
         unreadable: log.unreadable.into_inner().unwrap(),
         errors: log.errors.into_inner(),
         changed: log.changed.into_inner(),
     })
+}
+
+/// The real paths of `paths`, sorted, without a path inside another one.
+fn outermost(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
+    let mut real = paths
+        .iter()
+        .map(|r| r.canonicalize().map_err(|e| Error::io(r, e)))
+        .collect::<Result<Vec<_>, _>>()?;
+    real.sort();
+    real.dedup();
+    Ok(real
+        .iter()
+        .filter(|r| !real.iter().any(|o| o != *r && r.starts_with(o)))
+        .cloned()
+        .collect())
 }
 
 /// Checks that `file` is still the regular file that the find saw: the same device, inode,
@@ -298,7 +316,9 @@ fn group(files: Vec<DuplicateFile>, log: &Log) -> (Vec<DuplicateGroup>, Vec<Hard
                     paths: links.iter().map(|f| f.path.clone()).collect(),
                 });
             }
-            inodes.push(links.swap_remove(0));
+            // A reference link stands for its inode, so the group shows the copy as a reference.
+            let kept = links.iter().position(|f| f.reference).unwrap_or(0);
+            inodes.push(links.swap_remove(kept));
         }
         if inodes.len() > 1 {
             same_len.push(inodes);
@@ -415,7 +435,14 @@ mod tests {
     }
 
     fn find(dir: &Path, min_size: u64) -> Duplicates {
-        find_duplicates(&[dir.to_path_buf()], min_size, &Config::default(), &|_| {}).unwrap()
+        find_duplicates(
+            &[dir.to_path_buf()],
+            &[],
+            min_size,
+            &Config::default(),
+            &|_| {},
+        )
+        .unwrap()
     }
 
     fn paths(group: &DuplicateGroup) -> Vec<PathBuf> {
@@ -436,6 +463,7 @@ mod tests {
         // A root inside another root is read once.
         let nested = find_duplicates(
             &[dir.clone(), dir.join("sub")],
+            &[],
             5,
             &Config::default(),
             &|_| {},
@@ -462,9 +490,15 @@ mod tests {
         fs::write(dir.join("c"), "other").unwrap();
         let reports = Mutex::new(Vec::new());
 
-        let found = find_duplicates(std::slice::from_ref(&dir), 1, &Config::default(), &|p| {
-            reports.lock().unwrap().push(p);
-        })
+        let found = find_duplicates(
+            std::slice::from_ref(&dir),
+            &[],
+            1,
+            &Config::default(),
+            &|p| {
+                reports.lock().unwrap().push(p);
+            },
+        )
         .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
@@ -506,9 +540,15 @@ mod tests {
         fs::write(dir.join("b"), &content).unwrap();
         let reports = Mutex::new(Vec::new());
 
-        let found = find_duplicates(std::slice::from_ref(&dir), 1, &Config::default(), &|p| {
-            reports.lock().unwrap().push(p);
-        })
+        let found = find_duplicates(
+            std::slice::from_ref(&dir),
+            &[],
+            1,
+            &Config::default(),
+            &|p| {
+                reports.lock().unwrap().push(p);
+            },
+        )
         .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
@@ -688,5 +728,116 @@ mod tests {
         assert_eq!(log.changed.into_inner(), 1);
         assert!(matches!(refused, Err(Error::Changed(p)) if p == dir.join("c")));
         assert!(kept.is_ok());
+    }
+
+    fn reference_flags(group: &DuplicateGroup) -> Vec<(PathBuf, bool)> {
+        group
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.reference))
+            .collect()
+    }
+
+    #[test]
+    fn duplicates_reference_marks_the_copies_under_a_reference_folder() {
+        let dir = fixture("reference");
+        fs::create_dir_all(dir.join("scan")).unwrap();
+        fs::create_dir_all(dir.join("ref/sub")).unwrap();
+        fs::write(dir.join("scan/a"), "same content").unwrap();
+        fs::write(dir.join("scan/near"), "same contenT").unwrap();
+        fs::write(dir.join("ref/b"), "same content").unwrap();
+        fs::hard_link(dir.join("ref/b"), dir.join("ref/b2")).unwrap();
+        fs::write(dir.join("ref/sub/c"), "same content").unwrap();
+
+        let found = find_duplicates(
+            &[dir.join("scan")],
+            &[dir.join("ref")],
+            1,
+            &Config::default(),
+            &|_| {},
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(found.groups.len(), 1, "{found:?}");
+        assert_eq!(
+            reference_flags(&found.groups[0]),
+            [
+                (dir.join("ref/b"), true),
+                (dir.join("ref/sub/c"), true),
+                (dir.join("scan/a"), false),
+            ]
+        );
+        assert_eq!(
+            found.hard_links[0].paths,
+            [dir.join("ref/b"), dir.join("ref/b2")]
+        );
+        assert_eq!(found.roots, [dir.join("scan").display().to_string()]);
+        assert_eq!(found.references, [dir.join("ref").display().to_string()]);
+    }
+
+    #[test]
+    fn duplicates_reference_overlapping_a_root_is_read_once() {
+        let dir = fixture("reference-overlap");
+        fs::create_dir_all(dir.join("ref")).unwrap();
+        fs::write(dir.join("a"), "same content").unwrap();
+        fs::write(dir.join("ref/b"), "same content").unwrap();
+
+        let inside = find_duplicates(
+            std::slice::from_ref(&dir),
+            &[dir.join("ref")],
+            1,
+            &Config::default(),
+            &|_| {},
+        )
+        .unwrap();
+        let around = find_duplicates(
+            &[dir.join("ref")],
+            std::slice::from_ref(&dir),
+            1,
+            &Config::default(),
+            &|_| {},
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            reference_flags(&inside.groups[0]),
+            [(dir.join("a"), false), (dir.join("ref/b"), true)]
+        );
+        assert_eq!(
+            reference_flags(&around.groups[0]),
+            [(dir.join("a"), true), (dir.join("ref/b"), true)]
+        );
+    }
+
+    #[test]
+    fn duplicates_reference_link_stands_for_its_inode() {
+        let dir = fixture("reference-link");
+        fs::create_dir_all(dir.join("ref")).unwrap();
+        fs::create_dir_all(dir.join("archive")).unwrap();
+        fs::write(dir.join("ref/b"), "same content").unwrap();
+        fs::hard_link(dir.join("ref/b"), dir.join("archive/a")).unwrap();
+        fs::write(dir.join("archive/c"), "same content").unwrap();
+
+        let found = find_duplicates(
+            &[dir.join("archive")],
+            &[dir.join("ref")],
+            1,
+            &Config::default(),
+            &|_| {},
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        // The scan link `archive/a` comes first by path, but the reference link stands.
+        assert_eq!(
+            reference_flags(&found.groups[0]),
+            [(dir.join("archive/c"), false), (dir.join("ref/b"), true)]
+        );
+        assert_eq!(
+            found.hard_links[0].paths,
+            [dir.join("archive/a"), dir.join("ref/b")]
+        );
     }
 }

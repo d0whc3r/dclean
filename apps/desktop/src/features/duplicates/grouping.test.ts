@@ -17,6 +17,7 @@ function group(hash: string, len: number, paths: string[], ageDays = 0): Duplica
       dev: 1,
       ino,
       modified_secs: NOW - ageDays * DAY,
+      reference: false,
     })),
   }
 }

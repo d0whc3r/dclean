@@ -154,9 +154,10 @@ impl App {
             (!in_plan).then(|| "not an item of an uninstall plan: call plan_uninstall first".into())
         } else if item.action == JobAction::Duplicate {
             group = self.duplicate_group(&path);
-            group
-                .is_none()
-                .then(|| "not a member of the last find_duplicates result".into())
+            match &group {
+                None => Some("not a member of the last find_duplicates result".into()),
+                Some(g) => crate::duplicates::reference_copy(g, &path),
+            }
         } else {
             self.lock().cleanable(&path).err().map(|e| e.message)
         };
@@ -164,7 +165,7 @@ impl App {
         let error = jobs.overlap(&path).or(missing).or_else(|| {
             group
                 .filter(|g| jobs.keeps_no_copy(g))
-                .map(|_| "would keep no copy of the group".to_owned())
+                .map(|_| format!("{} would keep no copy of the group", path.display()))
         });
         jobs.next_id += 1;
         let job = Job {

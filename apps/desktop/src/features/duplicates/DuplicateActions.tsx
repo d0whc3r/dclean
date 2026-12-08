@@ -15,14 +15,15 @@ import { useState, type ReactNode } from 'react'
 
 import { FilterBar } from '@/components/filters/FilterBar'
 import { formatBytes, formatCount } from '@/lib/format'
-import { useStartJobs } from '@/lib/job-queries'
+import { useJobsByPath, useStartJobs } from '@/lib/job-queries'
 
-import { canRemove, selectedBytes, type Selection } from './selection'
+import { canRemove, selectedBytes, withReference, type Selection } from './selection'
 
 /** The search by path, the filters, the selected copies, Move to Trash, and its confirmation. Each copy becomes a job. */
 export function DuplicateActions({
   found,
   selection,
+  onSelect,
   onStarted,
   query,
   onQuery,
@@ -33,6 +34,7 @@ export function DuplicateActions({
 }: {
   found: Duplicates
   selection: Selection
+  onSelect: (selection: Selection) => void
   onStarted: () => void
   query: string
   onQuery: (query: string) => void
@@ -48,6 +50,7 @@ export function DuplicateActions({
   const start = useStartJobs()
   const bytes = formatBytes(selectedBytes(found, selection))
   const allowed = canRemove(found, selection)
+  const referenced = withReference(found, useJobsByPath())
   return (
     <>
       <FilterBar
@@ -64,6 +67,20 @@ export function DuplicateActions({
               <span className="measured">{bytes}</span>
               {!allowed && selection.size > 0 && ': keep at least one copy of each group'}
             </p>
+            {found.references.length > 0 && (
+              <Button
+                variant="outline"
+                disabled={referenced.size === 0}
+                title={
+                  referenced.size === 0
+                    ? 'No group holds a reference copy and another copy'
+                    : undefined
+                }
+                onClick={() => onSelect(referenced)}
+              >
+                Select copies with a reference
+              </Button>
+            )}
             <Button disabled={!allowed || start.isPending} onClick={() => setConfirming(true)}>
               <Trash2 aria-hidden="true" />
               Move to Trash

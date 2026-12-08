@@ -60,6 +60,7 @@ export function DuplicateGroups({ found }: { found: Duplicates }) {
       <DuplicateActions
         found={found}
         selection={selection}
+        onSelect={setSelection}
         onStarted={() => setSelection(defaultSelection())}
         query={query}
         onQuery={setQuery}

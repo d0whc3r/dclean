@@ -167,9 +167,13 @@ async fn start_apps(app: State<'_, App>) -> Result<(), AppError> {
 async fn find_duplicates(
     app: State<'_, App>,
     roots: Vec<String>,
+    references: Vec<String>,
     min_size: Option<u64>,
 ) -> Result<Duplicates, AppError> {
-    blocking(&app, move |a| a.find_duplicates(roots, min_size)).await
+    blocking(&app, move |a| {
+        a.find_duplicates(roots, references, min_size)
+    })
+    .await
 }
 
 #[tauri::command]

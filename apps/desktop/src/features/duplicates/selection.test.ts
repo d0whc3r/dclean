@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { canRemove, canSelect, defaultSelection, selectedBytes, toggle } from './selection'
 
 function file(path: string, ino: number): DuplicateFile {
-  return { path, len: 10, dev: 1, ino, modified_secs: 0 }
+  return { path, len: 10, dev: 1, ino, modified_secs: 0, reference: false }
 }
 
 const found: Duplicates = {
   roots: ['/w'],
+  references: [],
   groups: [
     { len: 10, hash: 'a', files: [file('/w/a', 1), file('/w/b', 2)] },
     { len: 10, hash: 'c', files: [file('/w/c', 3), file('/w/d', 4), file('/w/e', 5)] },

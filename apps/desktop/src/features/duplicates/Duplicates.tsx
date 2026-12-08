@@ -20,7 +20,8 @@ export function Duplicates() {
   const root = useQuery(stateQuery).data?.root ?? ''
   const [request, setRequest] = useState<FindRequest | null>(null)
   const find = useMutation({
-    mutationFn: ({ root: folder, minSize }: FindRequest) => api.findDuplicates([folder], minSize),
+    mutationFn: ({ root: folder, references, minSize }: FindRequest) =>
+      api.findDuplicates([folder], references, minSize),
   })
   const found = find.data
   return (

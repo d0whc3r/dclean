@@ -17,6 +17,10 @@ use crate::{absolute, confirm, err, print_json};
 pub struct DuplicatesArgs {
     /// Folders to read. Defaults to the start folder of `dclean scan`.
     paths: Vec<PathBuf>,
+    /// A folder to read whose copies are references: `--trash` never moves one. Repeat it for
+    /// more folders.
+    #[arg(long, value_name = "PATH")]
+    reference: Vec<PathBuf>,
     /// Only the files of at least this size, such as 100K or 1G.
     #[arg(long, value_parser = parse_size, default_value = "1M")]
     min_size: u64,
@@ -33,7 +37,12 @@ pub struct DuplicatesArgs {
 
 pub fn run(app: &App, args: DuplicatesArgs) -> Result<()> {
     let roots = args.paths.iter().map(|p| p.display().to_string()).collect();
-    let found = app.find_duplicates(roots, Some(args.min_size));
+    let references = args
+        .reference
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect();
+    let found = app.find_duplicates(roots, references, Some(args.min_size));
     if std::io::stderr().is_terminal() {
         eprint!("{CLEAR_LINE}");
     }
@@ -148,7 +157,8 @@ fn print_found(found: &Duplicates) {
             &group.hash[..12]
         );
         for file in &group.files {
-            println!("  {}", file.path.display());
+            let role = if file.reference { "  (reference)" } else { "" };
+            println!("  {}{role}", file.path.display());
         }
     }
     if !found.hard_links.is_empty() {
@@ -196,6 +206,8 @@ mod tests {
             "duplicates",
             "/a",
             "/b",
+            "--reference",
+            "/r",
             "--min-size",
             "10K",
             "--trash",
@@ -210,6 +222,7 @@ mod tests {
             panic!("not the duplicates command");
         };
         assert_eq!(args.paths.len(), 2);
+        assert_eq!(args.reference, [std::path::PathBuf::from("/r")]);
         assert_eq!(args.min_size, 10 * 1024);
         assert_eq!(args.trash.len(), 2);
         assert!(args.yes && args.json);

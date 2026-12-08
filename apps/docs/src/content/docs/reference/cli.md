@@ -794,6 +794,7 @@ Arguments:
   [PATHS]...  Folders to read. Defaults to the start folder of `dclean scan`
 
 Options:
+      --reference <PATH>     A folder to read whose copies are references: `--trash` never moves one. Repeat it for more folders
       --min-size <MIN_SIZE>  Only the files of at least this size, such as 100K or 1G [default: 1M]
       --trash <PATH>         Move this member of a group to the Trash. Repeat it for more files. Each group keeps at least one copy
       --yes                  Do not ask before the move

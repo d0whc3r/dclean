@@ -8,15 +8,18 @@ import { useState } from 'react'
 import { FolderBrowser } from '@/features/shell/FolderBrowser'
 
 import { FindProgress } from './FindProgress'
+import { ReferenceFolders } from './ReferenceFolders'
 
 const MIB = 1024 * 1024
 
 export interface FindRequest {
   root: string
+  /** The folders whose copies are references: they never move. */
+  references: string[]
   minSize: number
 }
 
-/** The folder to read and the smallest file size, "Find duplicates", and the progress while it runs. */
+/** The folder to read, the reference folders, the smallest file size, "Find duplicates", and the progress while it runs. */
 export function FindForm({
   root,
   pending,
@@ -30,6 +33,7 @@ export function FindForm({
   const [folder, setFolder] = useState('')
   const [minMib, setMinMib] = useState('1')
   const [browsing, setBrowsing] = useState(false)
+  const [references, setReferences] = useState<string[]>([])
   const chosen = folder.trim() === '' ? root : folder.trim()
   const minSize = Math.round(Number(minMib) * MIB)
   const valid = chosen !== '' && Number.isFinite(minSize) && minSize >= 0
@@ -50,7 +54,7 @@ export function FindForm({
       className="grid max-w-3xl gap-3"
       onSubmit={(event) => {
         event.preventDefault()
-        onFind({ root: chosen, minSize })
+        onFind({ root: chosen, references, minSize })
       }}
     >
       <div className="flex flex-wrap items-end gap-3">
@@ -97,6 +101,7 @@ export function FindForm({
           }}
         />
       )}
+      <ReferenceFolders folders={references} onChange={setReferences} />
       {pending && <FindProgress />}
     </form>
   )

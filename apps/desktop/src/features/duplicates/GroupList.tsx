@@ -1,4 +1,5 @@
 import type { DuplicateGroup, Duplicates } from '@dclean/api'
+import { Badge } from '@dclean/ui/components/badge'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 
 import { PathText } from '@/components/data'
@@ -29,7 +30,7 @@ function Group({ group, found, selection, onToggle }: Pick & { group: DuplicateG
         </span>
       </p>
       <ul className="grid gap-1">
-        {group.files.map(({ path }) => {
+        {group.files.map(({ path, reference }) => {
           const job = jobs.get(path)
           return (
             <li key={path} className="flex items-center gap-3 text-sm">
@@ -41,6 +42,11 @@ function Group({ group, found, selection, onToggle }: Pick & { group: DuplicateG
                 onCheckedChange={() => onToggle(path)}
               />
               <PathText path={path} className="min-w-0 flex-1" />
+              {reference && (
+                <Badge variant="secondary" title="A copy in a reference folder never moves">
+                  Reference
+                </Badge>
+              )}
               {job !== undefined && <JobState job={job} />}
             </li>
           )

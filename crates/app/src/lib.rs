@@ -59,6 +59,9 @@ struct Inner {
     config_write: Mutex<()>,
     /// Wakes the GUI link when the UI reports its state.
     ui_reported: Condvar,
+    /// Serializes the duplicate jobs from the read of their group to the update of the last
+    /// result, so a job sees the copy that another job moved.
+    duplicate_removal: Mutex<()>,
     /// The cleanup jobs; apart from `state`, so a job update does not wait for a scan result.
     jobs: Mutex<jobs::Jobs>,
     /// Wakes [`App::wait_jobs`] when a job changes.
@@ -346,6 +349,7 @@ impl App {
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
+            duplicate_removal: Mutex::default(),
             jobs: Mutex::default(),
             jobs_changed: Condvar::new(),
             roots,
