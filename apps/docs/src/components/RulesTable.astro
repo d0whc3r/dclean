@@ -1,8 +1,7 @@
 ---
-// The built-in rules, read from crates/core/src/rules.toml at build time, so this table never drifts.
+// The built-in rules, read from crates/core/src/rules/*.toml at build time, so this table never drifts.
 import { parse } from 'smol-toml'
 
-import rulesToml from '../../../../crates/core/src/rules.toml?raw'
 
 interface Rule {
   id: string
@@ -19,8 +18,13 @@ interface Props {
 }
 
 const { kind } = Astro.props
-// The Rust tests check the shape of rules.toml.
-const { rule } = parse(rulesToml) as unknown as { rule: Rule[] }
+const files = import.meta.glob<string>('../../../../crates/core/src/rules/*.toml', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+// The Rust tests check the shape of the rule files.
+const rule = Object.values(files).flatMap((text) => (parse(text) as unknown as { rule: Rule[] }).rule)
 const rules = rule.filter((r) => (kind === 'project') === (r.markers ?? []).length > 0)
 const code = (items: string[] | undefined): string => (items ?? []).join(', ')
 ---

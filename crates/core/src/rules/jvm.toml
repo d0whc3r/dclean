@@ -1,0 +1,155 @@
+# Built-in rules of the ecosystem "jvm". README.md in this folder describes the format.
+
+[[rule]]
+id = "maven"
+name = "Maven"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["pom.xml"]
+dirs = ["target"]
+clean_cmd = "mvn clean"
+docs_url = "https://maven.apache.org/plugins/maven-clean-plugin/clean-mojo.html"
+restore = "The next Maven build compiles it again."
+
+[[rule]]
+id = "gradle"
+name = "Gradle"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["build.gradle", "build.gradle.kts"]
+dirs = ["build", ".gradle"]
+clean_cmd = "gradle clean"
+docs_url = "https://docs.gradle.org/current/userguide/base_plugin.html#sec:base_tasks"
+restore = "The next Gradle build compiles it again."
+
+[[rule]]
+id = "sbt"
+name = "SBT"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["build.sbt"]
+dirs = ["target"]
+restore = "The next sbt build compiles it again."
+
+[[rule]]
+id = "dotnet"
+name = ".NET"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["*.csproj", "*.fsproj"]
+dirs = ["bin", "obj"]
+clean_cmd = "dotnet clean"
+docs_url = "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-clean"
+restore = "The next dotnet build compiles it again."
+
+[[rule]]
+id = "elixir"
+name = "Elixir"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["mix.exs"]
+dirs = ["_build", ".elixir-tools", ".elixir_ls", ".lexical"]
+restore = "mix compile builds it again."
+
+[[rule]]
+id = "haskell-stack"
+name = "Haskell Stack"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["stack.yaml"]
+dirs = [".stack-work"]
+restore = "stack build compiles it again."
+
+[[rule]]
+id = "cabal"
+name = "Haskell Cabal"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["cabal.project"]
+dirs = ["dist-newstyle"]
+restore = "cabal build compiles it again."
+
+[[rule]]
+id = "composer"
+name = "PHP Composer"
+ecosystem = "jvm"
+safety = "caution"
+markers = ["composer.json"]
+dirs = ["vendor"]
+restore = "composer install downloads it again. Check first: some projects patch files in vendor by hand."
+
+[[rule]]
+id = "gradle-cache"
+name = "Gradle caches"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.gradle/caches"]
+restore = "Gradle downloads dependencies again. Stop the Gradle daemon first."
+
+[[rule]]
+id = "maven-repo"
+name = "Maven local repository"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.m2/repository"]
+restore = "Maven downloads dependencies again. Artifacts installed only locally are lost."
+
+[[rule]]
+id = "jetbrains"
+name = "JetBrains IDE logs"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/Library/Logs/JetBrains/*/*.log*", "~/.cache/JetBrains/*/log/*.log*"]
+docs_url = "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html"
+restore = "The IDE writes new logs as it runs. Old diagnostics and their contents cannot be restored. Local History stays."
+
+# unconfirmed: https://docs.gradle.org/current/userguide/directory_layout.html
+[[rule]]
+id = "gradle-wrapper"
+name = "Gradle wrapper and daemon"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.gradle/wrapper/dists", "~/.gradle/daemon"]
+enabled = false
+restore = "Run gradle --stop first. The wrapper downloads Gradle again on the next build."
+
+# unconfirmed: https://kotlinlang.org/docs/native-overview.html
+[[rule]]
+id = "konan"
+name = "Kotlin/Native"
+ecosystem = "jvm"
+safety = "caution"
+paths = ["~/.konan"]
+enabled = false
+restore = "Kotlin/Native downloads its compiler and dependencies again on the next build."
+
+# unconfirmed: https://get-coursier.io/
+[[rule]]
+id = "coursier"
+name = "Coursier cache"
+ecosystem = "jvm"
+safety = "safe"
+paths = ["~/Library/Caches/Coursier", "~/.cache/coursier"]
+enabled = false
+restore = "Coursier downloads dependencies again on the next resolve."
+
+# unconfirmed: https://clojure.org/reference/deps_edn
+[[rule]]
+id = "clojure-cpcache"
+name = "Clojure global classpath cache"
+ecosystem = "jvm"
+safety = "safe"
+paths = ["~/.clojure/.cpcache"]
+enabled = false
+restore = "The Clojure CLI computes the classpath again."
+
+# unconfirmed: https://clojure.org/reference/deps_edn
+[[rule]]
+id = "clojure"
+name = "Clojure classpath cache"
+ecosystem = "jvm"
+safety = "safe"
+markers = ["deps.edn"]
+dirs = [".cpcache"]
+enabled = false
+restore = "The Clojure CLI computes the classpath again."

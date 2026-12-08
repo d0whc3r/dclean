@@ -287,15 +287,52 @@ pub struct RuleFile {
     pub rule: Vec<Rule>,
 }
 
+/// The built-in catalog: one file of `src/rules` for each ecosystem, in name order.
+const BUILTIN_FILES: &[(&str, &str)] = &[
+    ("ai.toml", include_str!("rules/ai.toml")),
+    ("apple.toml", include_str!("rules/apple.toml")),
+    ("brew.toml", include_str!("rules/brew.toml")),
+    ("cache.toml", include_str!("rules/cache.toml")),
+    ("cloud.toml", include_str!("rules/cloud.toml")),
+    ("containers.toml", include_str!("rules/containers.toml")),
+    ("editors.toml", include_str!("rules/editors.toml")),
+    ("git.toml", include_str!("rules/git.toml")),
+    ("go.toml", include_str!("rules/go.toml")),
+    ("js.toml", include_str!("rules/js.toml")),
+    ("jvm.toml", include_str!("rules/jvm.toml")),
+    ("python.toml", include_str!("rules/python.toml")),
+    ("ruby.toml", include_str!("rules/ruby.toml")),
+    ("rust.toml", include_str!("rules/rust.toml")),
+    ("system.toml", include_str!("rules/system.toml")),
+];
+
 pub fn builtin_rules() -> Vec<Rule> {
-    toml::from_str::<RuleFile>(include_str!("rules.toml"))
-        .expect("built-in rules.toml is valid")
-        .rule
+    catalog(BUILTIN_FILES).expect("the built-in rule files are valid")
 }
 
-/// Built-in rules, then the rules of the packages in `config.packages`, then every `*.toml`
-/// file in `rules_dir` (sorted by name). A rule with the id of an earlier rule replaces it.
-/// Rules switched off in the file, listed in `config.disabled`, or from a package and not in
+/// The rules of `files`, each a name and its TOML text, in order. A rule id that two files
+/// define fails with both file names.
+fn catalog(files: &[(&str, &str)]) -> Result<Vec<Rule>, Error> {
+    let mut rules: Vec<(Rule, &str)> = Vec::new();
+    for (name, text) in files {
+        let file: RuleFile = toml::from_str(text).map_err(|e| Error::parse(Path::new(name), e))?;
+        for rule in file.rule {
+            if let Some((_, other)) = rules.iter().find(|(r, _)| r.id == rule.id) {
+                return Err(Error::Other(format!(
+                    "the rule {:?} is in both {other} and {name}",
+                    rule.id
+                )));
+            }
+            rules.push((rule, name));
+        }
+    }
+    Ok(rules.into_iter().map(|(rule, _)| rule).collect())
+}
+
+/// Built-in rules, then the rules of the packages in `config.packages`, then the rule files of
+/// `config.files`, then every `*.toml` file in `rules_dir` (sorted by name). A rule of
+/// `rules_dir` with the id of an earlier rule replaces it. Rules switched off in the file,
+/// listed in `config.disabled`, or from a package or an external file and not in
 /// `config.approved` are dropped.
 pub fn load_rules(rules_dir: &Path, config: &RulesConfig) -> Result<Vec<Rule>, Error> {
     let mut rules = all_rules(rules_dir, config)?;
@@ -334,6 +371,8 @@ pub enum RuleOrigin {
     Proposed,
     /// A rule package folder of `[rules] packages`.
     Package,
+    /// A standalone rule file of `[rules] files`.
+    External,
 }
 
 /// A rule with its origin and its file: the name of a file in `rules.d`, or
@@ -372,6 +411,10 @@ pub fn sourced_rules(rules_dir: &Path, config: &RulesConfig) -> Result<Vec<Sourc
     for folder in &config.packages {
         let package = package_rules(&crate::expand_home(folder), &rules, &config.approved)?;
         rules.extend(package);
+    }
+    for file in &config.files {
+        let external = external_rules(&crate::expand_home(file), &rules, &config.approved)?;
+        rules.extend(external);
     }
     let shipped = rules.len();
     for file in rule_files(rules_dir)? {
@@ -432,30 +475,71 @@ fn package_rules(
         if name == PACKAGE_MANIFEST {
             continue;
         }
-        for mut rule in read_rule_file(&file)?.rule {
-            rule.validate().map_err(|e| fail(format!("{name}: {e}")))?;
-            if rule.clean_cmd.is_some() {
-                return Err(fail(format!(
-                    "{name}: rule {:?} has a clean_cmd, and a package holds data only",
-                    rule.id
-                )));
-            }
-            if let Some(other) = earlier.iter().chain(&rules).find(|r| r.rule.id == rule.id) {
-                let from = other.file.as_deref().unwrap_or("the built-in rules");
-                return Err(fail(format!(
-                    "{name}: rule {:?} has the id of a rule from {from}",
-                    rule.id
-                )));
-            }
-            rule.enabled = rule.enabled && approved.contains(&rule.id);
-            rules.push(SourcedRule {
-                rule,
-                origin: RuleOrigin::Package,
-                file: Some(format!("{}@{}/{name}", manifest.name, manifest.version)),
-            });
+        let label = format!("{}@{}/{name}", manifest.name, manifest.version);
+        for rule in read_rule_file(&file)?.rule {
+            let shared = shared_rule(rule, &label, RuleOrigin::Package, earlier, &rules, approved)
+                .map_err(|why| fail(format!("{name}: {why}")))?;
+            rules.push(shared);
         }
     }
     Ok(rules)
+}
+
+/// The rules of the standalone rule file `file` of `[rules] files`, with the checks of a
+/// package rule.
+fn external_rules(
+    file: &Path,
+    earlier: &[SourcedRule],
+    approved: &[String],
+) -> Result<Vec<SourcedRule>, Error> {
+    let label = file.display().to_string();
+    let mut rules: Vec<SourcedRule> = Vec::new();
+    for rule in read_rule_file(file)?.rule {
+        let shared = shared_rule(
+            rule,
+            &label,
+            RuleOrigin::External,
+            earlier,
+            &rules,
+            approved,
+        )
+        .map_err(|why| Error::Other(format!("rule file {label}: {why}")))?;
+        rules.push(shared);
+    }
+    Ok(rules)
+}
+
+/// A rule of a shared source, a package or an external file: it must be valid, hold data only
+/// (no `clean_cmd`), and have an id that no rule of `earlier` or `loaded` has. It is on only
+/// when `approved` lists its id.
+fn shared_rule(
+    mut rule: Rule,
+    file: &str,
+    origin: RuleOrigin,
+    earlier: &[SourcedRule],
+    loaded: &[SourcedRule],
+    approved: &[String],
+) -> Result<SourcedRule, String> {
+    rule.validate().map_err(|e| e.to_string())?;
+    if rule.clean_cmd.is_some() {
+        return Err(format!(
+            "rule {:?} has a clean_cmd, and a shared rule holds data only",
+            rule.id
+        ));
+    }
+    if let Some(other) = earlier.iter().chain(loaded).find(|r| r.rule.id == rule.id) {
+        let from = other.file.as_deref().unwrap_or("the built-in rules");
+        return Err(format!(
+            "rule {:?} has the id of a rule from {from}",
+            rule.id
+        ));
+    }
+    rule.enabled = rule.enabled && approved.contains(&rule.id);
+    Ok(SourcedRule {
+        rule,
+        origin,
+        file: Some(file.to_string()),
+    })
 }
 
 /// The `*.toml` files of `rules_dir`, sorted by name. A missing folder has none.
@@ -799,9 +883,11 @@ mod tests {
         assert_eq!(ids.len(), rules.len(), "rule ids are unique");
 
         // Each rule after a "# unconfirmed:" comment ships switched off.
-        let text = include_str!("rules.toml");
         let mut unconfirmed = 0;
-        for (n, line) in text.lines().enumerate() {
+        for (n, line, text) in BUILTIN_FILES
+            .iter()
+            .flat_map(|(_, text)| text.lines().enumerate().map(move |(n, l)| (n, l, *text)))
+        {
             if !line.starts_with("# unconfirmed: https://") {
                 continue;
             }
@@ -1090,6 +1176,141 @@ enabled = false
                 .to_string()
                 .contains("docs_url")
         );
+    }
+
+    #[test]
+    fn builtin_catalog_files_hold_the_rules_of_their_ecosystem() {
+        for (name, text) in BUILTIN_FILES {
+            let ecosystem = name.strip_suffix(".toml").unwrap();
+            let file: RuleFile = toml::from_str(text).unwrap();
+            assert!(!file.rule.is_empty(), "{name} is empty");
+            for rule in file.rule {
+                assert_eq!(rule.ecosystem, ecosystem, "{} in {name}", rule.id);
+            }
+        }
+        assert!(BUILTIN_FILES.is_sorted_by_key(|(name, _)| *name));
+    }
+
+    #[test]
+    fn builtin_catalog_project_rules_never_share_a_dir_and_a_marker() {
+        let project: Vec<Rule> = builtin_rules()
+            .into_iter()
+            .filter(Rule::is_project_rule)
+            .collect();
+        for (i, a) in project.iter().enumerate() {
+            for b in &project[i + 1..] {
+                let dir = a.dirs.iter().find(|d| b.dirs.contains(d));
+                let marker = a.markers.iter().find(|m| b.markers.contains(m));
+                assert!(
+                    dir.is_none() || marker.is_none(),
+                    "{} and {} share {dir:?} and {marker:?}",
+                    a.id,
+                    b.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_catalog_refuses_a_duplicate_id_across_files() {
+        let error = catalog(&[("a.toml", BAZEL), ("b.toml", BAZEL)])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("a.toml") && error.contains("b.toml"),
+            "{error}"
+        );
+    }
+
+    fn external_config(files: &[&Path], approved: &[&str]) -> RulesConfig {
+        RulesConfig {
+            files: files.iter().map(|f| f.display().to_string()).collect(),
+            approved: approved.iter().map(|a| (*a).into()).collect(),
+            ..RulesConfig::default()
+        }
+    }
+
+    #[test]
+    fn external_files_load_off_until_approved_and_rules_d_overrides_them() {
+        let dir = package("external", &manifest("1.0.0"), BAZEL);
+        let file = dir.join("bazel.toml");
+        let none = std::env::temp_dir().join("dclean-package-no-rules-d");
+
+        let off = sourced_rules(&none, &external_config(&[&file], &[])).unwrap();
+        let bazel = off.iter().find(|r| r.rule.id == "bazel").unwrap();
+        assert_eq!(bazel.origin, RuleOrigin::External);
+        assert_eq!(
+            bazel.file.as_deref(),
+            Some(file.display().to_string().as_str())
+        );
+        assert!(!bazel.rule.enabled);
+        let on = load_rules(&none, &external_config(&[&file], &["bazel"])).unwrap();
+        assert!(on.iter().any(|r| r.id == "bazel"));
+        let removed = sourced_rules(&none, &external_config(&[], &["bazel"])).unwrap();
+        assert!(!removed.iter().any(|r| r.rule.id == "bazel"));
+
+        let rules_d = dir.join("rules.d-user");
+        fs::create_dir_all(&rules_d).unwrap();
+        fs::write(rules_d.join("bazel.toml"), BAZEL.replace("Bazel", "Mine")).unwrap();
+        let user = sourced_rules(&rules_d, &external_config(&[&file], &[])).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let bazel = user.iter().find(|r| r.rule.id == "bazel").unwrap();
+        assert_eq!(
+            (bazel.origin, bazel.rule.name.as_str()),
+            (RuleOrigin::Override, "Mine")
+        );
+    }
+
+    #[test]
+    fn external_file_errors_name_the_file_and_the_conflict() {
+        let dir = package("external-bad", &manifest("1.0.0"), BAZEL);
+        let file = dir.join("bazel.toml");
+        let bad = dir.join("bad");
+        fs::create_dir_all(&bad).unwrap();
+        let broken = bad.join("broken.toml");
+        fs::write(&broken, "[[rule]\nid = ").unwrap();
+        let command = bad.join("command.toml");
+        fs::write(
+            &command,
+            format!("{BAZEL}clean_cmd = \"rm -rf bazel-out\"\n").replace("\"bazel\"", "\"cmd\""),
+        )
+        .unwrap();
+        let missing = dir.join("missing.toml");
+
+        let errors: Vec<String> = [
+            external_config(&[&missing], &[]),
+            external_config(&[&broken], &[]),
+            external_config(&[&command], &[]),
+            external_config(&[&file, &file], &[]),
+            RulesConfig {
+                packages: vec![dir.display().to_string()],
+                ..external_config(&[&file], &[])
+            },
+        ]
+        .iter()
+        .map(load_error)
+        .collect();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            errors[0].contains(&missing.display().to_string()),
+            "{}",
+            errors[0]
+        );
+        assert!(
+            errors[1].contains(&broken.display().to_string()),
+            "{}",
+            errors[1]
+        );
+        assert!(errors[2].contains("clean_cmd"), "{}", errors[2]);
+        let both =
+            |e: &str, other: &str| e.contains(&file.display().to_string()) && e.contains(other);
+        assert!(
+            both(&errors[3], &file.display().to_string()),
+            "{}",
+            errors[3]
+        );
+        assert!(both(&errors[4], "team@1.0.0/bazel.toml"), "{}", errors[4]);
     }
 
     #[test]

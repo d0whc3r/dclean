@@ -1,0 +1,204 @@
+# Built-in rules of the ecosystem "apple". README.md in this folder describes the format.
+
+[[rule]]
+id = "cmake"
+name = "CMake"
+ecosystem = "apple"
+safety = "safe"
+markers = ["CMakeLists.txt"]
+dirs = ["build", "cmake-build-debug", "cmake-build-release"]
+restore = "Configure and build again with CMake."
+
+[[rule]]
+id = "swiftpm"
+name = "Swift Package Manager"
+ecosystem = "apple"
+safety = "safe"
+markers = ["Package.swift"]
+dirs = [".build", ".swiftpm"]
+restore = "The next swift build resolves and compiles it again."
+
+[[rule]]
+id = "cocoapods"
+name = "CocoaPods"
+ecosystem = "apple"
+safety = "safe"
+markers = ["Podfile"]
+dirs = ["Pods"]
+restore = "pod install downloads the pods again from Podfile.lock."
+
+[[rule]]
+id = "dart"
+name = "Dart / Flutter"
+ecosystem = "apple"
+safety = "safe"
+markers = ["pubspec.yaml"]
+dirs = ["build", ".dart_tool"]
+clean_cmd = "flutter clean"
+docs_url = "https://docs.flutter.dev/reference/flutter-cli"
+restore = "flutter pub get and the next build create it again."
+
+[[rule]]
+id = "godot"
+name = "Godot 4"
+ecosystem = "apple"
+safety = "safe"
+markers = ["project.godot"]
+dirs = [".godot"]
+restore = "Godot imports the assets again when it opens the project."
+
+[[rule]]
+id = "unity"
+name = "Unity"
+ecosystem = "apple"
+safety = "caution"
+markers = ["Assembly-CSharp.csproj"]
+dirs = ["Library", "Temp", "Obj", "Logs", "MemoryCaptures"]
+restore = "Unity imports every asset again. Large projects take a long time."
+
+[[rule]]
+id = "unreal"
+name = "Unreal Engine"
+ecosystem = "apple"
+safety = "caution"
+markers = ["*.uproject"]
+dirs = ["Binaries", "Intermediate", "DerivedDataCache", "Saved"]
+restore = "Unreal rebuilds these. Saved can hold local settings and autosaves."
+
+[[rule]]
+id = "xcode-derived-data"
+name = "Xcode DerivedData"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Developer/Xcode/DerivedData"]
+restore = "Xcode builds and indexes the projects again."
+
+[[rule]]
+id = "xcode-device-support"
+name = "Xcode iOS DeviceSupport"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/Library/Developer/Xcode/iOS DeviceSupport"]
+restore = "Xcode copies the symbols again from a connected device."
+
+[[rule]]
+id = "xcode-archives"
+name = "Xcode Archives"
+ecosystem = "apple"
+safety = "dangerous"
+paths = ["~/Library/Developer/Xcode/Archives"]
+restore = "Archives do not come back. You need them to symbolicate crash reports of shipped builds."
+
+[[rule]]
+id = "cocoapods-cache"
+name = "CocoaPods cache"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Caches/CocoaPods"]
+clean_cmd = "pod cache clean --all"
+docs_url = "https://guides.cocoapods.org/terminal/commands.html#pod_cache_clean"
+restore = "CocoaPods downloads pods again on the next install."
+
+[[rule]]
+id = "pub-cache"
+name = "Dart pub cache"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/.pub-cache"]
+clean_cmd = "dart pub cache clean"
+docs_url = "https://dart.dev/tools/pub/cmd/pub-cache"
+restore = "pub downloads packages again on the next get."
+
+# unconfirmed: https://developer.android.com/tools/sdkmanager
+[[rule]]
+id = "android-sdk"
+name = "Android SDK"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/Library/Android/sdk", "~/Android/Sdk"]
+command_only = true
+enabled = false
+restore = "Remove one package with sdkmanager --uninstall <package>; dclean only reports the folder."
+
+# unconfirmed: https://developer.android.com/tools/avdmanager
+[[rule]]
+id = "android-avd"
+name = "Android virtual devices"
+ecosystem = "apple"
+safety = "dangerous"
+paths = ["~/.android/avd"]
+command_only = true
+enabled = false
+restore = "Device data is lost. Remove one device with avdmanager delete avd -n <name>; dclean only reports the folder."
+
+# unconfirmed: https://fvm.app/
+[[rule]]
+id = "fvm"
+name = "FVM Flutter versions"
+ecosystem = "apple"
+safety = "caution"
+paths = ["~/fvm/versions"]
+command_only = true
+enabled = false
+restore = "Remove one version with fvm remove <version>; dclean only reports the folder."
+
+# unconfirmed: https://github.com/Carthage/Carthage
+[[rule]]
+id = "carthage-cache"
+name = "Carthage cache"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Caches/org.carthage.CarthageKit"]
+enabled = false
+restore = "Carthage downloads the dependencies again."
+
+# unconfirmed: https://github.com/Carthage/Carthage
+[[rule]]
+id = "carthage"
+name = "Carthage"
+ecosystem = "apple"
+safety = "caution"
+markers = ["Cartfile"]
+dirs = ["Carthage"]
+enabled = false
+restore = "carthage bootstrap checks out and builds the dependencies again."
+
+# unconfirmed: https://developer.apple.com/forums/thread/837906
+[[rule]]
+id = "simulator-devices"
+name = "Unavailable simulator devices"
+ecosystem = "apple"
+safety = "safe"
+paths = ["~/Library/Developer/CoreSimulator/Devices"]
+clean_cmd = "xcrun simctl delete unavailable"
+docs_url = "https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device"
+command_only = true
+enabled = false
+restore = "xcrun simctl delete unavailable removes only devices whose runtime is gone."
+
+# unconfirmed: https://developer.apple.com/forums/thread/837906
+[[rule]]
+id = "simulator-runtimes"
+name = "Simulator runtimes"
+ecosystem = "apple"
+safety = "caution"
+paths = ["/Library/Developer/CoreSimulator/Volumes", "~/Library/Developer/CoreSimulator/Caches"]
+command_only = true
+enabled = false
+restore = "Remove one runtime with xcrun simctl runtime delete <id>; dclean only reports the folder. The download is large."
+
+# unconfirmed: https://developer.apple.com/documentation/xcode
+[[rule]]
+id = "xcode-extra-caches"
+name = "Xcode extra caches"
+ecosystem = "apple"
+safety = "safe"
+paths = [
+  "~/Library/Developer/Xcode/DocumentationCache",
+  "~/Library/Developer/Xcode/UserData/Previews",
+  "~/Library/Developer/Xcode/watchOS DeviceSupport",
+  "~/Library/Developer/Xcode/tvOS DeviceSupport",
+  "~/Library/Caches/com.apple.dt.Xcode",
+]
+enabled = false
+restore = "Xcode writes these again when it needs them."

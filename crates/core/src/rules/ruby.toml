@@ -1,0 +1,37 @@
+# Built-in rules of the ecosystem "ruby". README.md in this folder describes the format.
+
+# unconfirmed: https://github.com/rbenv/rbenv
+[[rule]]
+id = "ruby-versions"
+name = "Ruby versions (rbenv, rvm)"
+ecosystem = "ruby"
+safety = "caution"
+paths = ["~/.rbenv/versions", "~/.rvm/rubies"]
+command_only = true
+enabled = false
+restore = "Remove one version with rbenv uninstall <version>; dclean only reports the folder."
+
+# unconfirmed: https://github.com/rbenv/rbenv
+[[rule]]
+id = "rvm-archives"
+name = "rvm archives"
+ecosystem = "ruby"
+safety = "caution"
+paths = ["~/.rvm/archives"]
+clean_cmd = "rvm cleanup all"
+docs_url = "https://rvm.io/rvm/cli"
+enabled = false
+restore = "rvm downloads the archives again when it installs a Ruby."
+
+# unconfirmed: https://guides.rubygems.org/command-reference/
+[[rule]]
+id = "gem"
+name = "RubyGems and Bundler cache"
+ecosystem = "ruby"
+safety = "caution"
+paths = ["~/.gem", "~/.bundle/cache"]
+clean_cmd = "gem cleanup"
+docs_url = "https://guides.rubygems.org/command-reference/#gem-cleanup"
+command_only = true
+enabled = false
+restore = "gem cleanup removes old versions of installed gems. Bundler installs a removed gem again."

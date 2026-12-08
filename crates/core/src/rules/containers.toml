@@ -1,0 +1,268 @@
+# Built-in rules of the ecosystem "containers". README.md in this folder describes the format.
+
+[[rule]]
+id = "docker-system-prune"
+name = "Docker unused objects"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.local/share/docker"]
+clean_cmd = "docker system prune --force"
+docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
+command_only = true
+restore = "docker system prune removes stopped containers, unused networks, dangling images, and unused build cache. Images download again when you pull them. Volumes stay. The Docker daemon must run."
+
+[[rule]]
+id = "docker-buildx-prune"
+name = "Docker build cache"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.local/share/docker/buildkit"]
+clean_cmd = "docker buildx prune --force"
+docs_url = "https://docs.docker.com/reference/cli/docker/buildx/prune/"
+command_only = true
+restore = "The next docker build runs every step again. The Docker daemon must run."
+
+# unconfirmed: https://docs.docker.com/desktop/settings-and-maintenance/settings/
+[[rule]]
+id = "docker-desktop"
+name = "Docker Desktop disk image"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Containers/com.docker.docker/Data/vms/0/data", "~/.docker/desktop/vms/0/data"]
+clean_cmd = "docker system prune --force"
+docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
+command_only = true
+enabled = false
+restore = "The disk image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path. Docker Desktop must run."
+
+[[rule]]
+id = "podman"
+name = "Podman unused objects"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.local/share/containers/storage"]
+clean_cmd = "podman system prune --force"
+docs_url = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html"
+command_only = true
+restore = "podman system prune removes stopped containers, unused networks, dangling images, and build cache. Volumes stay."
+
+# Off by default: the command deletes every Podman machine and its data.
+[[rule]]
+id = "podman-machine"
+name = "Podman machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.local/share/containers/podman/machine"]
+clean_cmd = "podman machine reset --force"
+docs_url = "https://docs.podman.io/en/latest/markdown/podman-machine-reset.1.html"
+command_only = true
+enabled = false
+restore = "Every Podman machine, with its images, containers, and volumes, is lost. You must run podman machine init again."
+
+[[rule]]
+id = "colima"
+name = "Colima VM"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/.colima"]
+clean_cmd = "docker system prune --force && colima ssh -- sudo fstrim -a"
+docs_url = "https://colima.run/docs/faq/"
+command_only = true
+restore = "docker system prune removes unused objects in the VM, and fstrim gives the free space back to the host. Volumes stay. Colima must run."
+
+# unconfirmed: https://docs.orbstack.dev/faq
+[[rule]]
+id = "orbstack"
+name = "OrbStack data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data"]
+clean_cmd = "docker system prune --force"
+docs_url = "https://docs.orbstack.dev/docker/"
+command_only = true
+enabled = false
+restore = "The data image holds every image, container, and volume. dclean only runs docker system prune; never delete the image by path."
+
+[[rule]]
+id = "lima-cache"
+name = "Lima download cache"
+ecosystem = "containers"
+safety = "safe"
+paths = ["~/Library/Caches/lima", "~/.cache/lima"]
+clean_cmd = "limactl prune"
+docs_url = "https://lima-vm.io/docs/reference/limactl_prune/"
+restore = "Lima downloads the VM images again when it creates an instance."
+
+# unconfirmed: https://lima-vm.io/docs/
+[[rule]]
+id = "lima-instances"
+name = "Lima instances"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.lima"]
+command_only = true
+enabled = false
+restore = "Each instance holds a VM disk. Remove one with limactl delete <instance>; dclean only reports the folder."
+
+# unconfirmed: https://docs.rancherdesktop.io/faq/
+[[rule]]
+id = "rancher-desktop"
+name = "Rancher Desktop VM data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Application Support/rancher-desktop", "~/.local/share/rancher-desktop"]
+docs_url = "https://docs.rancherdesktop.io/faq/"
+command_only = true
+enabled = false
+restore = "The folder holds Rancher Desktop state and VM data for either Moby or containerd. dclean only reports the folder. Manage images and volumes through Rancher Desktop."
+
+[[rule]]
+id = "minikube"
+name = "minikube clusters"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.minikube"]
+clean_cmd = "minikube delete --all"
+docs_url = "https://minikube.sigs.k8s.io/docs/commands/delete/"
+command_only = true
+restore = "Every minikube cluster and its state is lost. minikube start creates a new cluster."
+
+[[rule]]
+id = "vagrant-boxes"
+name = "Vagrant boxes"
+ecosystem = "containers"
+safety = "caution"
+paths = ["~/.vagrant.d/boxes"]
+clean_cmd = "vagrant box prune"
+docs_url = "https://developer.hashicorp.com/vagrant/docs/cli/box"
+command_only = true
+restore = "vagrant box prune removes old versions of each box. Vagrant downloads a box again when a Vagrantfile needs it."
+
+# unconfirmed: https://canonical.com/multipass
+[[rule]]
+id = "multipass"
+name = "Multipass instances"
+ecosystem = "containers"
+safety = "dangerous"
+paths = [
+  "/var/snap/multipass/common/data",
+  "/private/var/root/Library/Application Support/multipassd",
+]
+command_only = true
+enabled = false
+restore = "Each instance holds a VM disk. Remove one with multipass delete <name> and multipass purge; dclean only reports the folder."
+
+# unconfirmed: https://docs.getutm.app/
+[[rule]]
+id = "utm"
+name = "UTM virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Library/Containers/com.utmapp.UTM/Data/Documents"]
+command_only = true
+enabled = false
+restore = "Each .utm file is a VM with its disk. Delete a VM in the UTM app; dclean only reports the folder."
+
+# unconfirmed: https://tart.run/
+[[rule]]
+id = "tart-cache"
+name = "Tart image cache"
+ecosystem = "containers"
+safety = "caution"
+paths = ["~/.tart/cache/OCIs"]
+clean_cmd = "tart prune --older-than=30"
+docs_url = "https://github.com/cirruslabs/tart/blob/main/Sources/tart/Commands/Prune.swift"
+command_only = true
+enabled = false
+restore = "Tart downloads the images again when you clone a VM from them."
+
+# unconfirmed: https://tart.run/
+[[rule]]
+id = "tart-vms"
+name = "Tart virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.tart/vms"]
+command_only = true
+enabled = false
+restore = "Each folder is a VM with its disk. Remove one with tart delete <name>; dclean only reports the folder."
+
+[[rule]]
+id = "virtualbox-vms"
+name = "VirtualBox virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/VirtualBox VMs"]
+docs_url = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
+command_only = true
+enabled = false
+restore = "The default machine folder holds VM settings, disks, and snapshots. dclean only reports the folder. Manage individual VMs in VirtualBox."
+
+[[rule]]
+id = "vmware-fusion-vms"
+name = "VMware Fusion virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = [
+  "~/Documents/Virtual Machines/*.vmwarevm",
+  "~/Documents/Virtual Machines.localized/*.vmwarevm",
+]
+docs_url = "https://knowledge.broadcom.com/external/article/344570"
+command_only = true
+enabled = false
+restore = "Each bundle holds a VM's settings and disks. dclean only reports the bundle. Manage the VM in VMware Fusion."
+
+[[rule]]
+id = "parallels-vms"
+name = "Parallels Desktop virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Parallels/*.pvm"]
+docs_url = "https://kb.parallels.com/en/10109"
+command_only = true
+enabled = false
+restore = "Each bundle holds a Parallels VM and its disks. dclean only reports the bundle. Manage the VM in Parallels Desktop."
+
+[[rule]]
+id = "libvirt-images"
+name = "libvirt QEMU virtual disks"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/lib/libvirt/images", "~/.local/share/libvirt/images"]
+docs_url = "https://ubuntu.com/server/docs/how-to/virtualisation/libvirt/"
+command_only = true
+enabled = false
+restore = "These are the default storage pools for the system and user libvirt sessions. dclean only reports the folders. Manage disks through libvirt."
+
+[[rule]]
+id = "incus-data"
+name = "Incus server data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/lib/incus"]
+docs_url = "https://linuxcontainers.org/incus/docs/main/backup/"
+command_only = true
+enabled = false
+restore = "The folder holds the Incus database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+
+[[rule]]
+id = "lxd-data"
+name = "LXD server data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/snap/lxd/common/lxd", "/var/lib/lxd"]
+docs_url = "https://canonical.com/lxd/docs/latest/backup/"
+command_only = true
+enabled = false
+restore = "The folder holds the LXD database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+
+[[rule]]
+id = "finch-vm"
+name = "Finch VM data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/Applications/Finch/lima/data"]
+docs_url = "https://github.com/runfinch/finch#how-to-shell-into-the-vm"
+command_only = true
+enabled = false
+restore = "The folder holds Lima state and disks for the Finch VM on macOS. dclean only reports the folder. Manage containers and images through Finch."

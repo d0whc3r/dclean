@@ -1,0 +1,85 @@
+# Built-in rules of the ecosystem "cloud". README.md in this folder describes the format.
+
+[[rule]]
+id = "aws-sso-cache"
+name = "AWS SSO cache"
+ecosystem = "cloud"
+safety = "caution"
+paths = ["~/.aws/sso/cache"]
+clean_cmd = "aws sso logout"
+docs_url = "https://docs.aws.amazon.com/cli/latest/reference/sso/logout.html"
+restore = "You must log in again with aws sso login. ~/.aws/config stays."
+
+# unconfirmed: https://cloud.google.com/sdk/docs/configurations
+[[rule]]
+id = "gcloud-logs"
+name = "gcloud logs"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.config/gcloud/logs"]
+enabled = false
+restore = "gcloud writes new logs. Credentials stay."
+
+# unconfirmed: https://learn.microsoft.com/cli/azure/
+[[rule]]
+id = "azure-cli-logs"
+name = "Azure CLI logs"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.azure/logs", "~/.azure/commands", "~/.azure/telemetry"]
+enabled = false
+restore = "The Azure CLI writes new logs. msal_token_cache files stay."
+
+# unconfirmed: https://kubernetes.io/docs/reference/kubectl/
+[[rule]]
+id = "kubectl-cache"
+name = "kubectl cache"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.kube/cache"]
+enabled = false
+restore = "kubectl fetches the API discovery data again. ~/.kube/config stays."
+
+# unconfirmed: https://helm.sh/docs/
+[[rule]]
+id = "helm-cache"
+name = "Helm cache"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/Library/Caches/helm", "~/.cache/helm"]
+enabled = false
+restore = "helm repo update fills the cache again."
+
+# unconfirmed: https://www.pulumi.com/docs/
+[[rule]]
+id = "pulumi-plugins"
+name = "Pulumi plugins"
+ecosystem = "cloud"
+safety = "caution"
+paths = ["~/.pulumi/plugins"]
+clean_cmd = "pulumi plugin rm --all --yes"
+docs_url = "https://www.pulumi.com/docs/iac/cli/commands/pulumi_plugin_rm/"
+command_only = true
+enabled = false
+restore = "Pulumi downloads the plugins again on the next run. Credentials and local state stay."
+
+# unconfirmed: https://developer.hashicorp.com/packer/docs
+[[rule]]
+id = "packer-plugins"
+name = "Packer plugins"
+ecosystem = "cloud"
+safety = "safe"
+paths = ["~/.packer.d/plugins"]
+enabled = false
+restore = "packer init downloads the plugins again."
+
+# unconfirmed: https://developer.hashicorp.com/packer/docs
+[[rule]]
+id = "packer-cache"
+name = "Packer cache"
+ecosystem = "cloud"
+safety = "safe"
+markers = ["*.pkr.hcl"]
+dirs = ["packer_cache"]
+enabled = false
+restore = "Packer downloads the ISO files again on the next build."

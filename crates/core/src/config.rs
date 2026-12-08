@@ -38,7 +38,9 @@ pub struct RulesConfig {
     pub disabled: Vec<String>,
     /// Folders of rule packages, read in this order after the built-in rules.
     pub packages: Vec<String>,
-    /// Ids of the package rules that the user switched on.
+    /// Standalone rule files, read in this order after the packages.
+    pub files: Vec<String>,
+    /// Ids of the package and external rules that the user switched on.
     pub approved: Vec<String>,
 }
 

@@ -1,0 +1,168 @@
+# Built-in rules of the ecosystem "js". README.md in this folder describes the format.
+
+[[rule]]
+id = "node"
+name = "Node.js"
+ecosystem = "js"
+safety = "safe"
+markers = ["package.json"]
+dirs = ["node_modules", ".angular", ".next", ".nuxt", ".turbo", ".parcel-cache", ".expo"]
+restore = "Your package manager installs it again from the lockfile (npm install, pnpm install, yarn)."
+
+[[rule]]
+id = "npm-cache"
+name = "npm cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/.npm/_cacache"]
+clean_cmd = "npm cache clean --force"
+docs_url = "https://docs.npmjs.com/cli/commands/npm-cache"
+restore = "npm downloads packages again on the next install."
+
+[[rule]]
+id = "pnpm-store"
+name = "pnpm store"
+ecosystem = "js"
+safety = "caution"
+paths = ["~/Library/pnpm/store", "~/.local/share/pnpm/store"]
+clean_cmd = "pnpm store prune"
+docs_url = "https://pnpm.io/cli/store#prune"
+restore = "pnpm store prune removes only packages that no project uses. Deleting the whole store makes every project download again."
+
+[[rule]]
+id = "yarn-cache"
+name = "Yarn cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/Yarn", "~/.cache/yarn"]
+clean_cmd = "yarn cache clean"
+docs_url = "https://classic.yarnpkg.com/en/docs/cli/cache"
+restore = "Yarn downloads packages again on the next install."
+
+[[rule]]
+id = "playwright"
+name = "Playwright browsers"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/ms-playwright", "~/.cache/ms-playwright"]
+restore = "npx playwright install downloads the browsers again."
+
+# unconfirmed: https://bun.sh/docs/install/cache
+[[rule]]
+id = "bun-cache"
+name = "bun cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/.bun/install/cache"]
+clean_cmd = "bun pm cache rm"
+docs_url = "https://bun.com/docs/cli/pm"
+enabled = false
+restore = "bun downloads packages again on the next install."
+
+[[rule]]
+id = "deno-cache"
+name = "Deno cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/deno", "~/.cache/deno"]
+clean_cmd = "deno clean"
+docs_url = "https://docs.deno.com/runtime/reference/cli/clean/"
+restore = "Deno downloads and compiles the modules again on the next run."
+
+# unconfirmed: https://yarnpkg.com/cli/cache/clean
+[[rule]]
+id = "yarn-berry-cache"
+name = "Yarn Berry global cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/.yarn/berry/cache"]
+clean_cmd = "yarn cache clean --all"
+docs_url = "https://yarnpkg.com/cli/cache/clean"
+enabled = false
+restore = "Yarn downloads packages again on the next install."
+
+# unconfirmed: https://turborepo.com/docs
+[[rule]]
+id = "turborepo-cache"
+name = "Turborepo global cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/turborepo", "~/.cache/turborepo"]
+enabled = false
+restore = "Turborepo runs the tasks again and fills the cache."
+
+# unconfirmed: https://nx.dev/
+[[rule]]
+id = "nx"
+name = "Nx cache"
+ecosystem = "js"
+safety = "safe"
+markers = ["nx.json"]
+dirs = [".nx"]
+clean_cmd = "nx reset"
+docs_url = "https://nx.dev/docs/reference/nx-commands"
+enabled = false
+restore = "Nx runs the tasks again and fills the cache."
+
+# unconfirmed: https://www.electronjs.org/docs/latest/
+[[rule]]
+id = "electron-cache"
+name = "Electron downloads"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/electron", "~/.cache/electron"]
+enabled = false
+restore = "Electron downloads its binaries again on the next install."
+
+# unconfirmed: https://www.electron.build/
+[[rule]]
+id = "electron-builder-cache"
+name = "electron-builder cache"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/electron-builder", "~/.cache/electron-builder"]
+enabled = false
+restore = "electron-builder downloads its tools again on the next build."
+
+# unconfirmed: https://github.com/nodejs/node-gyp
+[[rule]]
+id = "node-gyp-cache"
+name = "node-gyp headers"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/node-gyp", "~/.cache/node-gyp"]
+enabled = false
+restore = "node-gyp downloads the Node.js headers again on the next native build."
+
+# unconfirmed: https://docs.cypress.io/
+[[rule]]
+id = "cypress-cache"
+name = "Cypress binaries"
+ecosystem = "js"
+safety = "safe"
+paths = ["~/Library/Caches/Cypress", "~/.cache/Cypress"]
+clean_cmd = "cypress cache prune"
+docs_url = "https://docs.cypress.io/app/references/command-line"
+enabled = false
+restore = "cypress cache prune keeps the current version. Cypress downloads a removed version again on install."
+
+# unconfirmed: https://pptr.dev/
+[[rule]]
+id = "puppeteer-cache"
+name = "Puppeteer browsers"
+ecosystem = "js"
+safety = "caution"
+paths = ["~/.cache/puppeteer"]
+enabled = false
+restore = "Puppeteer downloads the browsers again on install. The download is large."
+
+# unconfirmed: https://github.com/nvm-sh/nvm
+[[rule]]
+id = "node-versions"
+name = "Node.js versions (nvm, volta)"
+ecosystem = "js"
+safety = "caution"
+paths = ["~/.nvm/versions/node", "~/.volta/tools/image"]
+command_only = true
+enabled = false
+restore = "Remove one version with nvm uninstall <version>; dclean only reports the folder. A project pinned to a removed version breaks."

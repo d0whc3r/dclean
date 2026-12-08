@@ -1,0 +1,220 @@
+# Built-in rules of the ecosystem "system". README.md in this folder describes the format.
+
+[[rule]]
+id = "nix-store"
+name = "Nix store"
+ecosystem = "system"
+safety = "safe"
+paths = ["/nix/store"]
+clean_cmd = "nix-collect-garbage"
+docs_url = "https://nix.dev/manual/nix/latest/command-ref/nix-collect-garbage"
+command_only = true
+restore = "nix-collect-garbage removes store paths that no root keeps. Never delete the store by path."
+
+[[rule]]
+id = "ccache"
+name = "ccache"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.ccache", "~/Library/Caches/ccache", "~/.cache/ccache"]
+clean_cmd = "ccache --clear"
+docs_url = "https://ccache.dev/manual/latest.html"
+restore = "The next C and C++ builds compile again and fill the cache."
+
+# unconfirmed: https://github.com/bazelbuild/bazelisk
+[[rule]]
+id = "bazelisk"
+name = "Bazelisk downloads"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/Library/Caches/bazelisk", "~/.cache/bazelisk"]
+enabled = false
+restore = "Bazelisk downloads the Bazel versions again."
+
+# unconfirmed: https://buck2.build/
+[[rule]]
+id = "buck2"
+name = "Buck2"
+ecosystem = "system"
+safety = "safe"
+markers = [".buckconfig"]
+dirs = ["buck-out"]
+clean_cmd = "buck2 clean"
+docs_url = "https://buck2.build/docs/users/commands/clean/"
+enabled = false
+restore = "The next buck2 build compiles it again."
+
+[[rule]]
+id = "mise"
+name = "mise tool versions"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/.local/share/mise/installs", "~/.cache/mise"]
+clean_cmd = "mise prune --tools"
+docs_url = "https://mise.jdx.dev/cli/prune.html"
+command_only = true
+restore = "mise prune removes tool versions that no config uses. mise installs a version again when a config needs it."
+
+# unconfirmed: https://asdf-vm.com/
+[[rule]]
+id = "asdf"
+name = "asdf tool versions"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/.asdf/installs", "~/.asdf/downloads"]
+command_only = true
+enabled = false
+restore = "Remove one version with asdf uninstall <tool> <version>; dclean only reports the folder."
+
+# unconfirmed: https://opam.ocaml.org/doc/Usage.html
+[[rule]]
+id = "opam"
+name = "opam caches"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.opam"]
+clean_cmd = "opam clean --download-cache --logs --repo-cache"
+docs_url = "https://opam.ocaml.org/doc/man/opam-clean.html"
+command_only = true
+enabled = false
+restore = "opam clean removes downloads, logs, and the repo cache. Switches stay."
+
+[[rule]]
+id = "ghcup-cache"
+name = "ghcup cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.ghcup/cache"]
+clean_cmd = "ghcup gc --cache"
+docs_url = "https://www.haskell.org/ghcup/guide/"
+restore = "ghcup downloads the files again when it installs a tool."
+
+# unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
+[[rule]]
+id = "julia-compiled"
+name = "Julia compiled cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.julia/compiled"]
+enabled = false
+restore = "Julia precompiles the packages again on next use."
+
+# unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
+[[rule]]
+id = "julia-packages"
+name = "Julia packages and artifacts"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/.julia/packages", "~/.julia/artifacts"]
+clean_cmd = "julia -e 'using Pkg; Pkg.gc()'"
+docs_url = "https://pkgdocs.julialang.org/v1/api/#Pkg.gc"
+command_only = true
+enabled = false
+restore = "Pkg.gc() removes packages and artifacts that no environment uses."
+
+# unconfirmed: https://rstudio.github.io/renv/
+[[rule]]
+id = "r-cache"
+name = "R cache"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/Library/Caches/org.R-project.R", "~/.cache/R"]
+enabled = false
+restore = "R and renv download and install the packages again."
+
+[[rule]]
+id = "systemd-journal"
+name = "systemd journal"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/log/journal"]
+clean_cmd = "journalctl --vacuum-time=30d"
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/journalctl.html"
+command_only = true
+restore = "journalctl removes journal files older than 30 days. Without root it can remove only your own files."
+
+# unconfirmed: https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs
+[[rule]]
+id = "macos-crash-reports"
+name = "macOS crash reports"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/Library/Logs/DiagnosticReports"]
+enabled = false
+restore = "Crash reports do not come back. New crashes write new reports."
+
+# unconfirmed: https://www.freedesktop.org/software/systemd/man/latest/systemd-coredump.html
+[[rule]]
+id = "linux-coredumps"
+name = "Linux core dumps"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/lib/systemd/coredump"]
+clean_cmd = "systemd-tmpfiles --clean"
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/systemd-tmpfiles.html"
+command_only = true
+enabled = false
+restore = "Core dumps do not come back. The command needs root."
+
+# unconfirmed: https://manpages.debian.org/apt-get
+[[rule]]
+id = "apt-cache"
+name = "apt package cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/cache/apt/archives"]
+clean_cmd = "sudo apt-get clean"
+docs_url = "https://manpages.debian.org/stable/apt/apt-get.8.en.html"
+command_only = true
+enabled = false
+restore = "apt downloads packages again when it installs them. The command needs root."
+
+# unconfirmed: https://dnf.readthedocs.io/en/latest/command_ref.html
+[[rule]]
+id = "dnf-cache"
+name = "dnf package cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/cache/dnf"]
+clean_cmd = "sudo dnf clean all"
+docs_url = "https://dnf5.readthedocs.io/en/latest/dnf5.1.html"
+command_only = true
+enabled = false
+restore = "dnf downloads metadata and packages again. The command needs root."
+
+# unconfirmed: https://wiki.archlinux.org/title/Pacman
+[[rule]]
+id = "pacman-cache"
+name = "pacman package cache"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/cache/pacman/pkg"]
+clean_cmd = "paccache -r"
+docs_url = "https://man.archlinux.org/man/paccache.8"
+command_only = true
+enabled = false
+restore = "paccache -r keeps the three newest versions of each package. The command needs root."
+
+# unconfirmed: https://docs.flatpak.org/en/latest/flatpak-command-reference.html
+[[rule]]
+id = "flatpak-unused"
+name = "Unused Flatpak runtimes"
+ecosystem = "system"
+safety = "safe"
+paths = ["~/.local/share/flatpak", "/var/lib/flatpak"]
+clean_cmd = "flatpak uninstall --unused -y"
+docs_url = "https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-uninstall"
+command_only = true
+enabled = false
+restore = "flatpak uninstall --unused removes runtimes that no app uses."
+
+# unconfirmed: https://snapcraft.io/docs
+[[rule]]
+id = "snap-revisions"
+name = "Old snap revisions"
+ecosystem = "system"
+safety = "safe"
+paths = ["/var/lib/snapd/snaps"]
+command_only = true
+enabled = false
+restore = "Remove one revision with sudo snap remove <name> --revision=<n>; dclean only reports the folder."

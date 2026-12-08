@@ -1,6 +1,6 @@
 # Cleanup targets: research
 
-This document lists the caches, build outputs, VM images, worktrees, and other leftovers that dclean does not detect yet, and the techniques that other cleaners use to find them. Four web research agents collected it on 2026-12-07. Use it as the input for new rules in `crates/core/src/rules.toml` and for new detection features.
+This document lists the caches, build outputs, VM images, worktrees, and other leftovers that dclean does not detect yet, and the techniques that other cleaners use to find them. Four web research agents collected it on 2026-12-07. Use it as the input for new rules in `crates/core/src/rules/` and for new detection features.
 
 Read the status column before you write a rule. A `confirmed` row comes from an official page that an agent read. An `unconfirmed` row comes from memory, a search excerpt, or a third-party page, and its URL is the official page to check it against. Check each `unconfirmed` path and command before you enable deletion for its rule, as `AGENTS.md` requires. Nobody ran the commands in this document.
 
@@ -159,7 +159,7 @@ The editor and AI tool folders mix caches with user data. A rule for one of them
 
 ## AI tools
 
-AI coding agents, AI desktop apps, and local model runners keep caches, logs, old versions, VM images, and undo snapshots next to sessions, memory, and credentials. Four web research agents collected this section on 2026-12-08, and the sizes come from one developer Mac on the same day. The rules in `rules.toml` name only the cache subfolders of these rows. The rules from `confirmed` rows ship on. The other rules ship with `enabled = false`.
+AI coding agents, AI desktop apps, and local model runners keep caches, logs, old versions, VM images, and undo snapshots next to sessions, memory, and credentials. Four web research agents collected this section on 2026-12-08, and the sizes come from one developer Mac on the same day. The built-in rules name only the cache subfolders of these rows. The rules from `confirmed` rows ship on. The other rules ship with `enabled = false`.
 
 | Tool | Path (macOS / Linux) | Holds | Clean command or retention | Safety | Source | Status |
 | --- | --- | --- | --- | --- | --- | --- |

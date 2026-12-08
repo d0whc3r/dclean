@@ -1,0 +1,11 @@
+# Built-in rules of the ecosystem "brew". README.md in this folder describes the format.
+
+[[rule]]
+id = "homebrew"
+name = "Homebrew downloads"
+ecosystem = "brew"
+safety = "safe"
+paths = ["~/Library/Caches/Homebrew", "~/.cache/Homebrew"]
+clean_cmd = "brew cleanup"
+docs_url = "https://docs.brew.sh/Manpage#cleanup-options-formulacask-"
+restore = "brew cleanup removes old downloads and versions. Installed tools stay."

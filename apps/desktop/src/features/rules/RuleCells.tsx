@@ -42,6 +42,7 @@ const ORIGIN_VARIANT = {
   custom: 'outline',
   proposed: 'default',
   package: 'secondary',
+  external: 'secondary',
 } as const
 
 /** Where a rule comes from, with its file in rules.d as the title. */

@@ -308,6 +308,30 @@ mod tests {
     }
 
     #[test]
+    fn external_rule_is_off_until_approved_and_leaves_with_its_file() {
+        let (dir, _) = fixture("external");
+        let file = dir.join("zig.toml");
+        fs::write(&file, rule_toml(&zig()).unwrap()).unwrap();
+        let mut config = Config::default();
+        config.rules.files = vec![file.display().to_string()];
+        let app = App::new(config.clone(), dir.join("config"), Arc::new(|_| {}));
+
+        let off = view(&app, "myzig").unwrap();
+        assert_eq!(off.origin, RuleOrigin::External);
+        assert_eq!(off.file, Some(file.display().to_string()));
+        assert!(!off.enabled);
+        app.set_rule_enabled("myzig", true).unwrap();
+        assert!(view(&app, "myzig").unwrap().enabled);
+        let saved = Config::load_from(&dir.join("config")).unwrap();
+        assert_eq!(saved.rules.approved, vec!["myzig".to_string()]);
+
+        config.rules.files.clear();
+        let removed = App::new(config, dir.join("config"), Arc::new(|_| {}));
+        assert!(view(&removed, "myzig").is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn approve_and_import_rules() {
         let (dir, app) = fixture("approve");
         let rules_d = dir.join("config/rules.d");

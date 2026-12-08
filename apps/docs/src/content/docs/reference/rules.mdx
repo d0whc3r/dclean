@@ -7,7 +7,7 @@ sidebar:
 
 import RulesTable from '../../../components/RulesTable.astro'
 
-A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rules are in `crates/core/src/rules.toml`. Your rules go in `rules.d/*.toml` in the config folder.
+A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rules are in `crates/core/src/rules/`, one file for each ecosystem. Your rules go in `rules.d/*.toml` in the config folder.
 
 ## Fields
 
@@ -15,7 +15,7 @@ A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rule
 | --- | --- | --- | --- |
 | `id` | string | yes | The unique id. A rule with the id of an earlier rule replaces it. |
 | `name` | string | yes | The name in the UI. |
-| `ecosystem` | string | no | The group in the UI: `js`, `rust`, `go`, `apple`, `python`, `jvm`, or `brew`. |
+| `ecosystem` | string | no | The group in the UI, for example `js`, `rust`, or `python`. A built-in rule has the name of its file. |
 | `safety` | string | yes | `safe`, `caution`, or `dangerous`. Read [the safety model](/dclean/concepts/safety/). |
 | `markers` | list of strings | project rule | Names of entries next to the artifact. `*.ext` matches a name ending. |
 | `dirs` | list of strings | project rule | Names of the artifact folders. |
@@ -30,7 +30,7 @@ A rule with `markers` is a project rule. A rule without `markers` is a global ru
 
 ## Order of the rule files
 
-dclean reads the built-in rules first, then each `*.toml` file of `rules.d` in name order. A rule with the id of an earlier rule replaces the whole earlier rule. Then dclean drops the rules with `enabled = false` and the ids in `[rules] disabled` of `config.toml`.
+dclean reads the built-in rules first, then the [rule packages](/dclean/reference/config/#rule-packages) of `[rules] packages`, then the [external rule files](/dclean/reference/config/#external-rule-files) of `[rules] files`, then each `*.toml` file of `rules.d` in name order. A rule with the id of an earlier rule replaces the whole earlier rule. Then dclean drops the rules with `enabled = false` and the ids in `[rules] disabled` of `config.toml`.
 
 ### Custom paths and globs
 
@@ -42,7 +42,7 @@ For a custom IDE location, put a rule in `rules.d` pointing to the actual cache 
 
 ## Built-in rules
 
-dclean reads these tables from `rules.toml` when it builds this site.
+dclean reads these tables from `crates/core/src/rules/` when it builds this site.
 
 ### Project rules
 

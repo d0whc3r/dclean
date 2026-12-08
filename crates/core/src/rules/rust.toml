@@ -1,0 +1,60 @@
+# Built-in rules of the ecosystem "rust". README.md in this folder describes the format.
+
+[[rule]]
+id = "cargo"
+name = "Rust (Cargo)"
+ecosystem = "rust"
+safety = "safe"
+markers = ["Cargo.toml"]
+dirs = ["target", ".xwin-cache"]
+clean_cmd = "cargo clean"
+docs_url = "https://doc.rust-lang.org/cargo/commands/cargo-clean.html"
+restore = "The next cargo build compiles it again. A full rebuild can take minutes."
+
+[[rule]]
+id = "zig"
+name = "Zig"
+ecosystem = "rust"
+safety = "safe"
+markers = ["build.zig"]
+dirs = ["zig-cache", ".zig-cache", "zig-out"]
+restore = "zig build compiles it again."
+
+[[rule]]
+id = "cargo-registry"
+name = "Cargo registry and git cache"
+ecosystem = "rust"
+safety = "caution"
+paths = ["~/.cargo/registry", "~/.cargo/git"]
+restore = "Cargo downloads crates again. Offline builds fail until it does."
+
+# unconfirmed: https://rust-lang.github.io/rustup/
+[[rule]]
+id = "rustup-downloads"
+name = "rustup downloads"
+ecosystem = "rust"
+safety = "safe"
+paths = ["~/.rustup/downloads", "~/.rustup/tmp"]
+enabled = false
+restore = "rustup downloads the components again when it needs them."
+
+# unconfirmed: https://rust-lang.github.io/rustup/
+[[rule]]
+id = "rustup-toolchains"
+name = "rustup toolchains"
+ecosystem = "rust"
+safety = "caution"
+paths = ["~/.rustup/toolchains"]
+command_only = true
+enabled = false
+restore = "Remove one toolchain with rustup toolchain uninstall <name>; dclean only reports the folder."
+
+# unconfirmed: https://github.com/mozilla/sccache/blob/main/README.md
+[[rule]]
+id = "sccache"
+name = "sccache"
+ecosystem = "rust"
+safety = "safe"
+paths = ["~/Library/Caches/Mozilla.sccache", "~/.cache/sccache"]
+enabled = false
+restore = "Run sccache --stop-server first. The next builds compile again and fill the cache."

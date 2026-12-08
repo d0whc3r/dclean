@@ -67,14 +67,16 @@ describe('filterRules', () => {
     view({ id: 'zig', origin: 'custom', ecosystem: 'zig', enabled: false }),
     view({ id: 'pip', origin: 'proposed', kind: 'cache', safety: 'caution' }),
     view({ id: 'bazel', origin: 'package', ecosystem: 'bazel' }),
+    view({ id: 'buck', origin: 'external', ecosystem: 'buck' }),
   ]
   const ids = (filter: Partial<typeof NO_FILTER>) =>
     filterRules(rules, { ...NO_FILTER, ...filter }).map((rule) => rule.id)
 
   it('filters by origin, ecosystem, safety, state, and kind', () => {
-    expect(ids({})).toEqual(['cargo', 'zig', 'pip', 'bazel'])
+    expect(ids({})).toEqual(['cargo', 'zig', 'pip', 'bazel', 'buck'])
     expect(ids({ origin: 'proposed' })).toEqual(['pip'])
     expect(ids({ origin: 'package' })).toEqual(['bazel'])
+    expect(ids({ origin: 'external' })).toEqual(['buck'])
     expect(ids({ ecosystem: 'zig' })).toEqual(['zig'])
     expect(ids({ safety: 'caution' })).toEqual(['pip'])
     expect(ids({ state: 'off' })).toEqual(['zig'])

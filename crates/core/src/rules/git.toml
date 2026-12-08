@@ -1,0 +1,53 @@
+# Built-in rules of the ecosystem "git". README.md in this folder describes the format.
+
+[[rule]]
+id = "git-lfs-prune"
+name = "Git LFS objects"
+ecosystem = "git"
+safety = "caution"
+markers = ["HEAD"]
+dirs = ["lfs"]
+clean_cmd = "git lfs prune"
+docs_url = "https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-prune.adoc"
+command_only = true
+min_size = 104857600
+restore = "git lfs prune removes only old local LFS files that a remote has. Git LFS downloads them again when you check out an old commit. Skip a repo that shares lfs.storage with other repos."
+
+[[rule]]
+id = "git-maintenance"
+name = "Git objects (gc)"
+ecosystem = "git"
+safety = "caution"
+markers = ["HEAD"]
+dirs = ["objects"]
+clean_cmd = "git maintenance run --task=gc"
+docs_url = "https://git-scm.com/docs/git-maintenance"
+command_only = true
+min_size = 1073741824
+restore = "git maintenance packs the objects and removes unreachable ones. No commit that a branch, tag, or reflog keeps is lost."
+
+# Found by code, not by dirs: a `prunable` entry of `git worktree list --porcelain -z`
+# in a main repo of the scan, or of a worktree in ~/.codex/worktrees or
+# ~/conductor/workspaces. Locked entries are skipped. An entry is blocked by an
+# operation in progress, commits that no remote has, or, when its folder exists,
+# changes, untracked files, or submodule changes.
+[[rule]]
+id = "git-worktree-prunable"
+name = "Prunable git worktree entry"
+ecosystem = "git"
+safety = "safe"
+markers = ["gitdir"]
+clean_cmd = "git worktree prune"
+docs_url = "https://git-scm.com/docs/git-worktree"
+command_only = true
+restore = "The folder of this worktree is gone. git worktree prune removes the entry in the main repo; its branch and commits stay."
+
+# Found by code: a folder whose `.git` file points to a missing worktree entry.
+[[rule]]
+id = "git-worktree-orphan"
+name = "Orphan git worktree folder"
+ecosystem = "git"
+safety = "dangerous"
+markers = [".git"]
+command_only = true
+restore = "The .git file of this folder points to a missing worktree entry. dclean only reports it. Run git worktree repair in the main repo when the repo moved, or check the folder and remove it by hand."

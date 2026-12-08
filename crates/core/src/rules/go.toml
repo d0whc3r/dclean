@@ -1,0 +1,30 @@
+# Built-in rules of the ecosystem "go". README.md in this folder describes the format.
+
+[[rule]]
+id = "terraform"
+name = "Terraform"
+ecosystem = "go"
+safety = "safe"
+markers = [".terraform.lock.hcl"]
+dirs = [".terraform"]
+restore = "terraform init downloads the providers again."
+
+[[rule]]
+id = "go-build"
+name = "Go build cache"
+ecosystem = "go"
+safety = "safe"
+paths = ["~/Library/Caches/go-build", "~/.cache/go-build"]
+clean_cmd = "go clean -cache"
+docs_url = "https://pkg.go.dev/cmd/go#hdr-Remove_object_files_and_cached_files"
+restore = "Go compiles packages again on the next build."
+
+[[rule]]
+id = "go-mod"
+name = "Go module cache"
+ecosystem = "go"
+safety = "caution"
+paths = ["~/go/pkg/mod"]
+clean_cmd = "go clean -modcache"
+docs_url = "https://pkg.go.dev/cmd/go#hdr-Remove_object_files_and_cached_files"
+restore = "Go downloads every module again. Offline builds fail until it does."

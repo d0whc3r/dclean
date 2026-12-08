@@ -1,0 +1,187 @@
+# Built-in rules of the ecosystem "python". README.md in this folder describes the format.
+
+[[rule]]
+id = "python"
+name = "Python caches"
+ecosystem = "python"
+safety = "safe"
+markers = ["*.py", "pyproject.toml", "setup.py"]
+dirs = [
+  "__pycache__",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".tox",
+  ".nox",
+  "__pypackages__",
+]
+restore = "Python and its tools write these again on the next run."
+
+[[rule]]
+id = "python-venv"
+name = "Python virtualenv"
+ecosystem = "python"
+safety = "caution"
+markers = ["pyproject.toml", "requirements.txt", "setup.py"]
+dirs = [".venv", "venv"]
+restore = "You must create the environment again and reinstall its packages. Packages installed by hand and not listed in a requirements file are lost."
+
+[[rule]]
+id = "jupyter"
+name = "Jupyter checkpoints"
+ecosystem = "python"
+safety = "safe"
+markers = ["*.ipynb"]
+dirs = [".ipynb_checkpoints"]
+restore = "Jupyter writes new checkpoints when you save."
+
+[[rule]]
+id = "pixi"
+name = "Pixi"
+ecosystem = "python"
+safety = "caution"
+markers = ["pixi.toml"]
+dirs = [".pixi"]
+restore = "pixi install creates it again. Large environments take time to download."
+
+[[rule]]
+id = "pip-cache"
+name = "pip cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/Library/Caches/pip", "~/.cache/pip"]
+clean_cmd = "pip cache purge"
+docs_url = "https://pip.pypa.io/en/stable/cli/pip_cache/"
+restore = "pip downloads packages again on the next install."
+
+[[rule]]
+id = "uv-cache"
+name = "uv cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/.cache/uv"]
+clean_cmd = "uv cache clean"
+docs_url = "https://docs.astral.sh/uv/reference/cli/#uv-cache-clean"
+restore = "uv downloads packages again on the next install."
+
+[[rule]]
+id = "huggingface"
+name = "Hugging Face cache"
+ecosystem = "python"
+safety = "caution"
+paths = ["~/.cache/huggingface"]
+restore = "Models download again on next use. Some are many GB."
+
+# unconfirmed: https://www.pantsbuild.org/
+[[rule]]
+id = "pants-cache"
+name = "Pants global cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/Library/Caches/pants", "~/.cache/pants"]
+enabled = false
+restore = "Pants fills the cache again on the next run."
+
+# unconfirmed: https://www.pantsbuild.org/
+[[rule]]
+id = "pants"
+name = "Pants"
+ecosystem = "python"
+safety = "safe"
+markers = ["pants.toml"]
+dirs = [".pants.d"]
+enabled = false
+restore = "Pants writes it again on the next run."
+
+[[rule]]
+id = "conda-pkgs"
+name = "conda package cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/miniconda3/pkgs", "~/miniforge3/pkgs", "~/.conda/pkgs"]
+clean_cmd = "conda clean --all --yes"
+docs_url = "https://docs.conda.io/projects/conda/en/stable/commands/clean.html"
+command_only = true
+restore = "conda clean removes tarballs, the index cache, and unused packages. Environments stay."
+
+[[rule]]
+id = "poetry-cache"
+name = "Poetry cache"
+ecosystem = "python"
+safety = "safe"
+paths = [
+  "~/Library/Caches/pypoetry/cache",
+  "~/Library/Caches/pypoetry/artifacts",
+  "~/.cache/pypoetry/cache",
+  "~/.cache/pypoetry/artifacts",
+]
+restore = "Poetry downloads packages again on the next install. Its virtualenvs stay."
+
+# unconfirmed: https://pipx.pypa.io/
+[[rule]]
+id = "pipx-cache"
+name = "pipx cache"
+ecosystem = "python"
+safety = "caution"
+paths = [
+  "~/.local/pipx/.cache",
+  "~/.local/share/pipx/.cache",
+  "~/Library/Application Support/pipx/.cache",
+]
+enabled = false
+restore = "pipx creates the temporary environments again when it runs a tool."
+
+# unconfirmed: https://github.com/pyenv/pyenv
+[[rule]]
+id = "pyenv-cache"
+name = "pyenv download cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/.pyenv/cache"]
+enabled = false
+restore = "pyenv downloads the sources again when it installs a version."
+
+# unconfirmed: https://github.com/pyenv/pyenv
+[[rule]]
+id = "pyenv-versions"
+name = "pyenv Python versions"
+ecosystem = "python"
+safety = "caution"
+paths = ["~/.pyenv/versions"]
+command_only = true
+enabled = false
+restore = "Remove one version with pyenv uninstall -f <version>; dclean only reports the folder."
+
+# unconfirmed: https://hatch.pypa.io/
+[[rule]]
+id = "hatch-cache"
+name = "Hatch environments"
+ecosystem = "python"
+safety = "caution"
+paths = ["~/Library/Caches/hatch", "~/.cache/hatch"]
+clean_cmd = "hatch env prune"
+docs_url = "https://hatch.pypa.io/latest/cli/reference/"
+enabled = false
+restore = "Hatch creates the environments again on the next run."
+
+# unconfirmed: https://pdm-project.org/
+[[rule]]
+id = "pdm-cache"
+name = "PDM cache"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/Library/Caches/pdm", "~/.cache/pdm"]
+clean_cmd = "pdm cache clear"
+docs_url = "https://pdm-project.org/latest/reference/cli/"
+enabled = false
+restore = "PDM downloads packages again on the next install."
+
+[[rule]]
+id = "pre-commit"
+name = "pre-commit hook environments"
+ecosystem = "python"
+safety = "safe"
+paths = ["~/.cache/pre-commit"]
+clean_cmd = "pre-commit gc"
+docs_url = "https://pre-commit.com/"
+restore = "pre-commit gc removes repos that no config uses. pre-commit installs a hook again on the next run."

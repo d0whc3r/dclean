@@ -1,4 +1,4 @@
-/** The ecosystems of crates/core/src/rules.toml. Each one has a chart colour in tokens.css. */
+/** The ecosystems of crates/core/src/rules/*.toml. Each one has a chart colour in tokens.css. */
 const ECOSYSTEMS: Record<string, string> = {
   js: 'JavaScript',
   rust: 'Rust',

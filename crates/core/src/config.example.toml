@@ -16,13 +16,16 @@ ignored = []
 [rules]
 # Ids of rules to switch off, for example ["python-venv"].
 # Add your own or your team's rules as *.toml files in the rules.d folder next to this file.
-# A rule file uses the format of the built-in rules.toml. min_age_days and min_size skip
+# A rule file uses the format of the built-in rule files. min_age_days and min_size skip
 # candidates that are younger or smaller, for example min_age_days = 30, min_size = 104857600.
 disabled = []
 # Folders of shared rule packages, for example ["~/team/dclean-rules"]. Each folder holds a
 # dclean-package.toml (schema = 1, name, version, author) and *.toml rule files. A package rule
 # is off until its id is in approved; a file in rules.d still overrides it.
 packages = []
+# Single rule files, for example ["~/team/zig.toml"]. A rule from such a file holds data only
+# and is off until its id is in approved; a file in rules.d still overrides it.
+files = []
 approved = []
 
 [mcp]

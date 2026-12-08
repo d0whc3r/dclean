@@ -1634,8 +1634,9 @@ pub(crate) mod tests {
             user_rule("zig", RuleOrigin::Custom),
             user_rule("bazel", RuleOrigin::Proposed),
             user_rule("team", RuleOrigin::Package),
+            user_rule("shared", RuleOrigin::External),
         ]);
-        assert_eq!(m.visible().len(), 4);
+        assert_eq!(m.visible().len(), 5);
         press(&mut m, "o");
         assert_eq!(m.rule_origin, Some(RuleOrigin::Builtin));
         assert_eq!(m.visible(), vec![0]);
@@ -1646,7 +1647,9 @@ pub(crate) mod tests {
         press(&mut m, "o");
         assert_eq!(m.visible(), vec![3], "package");
         press(&mut m, "o");
-        assert_eq!((m.rule_origin, m.visible().len()), (None, 4));
+        assert_eq!(m.visible(), vec![4], "external");
+        press(&mut m, "o");
+        assert_eq!((m.rule_origin, m.visible().len()), (None, 5));
     }
 
     #[test]

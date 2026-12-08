@@ -480,7 +480,9 @@ export type RuleOrigin =
 /**  A `proposed-*.toml` file in `rules.d`, written by the MCP server. */
 "proposed" | 
 /**  A rule package folder of `[rules] packages`. */
-"package";
+"package" | 
+/**  A standalone rule file of `[rules] files`. */
+"external";
 
 /**  What a draft rule finds now. */
 export type RuleTest = {
@@ -520,7 +522,9 @@ export type RulesConfig = {
 	disabled?: string[],
 	/**  Folders of rule packages, read in this order after the built-in rules. */
 	packages?: string[],
-	/**  Ids of the package rules that the user switched on. */
+	/**  Standalone rule files, read in this order after the packages. */
+	files?: string[],
+	/**  Ids of the package and external rules that the user switched on. */
 	approved?: string[],
 };
 

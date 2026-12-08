@@ -789,8 +789,8 @@ impl App {
         Ok(())
     }
 
-    /// Switches a rule on or off through `[rules] disabled` in config.toml, or, for a package
-    /// rule, through `[rules] approved`. Switching a rule off drops its candidates; a rule
+    /// Switches a rule on or off through `[rules] disabled` in config.toml, or, for a package or
+    /// an external rule, through `[rules] approved`. Switching a rule off drops its candidates; a rule
     /// switched on finds candidates at the next scan.
     pub fn set_rule_enabled(&self, id: &str, enabled: bool) -> Result<(), AppError> {
         let sourced = self
@@ -800,7 +800,8 @@ impl App {
             .find(|s| s.rule.id == id)
             .cloned()
             .ok_or_else(|| AppError::new(format!("no rule with the id {id}")))?;
-        let package = sourced.origin == RuleOrigin::Package;
+        // A package or an external rule is on only when `approved` lists it.
+        let package = matches!(sourced.origin, RuleOrigin::Package | RuleOrigin::External);
         // ponytail: a rule file with `enabled = false` (an MCP proposal) stays a manual edit, so a
         // person reads the rule before it runs. Rewrite the file here if the UI must enable it.
         if enabled && !package && !sourced.rule.enabled {

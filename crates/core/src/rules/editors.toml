@@ -1,0 +1,127 @@
+# Built-in rules of the ecosystem "editors". README.md in this folder describes the format.
+
+[[rule]]
+id = "android-studio-logs"
+name = "Android Studio logs"
+ecosystem = "editors"
+safety = "caution"
+paths = ["~/Library/Logs/Google/AndroidStudio*/*.log*", "~/.cache/Google/AndroidStudio*/log/*.log*"]
+docs_url = "https://developer.android.com/studio/troubleshoot"
+restore = "Android Studio writes new logs as it runs. Old diagnostics and their contents cannot be restored. Projects, the SDK, and virtual devices stay."
+
+# unconfirmed: https://code.visualstudio.com/docs/setup/uninstall
+[[rule]]
+id = "vscode-cache"
+name = "VS Code and forks: caches and logs"
+ecosystem = "editors"
+safety = "safe"
+paths = [
+  "~/Library/Application Support/Code/CachedData",
+  "~/Library/Application Support/Code/CachedExtensionVSIXs",
+  "~/Library/Application Support/Code/Cache",
+  "~/Library/Application Support/Code/Code Cache",
+  "~/Library/Application Support/Code/GPUCache",
+  "~/Library/Application Support/Code/logs",
+  "$XDG_CONFIG_HOME/Code/CachedData",
+  "$XDG_CONFIG_HOME/Code/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Code/Cache",
+  "$XDG_CONFIG_HOME/Code/Code Cache",
+  "$XDG_CONFIG_HOME/Code/GPUCache",
+  "$XDG_CONFIG_HOME/Code/logs",
+  "~/Library/Application Support/Code - Insiders/CachedData",
+  "~/Library/Application Support/Code - Insiders/CachedExtensionVSIXs",
+  "~/Library/Application Support/Code - Insiders/Cache",
+  "~/Library/Application Support/Code - Insiders/Code Cache",
+  "~/Library/Application Support/Code - Insiders/GPUCache",
+  "~/Library/Application Support/Code - Insiders/logs",
+  "$XDG_CONFIG_HOME/Code - Insiders/CachedData",
+  "$XDG_CONFIG_HOME/Code - Insiders/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Code - Insiders/Cache",
+  "$XDG_CONFIG_HOME/Code - Insiders/Code Cache",
+  "$XDG_CONFIG_HOME/Code - Insiders/GPUCache",
+  "$XDG_CONFIG_HOME/Code - Insiders/logs",
+  "~/Library/Application Support/Cursor/CachedData",
+  "~/Library/Application Support/Cursor/CachedExtensionVSIXs",
+  "~/Library/Application Support/Cursor/Cache",
+  "~/Library/Application Support/Cursor/Code Cache",
+  "~/Library/Application Support/Cursor/GPUCache",
+  "~/Library/Application Support/Cursor/logs",
+  "$XDG_CONFIG_HOME/Cursor/CachedData",
+  "$XDG_CONFIG_HOME/Cursor/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Cursor/Cache",
+  "$XDG_CONFIG_HOME/Cursor/Code Cache",
+  "$XDG_CONFIG_HOME/Cursor/GPUCache",
+  "$XDG_CONFIG_HOME/Cursor/logs",
+  "~/Library/Application Support/Windsurf/CachedData",
+  "~/Library/Application Support/Windsurf/CachedExtensionVSIXs",
+  "~/Library/Application Support/Windsurf/Cache",
+  "~/Library/Application Support/Windsurf/Code Cache",
+  "~/Library/Application Support/Windsurf/GPUCache",
+  "~/Library/Application Support/Windsurf/logs",
+  "$XDG_CONFIG_HOME/Windsurf/CachedData",
+  "$XDG_CONFIG_HOME/Windsurf/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Windsurf/Cache",
+  "$XDG_CONFIG_HOME/Windsurf/Code Cache",
+  "$XDG_CONFIG_HOME/Windsurf/GPUCache",
+  "$XDG_CONFIG_HOME/Windsurf/logs",
+  "~/Library/Application Support/VSCodium/CachedData",
+  "~/Library/Application Support/VSCodium/CachedExtensionVSIXs",
+  "~/Library/Application Support/VSCodium/Cache",
+  "~/Library/Application Support/VSCodium/Code Cache",
+  "~/Library/Application Support/VSCodium/GPUCache",
+  "~/Library/Application Support/VSCodium/logs",
+  "$XDG_CONFIG_HOME/VSCodium/CachedData",
+  "$XDG_CONFIG_HOME/VSCodium/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/VSCodium/Cache",
+  "$XDG_CONFIG_HOME/VSCodium/Code Cache",
+  "$XDG_CONFIG_HOME/VSCodium/GPUCache",
+  "$XDG_CONFIG_HOME/VSCodium/logs",
+]
+enabled = false
+restore = "Quit the editor first. It writes the caches again on the next start. Settings in User/ stay."
+
+# unconfirmed: https://zed.dev/docs
+[[rule]]
+id = "zed-cache"
+name = "Zed caches and language servers"
+ecosystem = "editors"
+safety = "safe"
+paths = [
+  "~/Library/Caches/Zed",
+  "~/Library/Application Support/Zed/languages",
+  "$XDG_CACHE_HOME/zed",
+  "$XDG_DATA_HOME/zed/languages",
+  "~/.var/app/dev.zed.Zed/data/zed/languages",
+]
+enabled = false
+restore = "Zed downloads the language servers again. ~/.config/zed and conversations stay."
+
+# unconfirmed: https://neovim.io/doc/user/starting.html
+[[rule]]
+id = "neovim-plugins"
+name = "Neovim plugins and cache"
+ecosystem = "editors"
+safety = "caution"
+paths = ["$XDG_DATA_HOME/nvim/lazy", "$XDG_DATA_HOME/nvim/mason", "$XDG_CACHE_HOME/nvim"]
+enabled = false
+restore = "The plugin manager installs the plugins again on the next start. shada, undo, and swap files are not touched."
+
+# unconfirmed: https://www.gnu.org/software/emacs/manual/
+[[rule]]
+id = "emacs-eln-cache"
+name = "Emacs native compilation cache"
+ecosystem = "editors"
+safety = "safe"
+paths = ["~/.emacs.d/eln-cache"]
+enabled = false
+restore = "Emacs compiles the packages again."
+
+# unconfirmed: https://www.gnu.org/software/emacs/manual/
+[[rule]]
+id = "emacs-packages"
+name = "Emacs package builds"
+ecosystem = "editors"
+safety = "caution"
+paths = ["~/.emacs.d/straight/build", "~/.emacs.d/elpa"]
+enabled = false
+restore = "The package manager installs or builds the packages again. straight/repos (local clones) is not touched."

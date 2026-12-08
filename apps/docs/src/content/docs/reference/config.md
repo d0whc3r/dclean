@@ -34,7 +34,8 @@ Without a folder in the command and without `roots`, dclean picks the start fold
 | --- | --- | --- | --- |
 | `disabled` | list of rule ids | `[]` | The rules to switch off, for example `["python-venv"]`. |
 | `packages` | list of folders | `[]` | Rule package folders, for example `["~/team/dclean-rules"]`. dclean reads them in this order, after the built-in rules and before `rules.d`. |
-| `approved` | list of rule ids | `[]` | The package rules that you switched on. A package rule is off until its id is in this list. |
+| `files` | list of files | `[]` | External rule files, for example `["~/team/zig.toml"]`. dclean reads them in this order, after the packages and before `rules.d`. |
+| `approved` | list of rule ids | `[]` | The package and external rules that you switched on. Such a rule is off until its id is in this list. |
 
 Rule files go in the `rules.d` folder next to `config.toml`. Read the [rule format](/dclean/reference/rules/).
 
@@ -56,6 +57,17 @@ author = "Platform team"
 - Remove the folder from `packages` to remove all its rules.
 - A package holds data only, so dclean refuses a package rule with a `clean_cmd`.
 - dclean also refuses a package rule with the id of a built-in rule or of a rule of an earlier package, a missing or malformed manifest, and a `schema` other than 1. The error names the package folder, and no rule loads until you fix it.
+
+### External rule files
+
+An external rule file is one `*.toml` file in the [rule format](/dclean/reference/rules/), for example a rule that a colleague exported. List it in `files`. It needs no manifest.
+
+- The Rules section shows an external rule with the origin `external` and the path of its file.
+- Switch an external rule on in the Rules section or with `dclean rules enable <id>`. This adds its id to `approved`.
+- A file in `rules.d` with the same id overrides the external rule.
+- Remove the file from `files` to remove its rules.
+- An external rule holds data only, so dclean refuses one with a `clean_cmd`.
+- dclean also refuses an external rule with the id of a built-in rule, of a package rule, or of a rule of an earlier file, and a file that it cannot read or parse. The error names the file, and no rule loads until you fix it.
 
 ## `[mcp]`
 
@@ -79,6 +91,7 @@ roots = []
 [rules]
 disabled = []
 packages = []
+files = []
 approved = []
 
 [mcp]
