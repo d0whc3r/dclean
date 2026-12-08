@@ -59,7 +59,8 @@ function useWidth() {
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
-  return { width, scrollRef, scrollElement: () => element.current }
+  const scrollElement = useCallback(() => element.current, [])
+  return { width, scrollRef, scrollElement }
 }
 
 /** The sort, sizes, visibility, and order that the user sets, loaded from and saved to localStorage. */

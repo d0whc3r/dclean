@@ -3,9 +3,10 @@ import { cn } from '@dclean/ui/lib/utils'
 import { Link } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { File, Folder } from 'lucide-react'
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import type * as React from 'react'
 
+import { useFillHeight } from '@/components/data-table/fill-height'
 import { Boundary } from '@/components/Failure'
 import { formatBytes, percent } from '@/lib/format'
 
@@ -33,10 +34,12 @@ function ExplorerGrid({ entries, active, onActive, onOpen, onUp, linkOf }: Explo
   // The virtualizer changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
   const scrollRef = useRef<HTMLDivElement>(null)
+  const scrollElement = useCallback(() => scrollRef.current, [])
+  useFillHeight(scrollElement)
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
     count: entries.length,
-    getScrollElement: () => scrollRef.current,
+    getScrollElement: scrollElement,
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
   })
@@ -89,7 +92,7 @@ function ExplorerGrid({ entries, active, onActive, onOpen, onUp, linkOf }: Explo
       className="rounded-t-xl focus-visible:outline-offset-[-2px]"
     >
       <ExplorerHeader />
-      <div ref={scrollRef} role="presentation" className="max-h-[560px] overflow-auto">
+      <div ref={scrollRef} role="presentation" className="overflow-auto">
         <div
           role="presentation"
           className="relative"

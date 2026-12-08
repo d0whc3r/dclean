@@ -3,6 +3,8 @@ import type { RowSelectionState } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useRef } from 'react'
 
+import { useFillHeight } from '@/components/data-table/fill-height'
+
 import { GroupedCandidateRow, GroupHeaderRow } from './GroupedRows'
 import {
   type CandidateGroup,
@@ -42,6 +44,7 @@ export function GroupedCandidateTable({
   'use no memo'
   const scrollRef = useRef<HTMLDivElement>(null)
   const scrollElement = useCallback(() => scrollRef.current, [])
+  useFillHeight(scrollElement)
   const flatRows = flattenGroups(groups, collapsed)
   const largestGroup = groups[0]?.totalSize ?? 1
   const largestItem = Math.max(
@@ -76,7 +79,7 @@ export function GroupedCandidateTable({
 
   return (
     <div role="table" aria-label="Grouped cleanable folders" aria-rowcount={flatRows.length}>
-      <div ref={scrollRef} role="presentation" className="max-h-[calc(100dvh-16rem)] overflow-auto">
+      <div ref={scrollRef} role="presentation" className="overflow-auto">
         <div role="rowgroup" className="relative" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((virtualItem) => {
             const row = flatRows[virtualItem.index]

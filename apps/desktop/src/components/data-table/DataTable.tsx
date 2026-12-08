@@ -2,6 +2,7 @@ import { cn } from '@dclean/ui/lib/utils'
 import { FlexRender, type RowData } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
 
+import { useFillHeight } from './fill-height'
 import { HeaderCell } from './HeaderCell'
 import type { DataTableModel } from './useDataTable'
 
@@ -32,6 +33,7 @@ export function DataTable<T extends RowData>({
   'use no memo'
   const { table, scrollRef, scrollElement } = model
   const shown = table.getRowModel().rows
+  useFillHeight(scrollElement)
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
     count: shown.length,
@@ -56,7 +58,7 @@ export function DataTable<T extends RowData>({
       aria-rowcount={shown.length + 1}
       style={{ ['--tracks' as string]: tracks }}
     >
-      <div ref={scrollRef} role="presentation" className="max-h-[calc(100dvh-16rem)] overflow-auto">
+      <div ref={scrollRef} role="presentation" className="overflow-auto">
         <div role="rowgroup" className="sticky top-0 z-20 bg-card">
           <div
             role="row"

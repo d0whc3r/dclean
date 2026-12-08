@@ -54,6 +54,7 @@ test('a new rule is saved to rules.d, and its switch turns it off', async ({ pag
   await expect.poll(() => read(file)).toContain('id = "zig"')
 
   await page.getByRole('tab', { name: /^Other rules/u }).click()
+  await page.getByRole('searchbox', { name: 'Filter by rule, path, or command' }).fill('Zig')
   const toggle = page.getByRole('switch', { name: 'Use the rule Zig build' })
   await expect(toggle).toBeChecked()
   await toggle.click()
