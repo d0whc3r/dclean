@@ -258,7 +258,11 @@ mod tests {
             folder(&xcode.join("watchOS DeviceSupport").join(name));
         }
         let rule = rule_in("xcode-device-support", &home);
-        let found = cache_candidates(std::slice::from_ref(&rule), &Config::default());
+        let found = cache_candidates(
+            std::slice::from_ref(&rule),
+            &Config::default(),
+            &crate::Steps::plain(),
+        );
         fs::remove_dir_all(&home).unwrap();
 
         let mut seen: Vec<(String, Option<String>, bool)> = found
@@ -345,7 +349,7 @@ mod tests {
         ))
         .unwrap();
         let rules = [rule];
-        let found = cache_candidates(&rules, &Config::default());
+        let found = cache_candidates(&rules, &Config::default(), &crate::Steps::plain());
         let parent = candidate_at(&ios, &rules, &Config::default());
         let newest = candidate_at(&ios.join("17.10 (21X10)"), &rules, &Config::default()).unwrap();
         fs::remove_dir_all(&home).unwrap();
@@ -380,7 +384,7 @@ mod tests {
         fs::write(bare.join("Info.plist"), b"bplist00\xff\xfe").unwrap();
         folder(&archives.join("2026-04-02/notes"));
         let rules = [rule_in("xcode-archives", &home)];
-        let found = cache_candidates(&rules, &Config::default());
+        let found = cache_candidates(&rules, &Config::default(), &crate::Steps::plain());
         let parent = candidate_at(&archives, &rules, &Config::default());
         let at = candidate_at(&shipped, &rules, &Config::default()).unwrap();
         fs::remove_dir_all(&home).unwrap();

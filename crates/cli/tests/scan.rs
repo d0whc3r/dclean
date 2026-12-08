@@ -231,10 +231,12 @@ fn scan_phase_lines_carry_the_phase_the_elapsed_time_and_the_speed() {
         .into_iter()
         .filter(|l| l["type"] == "scan_progress")
         .collect();
-    let phases: Vec<&str> = progress
+    let mut phases: Vec<&str> = progress
         .iter()
         .map(|l| l["data"]["phase"].as_str().unwrap())
         .collect();
+    // A later phase also reports the items done inside it.
+    phases.dedup();
     assert!(
         phases.ends_with(&["matching", "measuring", "caches"]),
         "{phases:?}"

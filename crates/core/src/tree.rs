@@ -161,14 +161,20 @@ pub type FoundHook<'a> = &'a (dyn Fn(&Path, u64, &Rule, &str) + Sync);
 pub const REPORT_EVERY_MS: u64 = 100;
 
 /// Lets a progress report through at most every `REPORT_EVERY_MS`, across threads.
-pub(crate) struct Throttle {
+pub struct Throttle {
     started: Instant,
     /// Milliseconds since `started` at which the next report is due.
     next: AtomicU64,
 }
 
+impl Default for Throttle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Throttle {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             started: Instant::now(),
             next: AtomicU64::new(0),
@@ -177,7 +183,7 @@ impl Throttle {
 
     /// True when a report is due. Only the thread that moves the deadline gets true, so reports
     /// stay throttled.
-    pub(crate) fn due(&self) -> bool {
+    pub fn due(&self) -> bool {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let due = self.next.load(Ordering::Relaxed);
         now >= due
@@ -376,6 +382,10 @@ fn scan_dir<'a>(
         }
     };
     for entry in entries {
+        // A folder can hold millions of entries.
+        if ctx.cancel.load(Ordering::Relaxed) {
+            return nodes;
+        }
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {

@@ -2041,6 +2041,8 @@ mod tests {
                 unreadable: 2,
                 candidates: 6,
                 cleanable_bytes: 21 << 20,
+                done: 0,
+                total: 0,
             },
         )));
         for i in 1..=6u64 {
@@ -2081,6 +2083,8 @@ mod tests {
                 unreadable: 4,
                 candidates: 0,
                 cleanable_bytes: 0,
+                done: 0,
+                total: 0,
             },
         )));
         let screen = draw(&mut m, 80, 24);

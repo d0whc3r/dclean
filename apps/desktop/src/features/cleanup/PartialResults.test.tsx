@@ -69,6 +69,8 @@ describe('PartialResults', () => {
         unreadable: 3,
         candidates: 2,
         cleanable_bytes: 3 * 1024 ** 2,
+        done: 0,
+        total: 0,
       },
     )
     const text = document.body.textContent ?? ''

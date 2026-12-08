@@ -14,7 +14,7 @@ mod xcode;
 use std::path::{Path, PathBuf};
 
 pub use clean::{
-    Candidate, cache_candidates, candidate_at, clean, clean_cmd_command, match_candidates,
+    Candidate, Steps, cache_candidates, candidate_at, clean, clean_cmd_command, match_candidates,
     measure_candidates, move_to_trash, project_candidates, run_clean_cmd,
 };
 pub use config::{
@@ -30,8 +30,8 @@ pub use duplicates::{
 };
 pub use guard::{Guard, XcodeArchive, artifact_guard, set_guards};
 pub use measure::{
-    Measure, RunError, SizeNote, local_snapshots, measure, measure_paths, mount_point,
-    run_with_timeout,
+    Measure, MeasureFn, RunError, SizeNote, local_snapshots, measure, measure_paths, measure_with,
+    mount_point, run_with_timeout,
 };
 use rules::load_rules;
 pub use rules::{
@@ -39,7 +39,8 @@ pub use rules::{
 };
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{
-    NO_PARENT, Node, ReadOp, Tree, UNREADABLE_SAMPLE, Unreadable, UnreadableReason, scan, scan_with,
+    NO_PARENT, Node, ReadOp, Throttle, Tree, UNREADABLE_SAMPLE, Unreadable, UnreadableReason, scan,
+    scan_with,
 };
 pub use user_rules::{
     approve_rule, check_save, delete_rule, parse_rules, proposed_file, read_rules, rule_toml,

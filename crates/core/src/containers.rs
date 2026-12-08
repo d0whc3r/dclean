@@ -5,11 +5,13 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Candidate, Config, Error, Guard, Rule, RunError, expand_home, run_with_timeout};
+use crate::measure::{NEVER, run_until};
+use crate::{Candidate, Config, Error, Guard, Rule, RunError, expand_home};
 
 /// The limit of each CLI call.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -104,8 +106,8 @@ impl ContainerEngine {
             .ok_or_else(|| refuse("dclean has no clean command for this engine"))?;
         let cli = Path::new(&args[0]);
         let listed = match self.cli.as_str() {
-            "docker" => docker_targets(cli),
-            _ => podman_targets(cli),
+            "docker" => docker_targets(cli, &NEVER),
+            _ => podman_targets(cli, &NEVER),
         };
         let now = listed.ok_or_else(|| refuse("the CLI cannot list its engines now"))?;
         let same = now
@@ -179,21 +181,21 @@ struct Target {
     local: bool,
 }
 
-fn run(cli: &Path, args: &[&str]) -> Result<String, RunError> {
+fn run(cli: &Path, args: &[&str], cancel: &AtomicBool) -> Result<String, RunError> {
     let mut cmd = Command::new(cli);
     cmd.args(args);
-    run_with_timeout(cmd, TIMEOUT)
+    run_until(cmd, TIMEOUT, cancel)
 }
 
 /// The contexts of `docker context ls`; `None` when the list fails or holds no context.
-fn docker_targets(cli: &Path) -> Option<Vec<Target>> {
+fn docker_targets(cli: &Path, cancel: &AtomicBool) -> Option<Vec<Target>> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
     struct Context {
         name: String,
         docker_endpoint: String,
     }
-    let out = run(cli, &["context", "ls", "--format", "{{json .}}"]).ok()?;
+    let out = run(cli, &["context", "ls", "--format", "{{json .}}"], cancel).ok()?;
     let mut contexts: Vec<Context> = out
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -231,7 +233,7 @@ fn docker_targets(cli: &Path) -> Option<Vec<Target>> {
 
 /// The connections of `podman system connection list`: a machine or a unix socket is local. The
 /// native engine when the list is empty; `None` when the list fails.
-fn podman_targets(cli: &Path) -> Option<Vec<Target>> {
+fn podman_targets(cli: &Path, cancel: &AtomicBool) -> Option<Vec<Target>> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
     struct Connection {
@@ -241,7 +243,12 @@ fn podman_targets(cli: &Path) -> Option<Vec<Target>> {
         #[serde(default)]
         is_machine: bool,
     }
-    let out = run(cli, &["system", "connection", "list", "--format", "json"]).ok()?;
+    let out = run(
+        cli,
+        &["system", "connection", "list", "--format", "json"],
+        cancel,
+    )
+    .ok()?;
     let connections: Vec<Connection> = serde_json::from_str(&out)
         .map_err(|e| eprintln!("podman system connection list: output that is not the JSON ({e})"))
         .ok()?;
@@ -355,7 +362,8 @@ struct Source<'a> {
     /// `docker` or `podman`.
     name: &'static str,
     df_format: &'static str,
-    targets: fn(&Path) -> Option<Vec<Target>>,
+    targets: fn(&Path, &AtomicBool) -> Option<Vec<Target>>,
+    cancel: &'a AtomicBool,
 }
 
 impl Source<'_> {
@@ -376,12 +384,12 @@ impl Source<'_> {
         }
         let mut args = self.pick(target);
         args.extend(["system", "df", "--format", self.df_format]);
-        match run(self.cli, &args) {
+        match run(self.cli, &args, self.cancel) {
             Ok(out) => match parse_df(&out) {
                 Some(categories) => (EngineState::Ok, categories),
                 None => (EngineState::Unsupported, vec![]),
             },
-            Err(RunError::Timeout) => (EngineState::Timeout, vec![]),
+            Err(RunError::Timeout | RunError::Cancelled) => (EngineState::Timeout, vec![]),
             Err(RunError::Failed) => (EngineState::Unavailable, vec![]),
         }
     }
@@ -422,7 +430,13 @@ impl Source<'_> {
 /// Each local engine of the enabled rules `docker-system-prune` and `podman` as a cache row,
 /// without excluded rows: the size and reclaimable bytes are what the engine reports, never the
 /// size of a VM disk. Each CLI call has a time limit, and the engines are read in parallel.
-pub fn engine_candidates(rules: &[Rule], config: &Config, clis: &EngineClis) -> Vec<Candidate> {
+/// `cancel` kills the running CLI calls.
+pub fn engine_candidates(
+    rules: &[Rule],
+    config: &Config,
+    clis: &EngineClis,
+    cancel: &AtomicBool,
+) -> Vec<Candidate> {
     let rule = |id: &str| rules.iter().find(|r| r.id == id);
     let mut sources = vec![];
     if let (Some(rule), Some(cli)) = (rule("docker-system-prune"), &clis.docker) {
@@ -432,6 +446,7 @@ pub fn engine_candidates(rules: &[Rule], config: &Config, clis: &EngineClis) -> 
             name: "docker",
             df_format: "{{json .}}",
             targets: docker_targets,
+            cancel,
         });
     }
     if let (Some(rule), Some(cli)) = (rule("podman"), &clis.podman) {
@@ -441,12 +456,13 @@ pub fn engine_candidates(rules: &[Rule], config: &Config, clis: &EngineClis) -> 
             name: "podman",
             df_format: "json",
             targets: podman_targets,
+            cancel,
         });
     }
     std::thread::scope(|s| {
         let listed: Vec<_> = sources
             .iter()
-            .map(|source| s.spawn(move || (source, (source.targets)(source.cli))))
+            .map(|source| s.spawn(move || (source, (source.targets)(source.cli, cancel))))
             .collect();
         let reads: Vec<_> = listed
             .into_iter()
@@ -540,14 +556,18 @@ mod tests {
     }
 
     fn rows(clis: &EngineClis) -> Vec<(String, ContainerEngine)> {
-        let mut rows: Vec<_> =
-            engine_candidates(&crate::rules::builtin_rules(), &Config::default(), clis)
-                .into_iter()
-                .map(|c| match c.guard {
-                    Some(Guard::ContainerEngine(e)) => (c.path.display().to_string(), *e),
-                    other => panic!("{other:?}"),
-                })
-                .collect();
+        let mut rows: Vec<_> = engine_candidates(
+            &crate::rules::builtin_rules(),
+            &Config::default(),
+            clis,
+            &NEVER,
+        )
+        .into_iter()
+        .map(|c| match c.guard {
+            Some(Guard::ContainerEngine(e)) => (c.path.display().to_string(), *e),
+            other => panic!("{other:?}"),
+        })
+        .collect();
         rows.sort_by(|a, b| a.0.cmp(&b.0));
         rows
     }
@@ -880,6 +900,7 @@ mod tests {
                 docker: Some(docker),
                 podman: None,
             },
+            &NEVER,
         );
         let refused: Vec<_> = found
             .iter()
@@ -945,7 +966,7 @@ mod tests {
                     ..rule(id)
                 })
                 .into();
-            let mut rows = engine_candidates(&rules, &Config::default(), &clis);
+            let mut rows = engine_candidates(&rules, &Config::default(), &clis, &NEVER);
             rows.sort_by(|a, b| a.path.cmp(&b.path));
             found.push(rows);
         }
@@ -1020,6 +1041,7 @@ mod tests {
                 docker: Some(docker),
                 podman: Some(podman),
             },
+            &NEVER,
         )
         .into_iter()
         .map(|c| match c.guard {

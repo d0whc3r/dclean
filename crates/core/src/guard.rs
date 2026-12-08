@@ -7,13 +7,15 @@ use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::atomic::AtomicU64;
 use std::time::{Duration, SystemTime};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{Candidate, ContainerEngine, EngineState, RunError, run_with_timeout};
+use crate::clean::Steps;
+use crate::measure::run_until;
+use crate::{Candidate, ContainerEngine, EngineState, RunError};
 
 /// What the guard of a project artifact or of an Xcode entry found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -134,7 +136,7 @@ const YARN_STALE: Duration = Duration::from_secs(10);
 /// the lock files of Cargo and Yarn in each artifact. Only for project artifacts: an Xcode entry
 /// gets its guard from [`artifact_guard`] or the cache list.
 pub fn set_guards(candidates: &mut [Candidate]) {
-    set_guards_with(&|| Command::new("git"), candidates);
+    set_guards_with(candidates, &Steps::plain());
 }
 
 /// The guard of `candidate` now, for the start of a cleanup: an Xcode entry is read again, and a
@@ -154,8 +156,9 @@ pub fn artifact_guard(candidate: &Candidate) -> Guard {
 /// The count of tracked files in an artifact and the first few, or why Git could not tell.
 type Tracked = Result<(u64, Vec<String>), String>;
 
-/// `git` makes the `git` program with its environment.
-fn set_guards_with(git: &(dyn Fn() -> Command + Sync), candidates: &mut [Candidate]) {
+/// Like [`set_guards`], with the `git` program, the cancel flag, and the progress of `steps`:
+/// the repositories read of the total. A cancel leaves the guards unset.
+pub(crate) fn set_guards_with(candidates: &mut [Candidate], steps: &Steps<'_>) {
     let mut repos: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     for (i, c) in candidates.iter().enumerate() {
         if let Some(root) = repo_root(&c.path) {
@@ -163,11 +166,14 @@ fn set_guards_with(git: &(dyn Fn() -> Command + Sync), candidates: &mut [Candida
         }
     }
     let mut tracked: Vec<Tracked> = vec![Err("not in a Git repository".into()); candidates.len()];
+    let (done, total) = (AtomicU64::new(0), repos.len() as u64);
     let found: Vec<(usize, Tracked)> = repos
         .par_iter()
+        .filter(|_| !steps.cancelled())
         .flat_map_iter(|(root, ids)| {
             let paths: Vec<&Path> = ids.iter().map(|&i| candidates[i].path.as_path()).collect();
-            let result = ls_files(git, root, &paths);
+            let result = ls_files(steps, root, &paths);
+            steps.count(&done, total, root);
             ids.iter().enumerate().map(move |(k, &i)| {
                 (
                     i,
@@ -176,6 +182,12 @@ fn set_guards_with(git: &(dyn Fn() -> Command + Sync), candidates: &mut [Candida
             })
         })
         .collect();
+    if let Some(last) = repos.keys().next_back() {
+        steps.finish(done, total, last);
+    }
+    if steps.cancelled() {
+        return;
+    }
     for (i, result) in found {
         tracked[i] = result;
     }
@@ -200,7 +212,7 @@ fn repo_root(path: &Path) -> Option<PathBuf> {
 
 /// The tracked files under each of `paths`, in order, from one `git ls-files` in `root`.
 fn ls_files(
-    git: &(dyn Fn() -> Command + Sync),
+    steps: &Steps<'_>,
     root: &Path,
     paths: &[&Path],
 ) -> Result<Vec<(u64, Vec<String>)>, String> {
@@ -208,15 +220,16 @@ fn ls_files(
         .iter()
         .map(|p| p.strip_prefix(root).unwrap_or(p))
         .collect();
-    let mut cmd = crate::git_command(git());
+    let mut cmd = crate::git_command((steps.git)());
     cmd.arg("-C")
         .arg(root)
         .args(["ls-files", "-z", "--"])
         .args(&relative)
         .env("GIT_LITERAL_PATHSPECS", "1");
-    let out = run_with_timeout(cmd, GIT_TIMEOUT).map_err(|e| match e {
+    let out = run_until(cmd, GIT_TIMEOUT, steps.cancel).map_err(|e| match e {
         RunError::Failed => "git ls-files failed, or git is not installed".to_owned(),
         RunError::Timeout => format!("git ls-files ran past {} s", GIT_TIMEOUT.as_secs()),
+        RunError::Cancelled => "the scan was cancelled".to_owned(),
     })?;
     let mut tracked = vec![(0, Vec::new()); paths.len()];
     for file in out.split('\0').filter(|f| !f.is_empty()) {
@@ -307,6 +320,7 @@ fn cargo_locks(target: &Path) -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::process::Command;
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir()
@@ -350,7 +364,14 @@ mod tests {
 
     fn guard_of(git_bin: &str, c: &Candidate) -> Guard {
         let mut one = [c.clone()];
-        set_guards_with(&|| Command::new(git_bin), &mut one);
+        let git = || Command::new(git_bin);
+        set_guards_with(
+            &mut one,
+            &Steps {
+                git: &git,
+                ..Steps::plain()
+            },
+        );
         one[0].guard.take().unwrap()
     }
 
@@ -445,15 +466,19 @@ mod tests {
 
         let mut one = [modules];
         let elsewhere = other.join(".git");
+        let git = || {
+            let mut git = Command::new("git");
+            git.env("GIT_DIR", &elsewhere)
+                .env("GIT_WORK_TREE", &other)
+                .env("GIT_INDEX_FILE", elsewhere.join("index"));
+            git
+        };
         set_guards_with(
-            &|| {
-                let mut git = Command::new("git");
-                git.env("GIT_DIR", &elsewhere)
-                    .env("GIT_WORK_TREE", &other)
-                    .env("GIT_INDEX_FILE", elsewhere.join("index"));
-                git
-            },
             &mut one,
+            &Steps {
+                git: &git,
+                ..Steps::plain()
+            },
         );
         fs::remove_dir_all(&dir).unwrap();
 

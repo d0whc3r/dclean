@@ -1134,6 +1134,12 @@ export type ScanProgress = {
 	candidates: number,
 	/**  The tree size of the previews found so far. */
 	cleanable_bytes: number,
+	/**
+	 *  The items of the phase done so far, of `total`: the repositories that the artifact guard
+	 *  read, the candidates measured, or the cache folders measured. Both are 0 in the tree phase.
+	 */
+	done: number,
+	total: number,
 };
 
 /**  A folder of `[scan] roots`. */

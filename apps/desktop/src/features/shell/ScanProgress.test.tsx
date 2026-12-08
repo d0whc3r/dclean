@@ -18,13 +18,15 @@ const PROGRESS: Progress = {
   unreadable: 4,
   candidates: 0,
   cleanable_bytes: 0,
+  done: 0,
+  total: 0,
 }
 
 function render(progress: Progress | null, onStop = vi.fn<() => void>()) {
   const host = document.createElement('div')
   document.body.append(host)
   act(() => {
-    createRoot(host).render(<ScanProgress progress={progress} onStop={onStop} />)
+    createRoot(host).render(<ScanProgress progress={progress} stopping={false} onStop={onStop} />)
   })
   return document.body.textContent ?? ''
 }

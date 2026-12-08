@@ -3,16 +3,65 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::guard::set_guards_with;
+use crate::measure::NEVER;
 use crate::rules::find_artifacts;
 use crate::xcode;
 use crate::{
-    Config, Error, Guard, Measure, Method, Rule, Safety, SizeNote, Tree, measure, set_guards,
+    Config, Error, Guard, Measure, MeasureFn, Method, Rule, Safety, SizeNote, Tree, measure,
+    measure_with, set_guards,
 };
+
+/// What the steps of a scan after the tree read and report.
+pub struct Steps<'a> {
+    /// Set to stop: each loop reads it, and a running `git` or measure stops.
+    pub cancel: &'a AtomicBool,
+    /// Receives `(done, total, current path)` after each item of a step.
+    pub progress: &'a (dyn Fn(u64, u64, &Path) + Sync),
+    /// Makes the `git` program of the artifact guard.
+    pub git: &'a (dyn Fn() -> Command + Sync),
+    pub measure: &'a MeasureFn,
+}
+
+impl Steps<'static> {
+    /// Steps that never stop and report nothing.
+    pub fn plain() -> Self {
+        Self {
+            cancel: &NEVER,
+            progress: &|_, _, _| {},
+            git: &|| Command::new("git"),
+            measure: &measure_with,
+        }
+    }
+}
+
+impl Steps<'_> {
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Counts one item of a parallel loop of `total` items and reports it, except the last one:
+    /// a slower worker could report an earlier count after it. [`Steps::finish`] reports the end.
+    pub(crate) fn count(&self, done: &AtomicU64, total: u64, current: &Path) {
+        let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if done < total {
+            (self.progress)(done, total, current);
+        }
+    }
+
+    /// Reports the items done of `total` after the loop, so it is the last report of the step.
+    pub(crate) fn finish(&self, done: AtomicU64, total: u64, current: &Path) {
+        if total > 0 {
+            (self.progress)(done.into_inner(), total, current);
+        }
+    }
+}
 
 /// A folder or file that a rule says can be cleaned. `dev` and `ino` identify it
 /// at scan time, so an action never removes a folder that was replaced since.
@@ -101,13 +150,20 @@ impl Candidate {
 
 /// Project artifacts and worktree entries found in `tree`, largest first, without excluded paths.
 pub fn project_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
-    let mut found = match_candidates(tree, rules, config);
-    measure_candidates(&mut found);
+    let steps = Steps::plain();
+    let mut found = match_candidates(tree, rules, config, &steps);
+    measure_candidates(&mut found, &steps);
     found
 }
 
-/// The candidates of [`project_candidates`] with their tree sizes, before the measure.
-pub fn match_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Candidate> {
+/// The candidates of [`project_candidates`] with their tree sizes, before the measure. The
+/// progress of `steps` counts the repositories that the artifact guard read.
+pub fn match_candidates(
+    tree: &Tree,
+    rules: &[Rule],
+    config: &Config,
+    steps: &Steps<'_>,
+) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = find_artifacts(tree, rules)
         .into_iter()
         .map(|m| (tree.path(m.node), m))
@@ -121,23 +177,34 @@ pub fn match_candidates(tree: &Tree, rules: &[Rule], config: &Config) -> Vec<Can
             Some(c)
         })
         .collect();
-    set_guards(&mut found);
-    found.extend(crate::worktree::worktree_candidates(tree, rules, config));
+    set_guards_with(&mut found, steps);
+    if !steps.cancelled() {
+        found.extend(crate::worktree::worktree_candidates(tree, rules, config));
+    }
     found
 }
 
-/// Measures each candidate, then sorts them largest first.
-pub fn measure_candidates(found: &mut [Candidate]) {
+/// Measures each candidate, then sorts them largest first. The progress of `steps` counts the
+/// candidates measured.
+pub fn measure_candidates(found: &mut [Candidate], steps: &Steps<'_>) {
+    let (done, total) = (AtomicU64::new(0), found.len() as u64);
     // The tree size decides min_size; the measure gives the three sizes of the survivors.
-    found
-        .par_iter_mut()
-        .for_each(|c| c.set_measure(measure(&c.path)));
+    found.par_iter_mut().for_each(|c| {
+        if !steps.cancelled() {
+            c.set_measure((steps.measure)(&c.path, steps.cancel));
+            steps.count(&done, total, &c.path);
+        }
+    });
     found.sort_by_key(|c| std::cmp::Reverse(c.size));
+    if let Some(largest) = found.first() {
+        steps.finish(done, total, &largest.path);
+    }
 }
 
-/// Global tool caches that exist on this machine, largest first, without excluded paths.
-pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
-    let mut found: Vec<Candidate> = rules
+/// Global tool caches that exist on this machine, largest first, without excluded paths. The
+/// progress of `steps` counts the caches measured; a cancel stops before the next cache.
+pub fn cache_candidates(rules: &[Rule], config: &Config, steps: &Steps<'_>) -> Vec<Candidate> {
+    let paths: Vec<(PathBuf, &Rule)> = rules
         .iter()
         .flat_map(|rule| {
             rule.global_paths(config)
@@ -145,8 +212,15 @@ pub fn cache_candidates(rules: &[Rule], config: &Config) -> Vec<Candidate> {
                 .map(move |path| (path, rule))
         })
         .filter(|(path, _)| !config.is_excluded(path))
-        .filter_map(|(path, rule)| {
-            let m = measure(&path);
+        .collect();
+    let total = paths.len() as u64;
+    let mut found: Vec<Candidate> = paths
+        .into_iter()
+        .take_while(|_| !steps.cancelled())
+        .enumerate()
+        .filter_map(|(i, (path, rule))| {
+            let m = (steps.measure)(&path, steps.cancel);
+            (steps.progress)(i as u64 + 1, total, &path);
             let mut c = Candidate::new(path, m.disk_bytes, rule, None)?;
             c.set_measure(m);
             c.guard = xcode::guard(&c.path);
@@ -466,7 +540,11 @@ mod tests {
                 fs::write(candidate_path.join("disk.img"), [1_u8; 8192]).unwrap();
             }
 
-            let candidates = cache_candidates(std::slice::from_ref(&rule), &Config::default());
+            let candidates = cache_candidates(
+                std::slice::from_ref(&rule),
+                &Config::default(),
+                &Steps::plain(),
+            );
             assert_eq!(candidates.len(), rule.paths.len(), "{id}");
             assert!(
                 candidates.iter().all(|c| c.rule_id == id && c.size > 0),
@@ -513,7 +591,7 @@ mod tests {
         ];
         let rules = [rule];
 
-        let found = cache_candidates(&rules, &Config::default());
+        let found = cache_candidates(&rules, &Config::default(), &Steps::plain());
         let symlink = candidate_at(&dir.join("link.log"), &rules, &Config::default());
         let at = candidate_at(&dir.join("logs.sqlite"), &rules, &Config::default()).unwrap();
         fs::remove_file(dir.join("logs.sqlite")).unwrap();

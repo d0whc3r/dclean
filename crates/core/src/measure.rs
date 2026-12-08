@@ -6,7 +6,7 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -84,15 +84,30 @@ impl Measure {
     }
 }
 
+/// Measures a path until the flag is set.
+pub type MeasureFn = dyn Fn(&Path, &AtomicBool) -> Measure + Send + Sync;
+
+/// A cancel flag that is never set, for the callers that cannot stop.
+pub(crate) static NEVER: AtomicBool = AtomicBool::new(false);
+
 /// Measures `path`. Does not follow symlinks and does not cross mount points.
 pub fn measure(path: &Path) -> Measure {
-    measure_paths(std::slice::from_ref(&path.to_path_buf()))
+    measure_with(path, &NEVER)
+}
+
+/// Like [`measure`], and stops the walk soon after `cancel` is set, with partial sizes.
+pub fn measure_with(path: &Path, cancel: &AtomicBool) -> Measure {
+    walk(std::slice::from_ref(&path.to_path_buf()), cancel)
 }
 
 /// Measures the union of `paths` in one walk: a repeated path and a path inside another one
 /// count once, and a hard-linked file is reclaimable only when all its links are inside.
 // ponytail: a second walk after the scan costs time, not memory per node; keep the three sizes in the tree only if this walk is too slow.
 pub fn measure_paths(paths: &[PathBuf]) -> Measure {
+    walk(paths, &NEVER)
+}
+
+fn walk(paths: &[PathBuf], cancel: &AtomicBool) -> Measure {
     let mut roots: Vec<&PathBuf> = paths.iter().collect();
     roots.sort();
     let mut kept: Vec<&PathBuf> = Vec::new();
@@ -102,7 +117,14 @@ pub fn measure_paths(paths: &[PathBuf]) -> Measure {
             kept.push(root);
         }
     }
-    let walk = Walk::default();
+    let walk = Walk {
+        cancel,
+        links: Mutex::default(),
+        logical: AtomicU64::default(),
+        disk: AtomicU64::default(),
+        reclaimable: AtomicU64::default(),
+        notes: AtomicU8::default(),
+    };
     kept.par_iter().for_each(|root| walk.root(root));
     walk.finish()
 }
@@ -110,8 +132,8 @@ pub fn measure_paths(paths: &[PathBuf]) -> Measure {
 /// `(dev, ino)` of a file with more than one link: `(nlink, links seen, disk bytes)`.
 type Links = HashMap<(u64, u64), (u64, u64, u64)>;
 
-#[derive(Default)]
-struct Walk {
+struct Walk<'a> {
+    cancel: &'a AtomicBool,
     links: Mutex<Links>,
     logical: AtomicU64,
     disk: AtomicU64,
@@ -120,7 +142,7 @@ struct Walk {
     notes: AtomicU8,
 }
 
-impl Walk {
+impl Walk<'_> {
     fn note(&self, note: SizeNote) {
         self.notes.fetch_or(1 << note as u8, Ordering::Relaxed);
     }
@@ -174,12 +196,19 @@ impl Walk {
     }
 
     fn dir(&self, path: &Path, dev: u64) {
+        if self.cancel.load(Ordering::Relaxed) {
+            return;
+        }
         let Ok(entries) = fs::read_dir(path) else {
             self.note(SizeNote::Unreadable);
             return;
         };
         let mut subdirs = Vec::new();
         for entry in entries {
+            // A folder can hold millions of files.
+            if self.cancel.load(Ordering::Relaxed) {
+                return;
+            }
             // DirEntry::metadata does not follow symlinks.
             let Some((path, meta)) = entry.and_then(|e| Ok((e.path(), e.metadata()?))).ok() else {
                 self.note(SizeNote::Unreadable);
@@ -369,10 +398,21 @@ pub enum RunError {
     Failed,
     /// The command ran past the limit and was killed.
     Timeout,
+    /// The cancel flag was set while the command ran, and the command was killed.
+    Cancelled,
 }
 
 /// The stdout of `cmd` when it exits with success within `limit`; kills it on a timeout.
-pub fn run_with_timeout(mut cmd: Command, limit: Duration) -> Result<String, RunError> {
+pub fn run_with_timeout(cmd: Command, limit: Duration) -> Result<String, RunError> {
+    run_until(cmd, limit, &NEVER)
+}
+
+/// Like [`run_with_timeout`], and kills the command soon after `cancel` is set.
+pub(crate) fn run_until(
+    mut cmd: Command,
+    limit: Duration,
+    cancel: &AtomicBool,
+) -> Result<String, RunError> {
     let failed = |_| RunError::Failed;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -392,10 +432,14 @@ pub fn run_with_timeout(mut cmd: Command, limit: Duration) -> Result<String, Run
         match child.try_wait().map_err(failed)? {
             Some(status) if status.success() => break,
             Some(_) => return Err(RunError::Failed),
-            None if start.elapsed() >= limit => {
+            None if start.elapsed() >= limit || cancel.load(Ordering::Relaxed) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(RunError::Timeout);
+                return Err(if cancel.load(Ordering::Relaxed) {
+                    RunError::Cancelled
+                } else {
+                    RunError::Timeout
+                });
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -643,6 +687,33 @@ mod tests {
         assert_eq!(kept, Err(RunError::Timeout));
         assert!(
             start.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn scan_cancel_phase_measure_and_command_stop_at_the_cancel() {
+        let dir = temp("cancel");
+        fs::write(dir.join("a"), vec![1u8; 8192]).unwrap();
+        let stopped = measure_with(&dir, &AtomicBool::new(true));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(stopped.logical_bytes, 0);
+
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        let result = std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            let mut slow = Command::new("sleep");
+            slow.arg("5");
+            run_until(slow, Duration::from_secs(10), &cancel)
+        });
+        assert_eq!(result, Err(RunError::Cancelled));
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
             "{:?}",
             start.elapsed()
         );

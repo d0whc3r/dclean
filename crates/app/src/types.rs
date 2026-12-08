@@ -105,6 +105,10 @@ pub struct ScanProgress {
     pub candidates: u64,
     /// The tree size of the previews found so far.
     pub cleanable_bytes: u64,
+    /// The items of the phase done so far, of `total`: the repositories that the artifact guard
+    /// read, the candidates measured, or the cache folders measured. Both are 0 in the tree phase.
+    pub done: u64,
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

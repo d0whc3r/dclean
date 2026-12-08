@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 
 import { formatCount } from '@/lib/format'
-import { useCancelScan, useStartScan } from '@/lib/scan-actions'
+import { useCancelScan, useScanStopping, useStartScan } from '@/lib/scan-actions'
 
 import { DiskMeter } from './DiskMeter'
 import { JobsPanel } from './JobsPanel'
@@ -14,14 +14,16 @@ import { ScopeDialog } from './ScopeDialog'
 function ScanStatus({
   state,
   progress,
+  stopping,
   onStop,
 }: {
   state: AppState
   progress: Progress | null
+  stopping: boolean
   onStop: () => void
 }) {
   if (state.scanning) {
-    return <ScanProgress progress={progress} onStop={onStop} />
+    return <ScanProgress progress={progress} stopping={stopping} onStop={onStop} />
   }
   if (state.error !== null) {
     return <span className="truncate text-destructive">The scan stopped: {state.error}</span>
@@ -42,6 +44,7 @@ function ScanStatus({
 export function TopBar({ state, progress }: { state: AppState; progress: Progress | null }) {
   const start = useStartScan()
   const cancel = useCancelScan()
+  const stopping = useScanStopping()
 
   return (
     <header className="flex h-14 items-center gap-4 border-b bg-muted px-6">
@@ -54,7 +57,12 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
       </Link>
       <ScopeDialog root={state.root} onScan={(root) => start.mutate(root)} />
       <div role="status" aria-live="polite" className="min-w-0 text-muted-foreground max-md:hidden">
-        <ScanStatus state={state} progress={progress} onStop={() => cancel.mutate()} />
+        <ScanStatus
+          state={state}
+          progress={progress}
+          stopping={stopping}
+          onStop={() => cancel.mutate()}
+        />
       </div>
       <div className="ms-auto flex items-center gap-2">
         <DiskMeter state={state} />

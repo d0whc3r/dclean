@@ -15,6 +15,8 @@ mod mcp_clients;
 mod rules;
 mod scan_file;
 mod scan_roots;
+#[cfg(test)]
+mod scan_tests;
 mod trash;
 mod types;
 
@@ -27,10 +29,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, EngineClis, Method, Rule, RuleOrigin, SourcedRule, Tree,
-    artifact_guard, cache_candidates, candidate_at, clean, clean_cmd_command, config_dir,
-    engine_candidates, expand_home, match_candidates, measure, measure_candidates, measure_paths,
-    scan_with, sourced_rules,
+    Candidate as Found, Config, EngineClis, MeasureFn, Method, Rule, RuleOrigin, SourcedRule,
+    Steps, Throttle, Tree, artifact_guard, cache_candidates, candidate_at, clean,
+    clean_cmd_command, config_dir, engine_candidates, expand_home, match_candidates, measure,
+    measure_candidates, measure_paths, measure_with, scan_with, sourced_rules,
 };
 
 pub use dclean_apps::{
@@ -88,6 +90,9 @@ struct Inner {
     mounts: Mutex<HashMap<PathBuf, ResolvedMount>>,
     /// The Trash folders and their last measure.
     trash: Mutex<trash::TrashCache>,
+    /// Held by the work of a scan, so a scan that replaces another one waits until the cancel
+    /// stops the other one.
+    scan_work: Mutex<()>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +111,8 @@ struct ScanJob {
     /// The `cache_epoch` of the rules and config above.
     cache_epoch: u64,
     engine_clis: Option<EngineClis>,
+    git: PathBuf,
+    measure: Arc<MeasureFn>,
 }
 
 struct State {
@@ -142,6 +149,10 @@ struct State {
     /// The container CLIs that the cache list reads; `None` finds them at each read. Unit tests
     /// set fake ones, or none.
     engine_clis: Option<EngineClis>,
+    /// The `git` program of the artifact guard of a scan; unit tests set a slow fake.
+    git: PathBuf,
+    /// The measure of the candidates and caches of a scan; unit tests set a slow fake.
+    measure: Arc<MeasureFn>,
     /// Goes up at each change of `protected` or `ignored`, so an undo of an older change is refused.
     exclusions_epoch: u64,
     /// `protected` and `ignored` before the change of `exclusions_epoch`, for `undo_exclusions`;
@@ -398,6 +409,8 @@ impl App {
                 cache_epoch: 0,
                 caches_measured: None,
                 engine_clis: None,
+                git: PathBuf::from("git"),
+                measure: Arc::new(measure_with),
                 exclusions_epoch: 0,
                 exclusions_before: None,
                 ui: None,
@@ -419,6 +432,7 @@ impl App {
             roots,
             mounts: Mutex::default(),
             trash: Mutex::default(),
+            scan_work: Mutex::default(),
         }))
     }
 
@@ -542,6 +556,8 @@ impl App {
             generation: st.generation,
             cache_epoch: st.cache_epoch,
             engine_clis: st.engine_clis.clone(),
+            git: st.git.clone(),
+            measure: Arc::clone(&st.measure),
         })
     }
 
@@ -555,13 +571,27 @@ impl App {
             generation,
             cache_epoch,
             engine_clis,
+            git,
+            measure,
         } = job;
+        let work = self
+            .0
+            .scan_work
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let started = Instant::now();
         let emit = &self.0.emit;
         // The events go out under the state lock, so a scan that a newer one replaced sends
         // nothing after the replacement.
-        // `reading` is the time spent reading the tree, for the speed.
-        let send = |phase, entries: u64, bytes, unreadable, current: &Path, reading: Duration| {
+        // `reading` is the time spent reading the tree, for the speed. `(done, total)` counts the
+        // items of a phase after the tree.
+        let send = |phase,
+                    entries: u64,
+                    bytes,
+                    unreadable,
+                    current: &Path,
+                    reading: Duration,
+                    (done, total): (u64, u64)| {
             let st = self.lock();
             if st.generation == generation {
                 emit(Event::ScanProgress(ScanProgress {
@@ -574,6 +604,8 @@ impl App {
                     unreadable,
                     candidates: st.pending.len() as u64,
                     cleanable_bytes: st.pending.iter().map(|c| c.size).sum(),
+                    done,
+                    total,
                 }));
             }
         };
@@ -585,6 +617,7 @@ impl App {
                 unreadable,
                 current,
                 started.elapsed(),
+                (0, 0),
             );
         };
         let on_found = |path: &Path, size, rule: &Rule, marker: &str| {
@@ -616,19 +649,40 @@ impl App {
         };
         let result = scan_with(&root, &cancel, &progress, &rules, &on_found).and_then(|tree| {
             let reading = started.elapsed();
-            let phase = |phase| {
-                let (entries, bytes) = (tree.nodes.len() as u64, tree.nodes[0].size);
-                send(phase, entries, bytes, tree.errors, &root, reading);
+            let throttle = Throttle::new();
+            let (entries, bytes) = (tree.nodes.len() as u64, tree.nodes[0].size);
+            let report = |phase, done, total, current: &Path| {
+                if done == total || throttle.due() {
+                    send(
+                        phase,
+                        entries,
+                        bytes,
+                        tree.errors,
+                        current,
+                        reading,
+                        (done, total),
+                    );
+                }
             };
-            phase(ScanPhase::Matching);
-            let mut found = match_candidates(&tree, &rules, &config);
+            let matching = |d, t, p: &Path| report(ScanPhase::Matching, d, t, p);
+            let measuring = |d, t, p: &Path| report(ScanPhase::Measuring, d, t, p);
+            let caches = |d, t, p: &Path| report(ScanPhase::Caches, d, t, p);
+            let git = || std::process::Command::new(&git);
+            let steps = |progress| Steps {
+                cancel: &cancel,
+                progress,
+                git: &git,
+                measure: &*measure,
+            };
+            report(ScanPhase::Matching, 0, 0, &root);
+            let mut found = match_candidates(&tree, &rules, &config, &steps(&matching));
             cancelled()?;
-            phase(ScanPhase::Measuring);
-            measure_candidates(&mut found);
+            report(ScanPhase::Measuring, 0, 0, &root);
+            measure_candidates(&mut found, &steps(&measuring));
             cancelled()?;
             let projects = project_times(&found);
-            phase(ScanPhase::Caches);
-            let caches = caches_of(&rules, &config, engine_clis);
+            report(ScanPhase::Caches, 0, 0, &root);
+            let caches = caches_of(&rules, &config, engine_clis, &steps(&caches));
             cancelled()?;
             Ok((tree, found, projects, caches))
         });
@@ -671,12 +725,15 @@ impl App {
                     st.error = Some(format!("{}: {e}", root.display()));
                 }
             }
-            st.app_state()
+            let finished = st.app_state();
+            emit(Event::ScanEnded(finished.clone()));
+            finished
         };
+        drop(work);
+        // After the end: another dclean process can hold history.db for seconds.
         if let Some(snapshot) = snapshot {
             self.history_store().snapshot(&snapshot);
         }
-        emit(Event::ScanEnded(finished.clone()));
         finished
     }
 
@@ -892,7 +949,7 @@ impl App {
                 let clis = st.engine_clis.clone();
                 (st.config.clone(), enabled, st.cache_epoch, clis)
             };
-            let caches = caches_of(&enabled, &config, clis);
+            let caches = caches_of(&enabled, &config, clis, &Steps::plain());
             let mut st = self.lock();
             // A change during the measure makes it stale, so the loop measures again.
             if st.cache_epoch == epoch {
@@ -1451,12 +1508,27 @@ pub(crate) fn test_app(config: Config, dir: PathBuf, emit: Emit) -> App {
 }
 
 /// The cache folders and the container engines, read at the same time, largest first. `clis`
-/// `None` finds the container CLIs.
-fn caches_of(rules: &[Rule], config: &Config, clis: Option<EngineClis>) -> Vec<Found> {
+/// `None` finds the container CLIs. The progress of `steps` counts the cache folders.
+fn caches_of(
+    rules: &[Rule],
+    config: &Config,
+    clis: Option<EngineClis>,
+    steps: &Steps<'_>,
+) -> Vec<Found> {
+    let cancel = steps.cancel;
     let (mut caches, engines) = std::thread::scope(|s| {
-        let engines =
-            s.spawn(|| engine_candidates(rules, config, &clis.unwrap_or_else(EngineClis::find)));
-        (cache_candidates(rules, config), engines.join().unwrap())
+        let engines = s.spawn(|| {
+            engine_candidates(
+                rules,
+                config,
+                &clis.unwrap_or_else(EngineClis::find),
+                cancel,
+            )
+        });
+        (
+            cache_candidates(rules, config, steps),
+            engines.join().unwrap(),
+        )
     });
     caches.extend(engines);
     caches.sort_by_key(|c| std::cmp::Reverse(c.size));
@@ -1503,6 +1575,8 @@ mod tests {
             unreadable: 0,
             candidates: 0,
             cleanable_bytes: 0,
+            done: 0,
+            total: 0,
         });
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["type"], "scan_progress");
@@ -2391,7 +2465,9 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let phases: Vec<ScanPhase> = progress.iter().map(|p| p.phase).collect();
+        let mut phases: Vec<ScanPhase> = progress.iter().map(|p| p.phase).collect();
+        // A later phase also reports the items done inside it.
+        phases.dedup();
         let later = &phases[phases.len() - 3..];
         assert_eq!(
             later,

@@ -1049,7 +1049,11 @@ mod tests {
             .global_paths(&Config::default())
             .collect::<Vec<_>>();
         let protected = expand_glob(&pattern, &config);
-        let candidates = crate::clean::cache_candidates(&[cache_rule(&pattern, 0)], &config);
+        let candidates = crate::clean::cache_candidates(
+            &[cache_rule(&pattern, 0)],
+            &config,
+            &crate::Steps::plain(),
+        );
         let parts: Vec<&OsStr> = pattern.components().map(|c| c.as_os_str()).collect();
         let mut other_device = Vec::new();
         let start = fs::symlink_metadata(dir.join("ide/vscode-a"))

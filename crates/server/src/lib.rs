@@ -753,6 +753,8 @@ mod tests {
                 unreadable: 0,
                 candidates: 0,
                 cleanable_bytes: 0,
+                done: 0,
+                total: 0,
             };
             events.send(Event::ScanProgress(progress)).unwrap();
         }

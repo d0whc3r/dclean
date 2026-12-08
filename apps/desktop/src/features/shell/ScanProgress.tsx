@@ -11,19 +11,39 @@ const PHASES: Record<ScanPhase, string> = {
   caches: 'Reading the global caches',
 }
 
-/** The progress of the running scan: the phase, the counts, the speed, and the current folder. */
+/** The items done of the total in a phase after the tree; nothing in the tree phase. */
+function PhaseItems({ progress }: { progress: Progress | null }) {
+  if (progress === null || progress.total === 0) {
+    return null
+  }
+  return (
+    <>
+      {' '}
+      <span className="measured">{formatCount(progress.done)}</span> of{' '}
+      <span className="measured">{formatCount(progress.total)}</span>
+    </>
+  )
+}
+
+/**
+ * The progress of the running scan: the phase, the items done in it, the counts, the speed, and
+ * the current folder. Stop shows a pending cancel until the scan ends.
+ */
 export function ScanProgress({
   progress,
+  stopping,
   onStop,
 }: {
   progress: Progress | null
+  stopping: boolean
   onStop: () => void
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <div className="grid min-w-0 text-sm">
         <span className="truncate">
-          <span className="text-foreground">{PHASES[progress?.phase ?? 'tree']}</span>:{' '}
+          <span className="text-foreground">{PHASES[progress?.phase ?? 'tree']}</span>
+          <PhaseItems progress={progress} />:{' '}
           <span className="measured">{formatCount(progress?.entries ?? 0)}</span> entries,{' '}
           <span className="measured">{formatBytes(progress?.bytes ?? 0)}</span>,{' '}
           <span className="measured">{formatCount(progress?.entries_per_sec ?? 0)}</span> entries/s,{' '}
@@ -35,8 +55,8 @@ export function ScanProgress({
       <div aria-hidden="true" className="h-1 w-24 shrink-0 overflow-hidden rounded-sm bg-border">
         <div className="h-full w-2/5 animate-sweep bg-info" />
       </div>
-      <Button variant="ghost" size="sm" onClick={onStop}>
-        Stop
+      <Button variant="ghost" size="sm" disabled={stopping} onClick={onStop}>
+        {stopping ? 'Stopping…' : 'Stop'}
       </Button>
     </div>
   )

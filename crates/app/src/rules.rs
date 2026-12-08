@@ -4,9 +4,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{
-    Config, Rule, Safety, all_rules, approve_rule, cache_candidates, check_save, delete_rule,
-    expand_home, portable_home, project_candidates, read_rules, rules_toml, save_rule, save_rules,
-    sourced_rules,
+    Config, Rule, Safety, Steps, all_rules, approve_rule, cache_candidates, check_save,
+    delete_rule, expand_home, portable_home, project_candidates, read_rules, rules_toml, save_rule,
+    save_rules, sourced_rules,
 };
 
 use crate::{
@@ -278,7 +278,7 @@ impl App {
                 None => (Vec::new(), false),
             }
         } else {
-            (cache_candidates(draft, &config), true)
+            (cache_candidates(draft, &config, &Steps::plain()), true)
         };
         let notes = if !found.is_empty() || !scanned {
             Vec::new()
@@ -836,8 +836,11 @@ mod tests {
         ]);
 
         let test = app.test_rule(&rule).unwrap();
-        let discovered =
-            dclean_core::cache_candidates(std::slice::from_ref(&rule), &Config::default());
+        let discovered = dclean_core::cache_candidates(
+            std::slice::from_ref(&rule),
+            &Config::default(),
+            &dclean_core::Steps::plain(),
+        );
         let none = app
             .test_rule(&cache(vec![
                 dir.join("ide/vscode-*/**/Nothing").display().to_string(),
