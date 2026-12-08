@@ -44,7 +44,9 @@ fn text(bytes: &[u8]) -> String {
 
 fn json(output: &Output) -> serde_json::Value {
     assert!(output.status.success(), "{}", text(&output.stderr));
-    serde_json::from_slice(&output.stdout).unwrap()
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["schema_version"], 1, "{value}");
+    value
 }
 
 fn temp(name: &str) -> PathBuf {

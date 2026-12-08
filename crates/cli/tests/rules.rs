@@ -58,11 +58,15 @@ fn add_test_export_edit_clone_and_remove_a_rule() {
     let test = rules(&dir, &["test", "--json", "--scan", &projects], ZIG, &[]);
     assert!(test.status.success(), "{test:?}");
     let found: serde_json::Value = serde_json::from_slice(&test.stdout).unwrap();
+    assert_eq!(found["schema_version"], 1, "{found}");
     assert_eq!(found["count"], 1);
     assert!(!rules_d(&dir).exists(), "a test wrote a rule");
 
     let add = rules(&dir, &["add", "--json"], ZIG, &[]);
     assert!(add.status.success(), "{add:?}");
+    let added: serde_json::Value = serde_json::from_slice(&add.stdout).unwrap();
+    assert_eq!(added["schema_version"], 1, "{added}");
+    assert_eq!(added["ids"], serde_json::json!(["myzig"]), "{added}");
     assert!(rules_d(&dir).join("myzig.toml").is_file());
 
     let export = rules(&dir, &["export", "myzig"], "", &[]);
@@ -84,8 +88,10 @@ fn add_test_export_edit_clone_and_remove_a_rule() {
 
     let list = rules(&dir, &["--json"], "", &[]);
     let list: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(list["schema_version"], 1, "{list}");
     let origin = |id: &str| {
-        list.as_array()
+        list["rules"]
+            .as_array()
             .unwrap()
             .iter()
             .find(|r| r["id"] == id)

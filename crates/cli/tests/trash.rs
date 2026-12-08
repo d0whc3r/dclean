@@ -32,7 +32,9 @@ fn trash(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn json(output: &Output) -> serde_json::Value {
-    serde_json::from_slice(&output.stdout).unwrap()
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["schema_version"], 1, "{value}");
+    value
 }
 
 fn temp(name: &str) -> PathBuf {

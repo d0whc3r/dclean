@@ -39,6 +39,7 @@ fn candidates(dir: &Path, w: &Path) -> Vec<(String, PathBuf, u64)> {
         String::from_utf8_lossy(&out.stderr)
     );
     let body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(body["schema_version"], 1, "{body}");
     let mut found: Vec<_> = body["candidates"]
         .as_array()
         .unwrap()

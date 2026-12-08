@@ -69,7 +69,7 @@ dclean history
 dclean df ~/projects
 ```
 
-`dclean history` lists the cleanups, and `dclean df` shows the total, used, and free space of the volume of a folder. Add `--json` to `scan`, `caches`, `rules`, and `history` for output that a script can read.
+`dclean history` lists the cleanups, and `dclean df` shows the total, used, and free space of the volume of a folder. Add `--json` to `scan`, `clean`, `caches`, `rules`, `history`, `df`, `analysis`, `trash`, and `apps` for output that a script can read. Each JSON document is an object with `schema_version` at the top level; a list is under a named key, such as `rules` or `history`. A new field keeps the version, and a removed or renamed field raises it. The JSON documents section of the [App API](/dclean/reference/api/) page describes the plan and the report of a cleanup.
 
 ## Install shell completions and man pages
 

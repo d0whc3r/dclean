@@ -129,6 +129,8 @@ fn clean_json_and_text_report_freed_vs_trash_and_remaining_reclaimable() {
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["schema_version"], 1, "{report}");
+    assert_eq!(report["results"][0]["method"], "command", "{report}");
     assert!(report["freed_bytes"].as_u64().unwrap() > 0, "{report}");
     assert_eq!(report["trashed_bytes"].as_u64().unwrap(), 0, "{report}");
     assert!(
@@ -205,6 +207,7 @@ fn caches_reports_reclaimable_bytes_in_json_and_text() {
 
     assert!(json_out.status.success(), "{}", text(&json_out.stderr));
     let value: serde_json::Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(value["schema_version"], 1, "{value}");
     assert!(value["reclaimable_bytes"].as_u64().unwrap() > 0, "{value}");
     assert_eq!(value["caches"].as_array().unwrap().len(), 1, "{value}");
 

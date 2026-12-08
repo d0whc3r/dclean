@@ -83,7 +83,7 @@ pub enum AppsAction {
     },
 }
 
-fn lower(value: impl std::fmt::Debug) -> String {
+pub(crate) fn lower(value: impl std::fmt::Debug) -> String {
     format!("{value:?}").to_lowercase()
 }
 
@@ -166,7 +166,7 @@ pub fn run(app: &App, action: AppsAction) -> Result<()> {
         AppsAction::List(args) => {
             let rows = listed(app.list_apps(), &app.app_sizes(), &args);
             if args.json {
-                return print_json(&rows);
+                return print_json(&serde_json::json!({ "apps": rows }));
             }
             println!(
                 "{:<40} {:<8} {:<6} {:>10} {:>10} {:>10}  NAME",

@@ -15,7 +15,8 @@ use anyhow::{Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use cleanup::{FilterArgs, GroupBy, apply_filters, group_candidates, parse_age, print_groups};
 use dclean_app::{
-    App, AppError, ExcludeKind, HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState,
+    App, AppError, CleanItemReport, CleanPlan, CleanPlanItem, CleanReport, ExcludeKind,
+    HistoryFilter, HistoryMethod, Job, JobAction, JobRequest, JobState, PlanAction, json_document,
 };
 use dclean_core::{Config, Method, config_dir, expand_home, format_size};
 use serde::Serialize;
@@ -217,26 +218,6 @@ fn err(e: AppError) -> anyhow::Error {
     anyhow::anyhow!(e.message)
 }
 
-#[derive(Serialize)]
-struct CleanItemReport {
-    path: String,
-    method: &'static str,
-    ok: bool,
-    freed_bytes: u64,
-    trashed_bytes: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-#[derive(Serialize)]
-struct CleanReport {
-    results: Vec<CleanItemReport>,
-    freed_bytes: u64,
-    trashed_bytes: u64,
-    remaining_reclaimable_bytes: u64,
-    failed: usize,
-}
-
 fn print_clean_item(path: &str, is_trash: bool, bytes: u64, error: Option<&str>) {
     match error {
         None if is_trash => println!(
@@ -249,16 +230,18 @@ fn print_clean_item(path: &str, is_trash: bool, bytes: u64, error: Option<&str>)
     }
 }
 
-fn job_method_name(action: JobAction) -> &'static str {
+fn job_method(action: JobAction) -> HistoryMethod {
     match action {
-        JobAction::Trash | JobAction::Uninstall => "trash",
-        JobAction::Delete | JobAction::EmptyTrash => "delete",
-        JobAction::Command => "command",
+        JobAction::Trash | JobAction::Uninstall => HistoryMethod::Trash,
+        JobAction::Delete | JobAction::EmptyTrash => HistoryMethod::Delete,
+        JobAction::Command => HistoryMethod::Command,
     }
 }
 
+/// Prints `value` as a JSON document with `schema_version`. An array needs a key around it.
 fn print_json(value: &impl Serialize) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(value)?);
+    let document = json_document(value).map_err(err)?;
+    println!("{}", serde_json::to_string_pretty(&document)?);
     Ok(())
 }
 
@@ -341,7 +324,11 @@ fn clean_paths_sync(
             }
             CleanItemReport {
                 path: r.path,
-                method: if is_trash { "trash" } else { "delete" },
+                method: if is_trash {
+                    HistoryMethod::Trash
+                } else {
+                    HistoryMethod::Delete
+                },
                 ok: r.error.is_none(),
                 freed_bytes: if is_trash { 0 } else { r.freed_bytes },
                 trashed_bytes: if is_trash { r.freed_bytes } else { 0 },
@@ -372,7 +359,7 @@ fn run_command_sync(app: &App, c: &dclean_app::Candidate, json: bool) -> Result<
     }
     Ok(CleanItemReport {
         path: c.path.clone(),
-        method: "command",
+        method: HistoryMethod::Command,
         ok,
         freed_bytes,
         trashed_bytes: 0,
@@ -389,7 +376,7 @@ fn job_report(job: Job) -> CleanItemReport {
         .or_else(|| (job.state == JobState::Cancelled).then(|| "cancelled".into()));
     CleanItemReport {
         path: job.path,
-        method: job_method_name(job.action),
+        method: job_method(job.action),
         ok,
         freed_bytes: if is_trash { 0 } else { job.freed_bytes },
         trashed_bytes: if is_trash { job.freed_bytes } else { 0 },
@@ -516,38 +503,34 @@ fn main() -> Result<()> {
                     CleanMethod::Delete => Method::Delete,
                 }
             };
-            let action_name = |c: &dclean_app::Candidate| {
+            let plan_action = |c: &dclean_app::Candidate| {
                 if ignore {
-                    "ignore"
+                    PlanAction::Ignore
                 } else if command || (prefer_command && c.clean_cmd.is_some()) {
-                    "command"
+                    PlanAction::Command
                 } else if matches!(resolved_method, Method::Delete) {
-                    "delete"
+                    PlanAction::Delete
                 } else {
-                    "trash"
+                    PlanAction::Trash
                 }
             };
 
             if dry_run {
                 if json {
-                    let planned: Vec<serde_json::Value> = candidates
-                        .iter()
-                        .map(|c| {
-                            serde_json::json!({
-                                "path": c.path,
-                                "size": c.size,
-                                "rule_id": c.rule_id,
-                                "safety": safety(c.safety),
-                                "action": action_name(c),
-                                "clean_cmd": c.clean_cmd,
+                    let plan = CleanPlan::new(
+                        candidates
+                            .iter()
+                            .map(|c| CleanPlanItem {
+                                path: c.path.clone(),
+                                size: c.size,
+                                rule_id: c.rule_id.clone(),
+                                safety: c.safety,
+                                action: plan_action(c),
+                                clean_cmd: c.clean_cmd.clone(),
                             })
-                        })
-                        .collect();
-                    let mut body = serde_json::json!({
-                        "dry_run": true,
-                        "total_bytes": candidates.iter().map(|c| c.size).sum::<u64>(),
-                        "plan": planned,
-                    });
+                            .collect(),
+                    );
+                    let mut body = serde_json::to_value(plan)?;
                     if let Some(groups) = groups {
                         body["groups"] = serde_json::to_value(groups)?;
                     }
@@ -561,7 +544,7 @@ fn main() -> Result<()> {
                             "{:>10}  {:<9} {:<8} {:<14} {}",
                             format_size(c.size),
                             safety(c.safety),
-                            action_name(c),
+                            apps::lower(plan_action(c)),
                             c.rule_id,
                             c.path
                         );
@@ -743,7 +726,7 @@ fn main() -> Result<()> {
             }
             let rules = app.list_rules().map_err(err)?;
             if json {
-                return print_json(&rules);
+                return print_json(&serde_json::json!({ "rules": rules }));
             }
             for r in rules {
                 let target = if r.paths.is_empty() {
@@ -783,7 +766,7 @@ fn main() -> Result<()> {
             };
             let history = app.history(&filter).map_err(err)?;
             if json {
-                return print_json(&history);
+                return print_json(&serde_json::json!({ "history": history }));
             }
             for h in history {
                 println!(

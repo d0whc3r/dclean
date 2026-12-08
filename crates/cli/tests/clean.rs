@@ -46,7 +46,9 @@ fn text(bytes: &[u8]) -> String {
 fn history(dir: &Path) -> Vec<serde_json::Value> {
     let out = dclean(dir, &["history", "--json"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
-    serde_json::from_slice(&out.stdout).unwrap()
+    let mut body: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(body["schema_version"], 1, "{body}");
+    serde_json::from_value(body["history"].take()).unwrap()
 }
 
 fn temp(name: &str) -> PathBuf {

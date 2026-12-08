@@ -392,3 +392,101 @@ pub enum Event {
     /// A job was added or changed its state, its result, or its output.
     JobUpdated(Job),
 }
+
+/// The version of every JSON document of the CLI and the MCP server. docs/api.md has the
+/// compatibility policy: a new field keeps it, and a removed or renamed field raises it.
+pub const JSON_SCHEMA_VERSION: u32 = 1;
+
+/// `value` as a JSON document: an object with `schema_version` at the top level. An array or a
+/// scalar is refused, so its caller names it under a key.
+pub fn json_document(value: &impl Serialize) -> Result<serde_json::Value, AppError> {
+    let mut value = serde_json::to_value(value)?;
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| AppError::new("a JSON document must be an object"))?;
+    object.insert("schema_version".into(), JSON_SCHEMA_VERSION.into());
+    Ok(value)
+}
+
+/// What a cleanup does to one candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlanAction {
+    Trash,
+    Delete,
+    Command,
+    /// Adds the path to `ignored` in the config; nothing on disk changes.
+    Ignore,
+}
+
+/// One candidate of a cleanup plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanPlanItem {
+    pub path: String,
+    pub size: u64,
+    pub rule_id: String,
+    pub safety: Safety,
+    pub action: PlanAction,
+    pub clean_cmd: Option<String>,
+}
+
+/// What a cleanup will do, before it runs. The app checks each item again when it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanPlan {
+    pub schema_version: u32,
+    pub total_bytes: u64,
+    pub items: Vec<CleanPlanItem>,
+}
+
+impl CleanPlan {
+    pub fn new(items: Vec<CleanPlanItem>) -> Self {
+        Self {
+            schema_version: JSON_SCHEMA_VERSION,
+            total_bytes: items.iter().map(|i| i.size).sum(),
+            items,
+        }
+    }
+}
+
+/// The result of a cleanup for one path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanItemReport {
+    pub path: String,
+    pub method: HistoryMethod,
+    pub ok: bool,
+    pub freed_bytes: u64,
+    /// The bytes moved to the Trash: they are freed only when the Trash is emptied.
+    pub trashed_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The result of a cleanup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanReport {
+    pub results: Vec<CleanItemReport>,
+    pub freed_bytes: u64,
+    pub trashed_bytes: u64,
+    pub remaining_reclaimable_bytes: u64,
+    pub failed: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_document_adds_the_version_and_refuses_an_array() {
+        let report = CleanReport {
+            results: vec![],
+            freed_bytes: 0,
+            trashed_bytes: 0,
+            remaining_reclaimable_bytes: 0,
+            failed: 0,
+        };
+        let document = json_document(&report).unwrap();
+        assert_eq!(document["schema_version"], JSON_SCHEMA_VERSION);
+        assert_eq!(document["failed"], 0);
+        assert!(json_document(&[1, 2]).is_err());
+    }
+}

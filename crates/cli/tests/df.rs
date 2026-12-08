@@ -35,6 +35,7 @@ fn df_prints_the_volume_in_json_and_text_and_refuses_a_missing_path() {
 
     assert!(json.status.success(), "{}", text(&json.stderr));
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(report["schema_version"], 1, "{report}");
     let bytes = |key: &str| {
         report[key]
             .as_u64()

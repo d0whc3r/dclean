@@ -63,6 +63,7 @@ fn apps_show_and_remove_without_confirmation() {
         "{plan}"
     );
     assert!(plan.contains("\"confidence\": \"high\""), "{plan}");
+    assert!(plan.contains("\"schema_version\": 1"), "{plan}");
 
     let dry_run = String::from_utf8_lossy(&remove.stdout);
     assert!(!remove.status.success());
@@ -103,6 +104,9 @@ fn apps_list_shows_sizes_and_scope_and_filters() {
     );
     assert!(text.contains("\"scope\": \"user\""), "{text}");
     assert!(text.contains("\"leftover_bytes\""), "{text}");
+    let listed: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(listed["schema_version"], 1, "{listed}");
+    assert!(listed["apps"].is_array(), "{listed}");
     assert!(
         !text.contains("\"scope\": \"system\""),
         "system apps are hidden: {text}"

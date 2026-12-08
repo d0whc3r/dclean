@@ -65,7 +65,7 @@ pub fn run(app: &App, action: RulesAction) -> Result<()> {
                 .import_rules(&read_input(file.as_deref())?)
                 .map_err(err)?;
             if json {
-                return print_json(&ids);
+                return print_json(&serde_json::json!({ "ids": ids }));
             }
             for id in ids {
                 println!("Saved the rule {id}.");

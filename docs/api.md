@@ -15,6 +15,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 - [Types](#types)
 - [HTTP transport](#http-transport)
 - [MCP link](#mcp-link)
+- [JSON documents](#json-documents)
 - [Errors](#errors)
 
 ## Operations
@@ -143,6 +144,22 @@ The MCP `gui_*` tools of `dclean mcp` drive the open UI. A section is a tab of t
 4. The app waits up to 1 s for that report and answers with it. `root` and `scanning` come from the app.
 
 The UI also calls `report_ui_state` 150 ms after the section, the filters, or the selection change. Until a UI reports, the app answers `the dclean UI is not open`.
+
+## JSON documents
+
+Each `--json` output of the CLI and each JSON result of an MCP tool is one JSON object with `schema_version` at the top level. `json_document` in `crates/app/src/types.rs` adds it, from `JSON_SCHEMA_VERSION`. A list is under a named key: `rules --json` prints `{ schema_version, rules }`, `history --json` prints `{ schema_version, history }`, `apps list --json` prints `{ schema_version, apps }`, and `rules add --json` prints `{ schema_version, ids }`. The MCP tools `list_caches`, `list_rules`, `list_apps`, and `uninstall` return `{ schema_version, caches }`, `{ schema_version, rules }`, `{ schema_version, apps }`, and `{ schema_version, jobs }`.
+
+The version is 1. A script reads `schema_version` first and stops on a version that it does not know.
+
+- A new field or a new value of an enum keeps the version. A script ignores a field that it does not know.
+- A removed or renamed field, a changed type, or a changed meaning raises the version.
+
+A cleanup uses two documents, in the same types for every interface:
+
+- `CleanPlan { schema_version, total_bytes, items: CleanPlanItem[] }` and `CleanPlanItem { path, size, rule_id, safety, action: 'trash' | 'delete' | 'command' | 'ignore', clean_cmd: string | null }`: what `dclean clean --dry-run --json` prints. A plan only describes the cleanup: the app checks each item again (its rule, and `dev` and `ino`) when the cleanup runs.
+- `CleanReport { results: CleanItemReport[], freed_bytes, trashed_bytes, remaining_reclaimable_bytes, failed }` and `CleanItemReport { path, method: 'trash' | 'delete' | 'command', ok: boolean, freed_bytes, trashed_bytes, error? }`: what `dclean clean --json` prints. `trashed_bytes` is in the Trash and is freed only when the Trash is emptied.
+
+With `--group-by`, both documents also have `groups`.
 
 ## Errors
 

@@ -122,8 +122,10 @@ pub struct RescanArgs {
     pub root: Option<String>,
 }
 
+/// `value` as a JSON document with `schema_version`. An array needs a key around it.
 fn to_json(value: &impl Serialize) -> ToolResult {
-    serde_json::to_string_pretty(value).map_err(|e| e.to_string())
+    let document = dclean_app::json_document(value).map_err(|e| e.message)?;
+    serde_json::to_string_pretty(&document).map_err(|e| e.to_string())
 }
 
 /// Parses a plain string into a core enum, such as Safety, through its serde names.
@@ -186,14 +188,16 @@ impl Server {
         description = "List the global tool caches that exist on this machine (path, size in bytes, rule_id, safety, restore), largest first."
     )]
     async fn list_caches(&self) -> ToolResult {
-        self.call(App::list_caches).await
+        self.call(|app| Ok(json!({ "caches": app.list_caches()? })))
+            .await
     }
 
     #[tool(
         description = "List the cleanup rules, also the disabled ones: id, name, ecosystem, safety, kind, markers, dirs, paths, clean_cmd, restore, enabled, and what the last scan found."
     )]
     async fn list_rules(&self) -> ToolResult {
-        self.call(App::list_rules).await
+        self.call(|app| Ok(json!({ "rules": app.list_rules()? })))
+            .await
     }
 
     #[tool(
@@ -294,7 +298,8 @@ impl Server {
         description = "List the installed apps: id, name, version, path, source (bundle, desktop, flatpak, snap), and package."
     )]
     async fn list_apps(&self) -> ToolResult {
-        self.call(|app| Ok(app.list_apps())).await
+        self.call(|app| Ok(json!({ "apps": app.list_apps() })))
+            .await
     }
 
     #[tool(
@@ -322,7 +327,7 @@ impl Server {
                 })
                 .collect();
             let ids: Vec<u32> = app.start_jobs(requests).iter().map(|j| j.id).collect();
-            Ok(app.wait_jobs(&ids, |_| {}))
+            Ok(json!({ "jobs": app.wait_jobs(&ids, |_| {}) }))
         })
         .await
     }
@@ -434,6 +439,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_rules_is_a_versioned_document() {
+        let server = Server::new(Config::default(), temp_dir("list-rules"));
+        let reply = server.list_rules().await.unwrap();
+        let document: serde_json::Value = serde_json::from_str(&reply).unwrap();
+
+        assert_eq!(document["schema_version"], 1, "{reply}");
+        assert!(
+            document["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == "cargo"),
+            "{reply}"
+        );
+    }
+
+    #[tokio::test]
     async fn trash_refuses_when_off_or_not_a_candidate() {
         let dir = temp_dir("trash");
         std::fs::create_dir_all(dir.join("keep")).unwrap();
@@ -459,6 +481,7 @@ mod tests {
 
         assert!(reply.contains("not a candidate"));
         assert!(reply.contains(r#""freed": 0"#));
+        assert!(reply.contains(r#""schema_version": 1"#), "{reply}");
         assert!(still_there);
     }
 

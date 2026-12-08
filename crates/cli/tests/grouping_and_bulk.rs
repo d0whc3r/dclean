@@ -85,6 +85,7 @@ fn scan_supports_group_by_and_filters_in_json_and_text() {
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(json["schema_version"], 1, "{json}");
     let groups = json["groups"].as_array().expect("groups array in json");
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0]["count"], 2);
@@ -144,9 +145,18 @@ fn clean_dry_run_prefer_command_and_ignore() {
     let dry_out = text(&dry.stdout);
     assert!(dry.status.success(), "{dry_out}{}", text(&dry.stderr));
     let dry_json: serde_json::Value = serde_json::from_str(&dry_out).unwrap();
-    assert_eq!(dry_json["dry_run"], true);
-    let plan = dry_json["plan"].as_array().unwrap();
+    assert_eq!(dry_json["schema_version"], 1, "{dry_json}");
+    let plan = dry_json["items"].as_array().unwrap();
     assert_eq!(plan.len(), 2);
+    let total: u64 = plan.iter().map(|p| p["size"].as_u64().unwrap()).sum();
+    assert_eq!(dry_json["total_bytes"], total, "{dry_json}");
+    let mut fields: Vec<_> = plan[0].as_object().unwrap().keys().cloned().collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        ["action", "clean_cmd", "path", "rule_id", "safety", "size"],
+        "{dry_json}"
+    );
     assert!(
         plan.iter()
             .any(|p| p["rule_id"] == "cmd-art" && p["action"] == "command")
