@@ -7,11 +7,10 @@ import { SectionPending } from '@/features/shell/NoScan'
 import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { Cleanups } from './Cleanups'
-import { Excluded } from './Excluded'
 import { linkedEntries } from './linked'
 import { historyQuery } from './queries'
 
-/** The recorded cleanups, and the paths that dclean leaves alone. */
+/** The recorded cleanups. */
 export function History() {
   const entries = useQuery({ ...historyQuery, throwOnError: throwWhenEmpty }).data
   const search = useSearch({ from: '/history' })
@@ -28,10 +27,7 @@ export function History() {
           {search.q === undefined ? '' : ` of ${search.q}`} only.
         </LinkedFilter>
       )}
-      <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start gap-4 max-xl:grid-cols-1">
-        <Cleanups entries={linkedEntries(entries, search)} />
-        <Excluded />
-      </div>
+      <Cleanups entries={linkedEntries(entries, search)} />
     </section>
   )
 }

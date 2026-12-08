@@ -87,15 +87,15 @@ function count(n: number, kind: ExcludeKind): string {
   return n === 1 ? `1 ${noun}` : `${n} ${noun}s`
 }
 
-/** Removes the paths that one Protect or Ignore added, when no exclusion changed after it. */
-function useUndoExclusion() {
+/**
+ * Puts back the protected and ignored paths from before `change`, when no exclusion changed after
+ * it, and shows `done(change)`. It refreshes every query, so each view shows the paths.
+ */
+export function useUndoExclusion(done: (change: ExclusionChange) => string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (change: ExclusionChange) => api.undoExclusions(change),
-    onSuccess: (_result, { added, kind }) =>
-      toast(
-        `Undone: ${count(added.length, kind)} ${added.length === 1 ? 'is' : 'are'} no longer ${listName(kind)}. A rescan shows their candidates again.`,
-      ),
+    onSuccess: (_result, change) => toast(done(change)),
     onError: (error) => toast(`Undo did not run: ${error.message}`),
     onSettled: () => queryClient.invalidateQueries(),
   })
@@ -103,7 +103,10 @@ function useUndoExclusion() {
 
 /** Shows `text` with an Undo of the paths that `change` added, when it added any. */
 function useExclusionToast() {
-  const undo = useUndoExclusion()
+  const undo = useUndoExclusion(
+    ({ added, kind }) =>
+      `Undone: ${count(added.length, kind)} ${added.length === 1 ? 'is' : 'are'} no longer ${listName(kind)}. A rescan shows their candidates again.`,
+  )
   return (text: string, change: ExclusionChange) =>
     toast(
       text,

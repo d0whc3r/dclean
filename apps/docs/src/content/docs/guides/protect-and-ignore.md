@@ -21,6 +21,8 @@ In the inspector of the **Cleanup** tab:
 
 The UI writes the change to `config.toml`.
 
+The **Protected** tab lists every protected and ignored path with its scope and its state: present, missing, or on a volume that is not mounted. Filter the list by path, kind, or state. Add a path, edit it, remove it, or make a protected path ignored and back. Each change asks first, and its message has an Undo. dclean saves the real folder of a symlink. It refuses a path that names the folder of another saved path, that lies inside a protected folder, or that changed in another window since the list loaded. A removed path makes its items eligible again at the next scan; dclean starts no cleanup.
+
 ## In config.toml
 
 ```toml

@@ -17,8 +17,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use dclean_app::ipc::GuiState;
 use dclean_app::{
-    AnalysisFilter, App, AppError, Event, ExcludeKind, ExclusionChange, HistoryFilter, JobRequest,
-    MAX_EXPORT_BYTES,
+    AnalysisFilter, App, AppError, Event, ExcludeKind, Exclusion, ExclusionChange, HistoryFilter,
+    JobRequest, MAX_EXPORT_BYTES,
 };
 use dclean_core::{Config, McpConfig, Method, Rule};
 use serde::Deserialize;
@@ -304,6 +304,13 @@ struct ExcludeArgs {
 }
 
 #[derive(Deserialize)]
+struct EditExclusionArgs {
+    from: Option<Exclusion>,
+    to: Option<Exclusion>,
+    epoch: u64,
+}
+
+#[derive(Deserialize)]
 struct UndoExclusionsArgs {
     change: ExclusionChange,
 }
@@ -410,6 +417,11 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "exclude_paths" => {
             let a: ExcludeArgs = args(value)?;
             reply(app.exclude_paths(&a.paths, a.kind)?)
+        }
+        "list_exclusions" => reply(app.list_exclusions()),
+        "edit_exclusion" => {
+            let a: EditExclusionArgs = args(value)?;
+            reply(app.edit_exclusion(a.from.as_ref(), a.to.as_ref(), a.epoch)?)
         }
         "undo_exclusions" => {
             reply(app.undo_exclusions(&args::<UndoExclusionsArgs>(value)?.change)?)

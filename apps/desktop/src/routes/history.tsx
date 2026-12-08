@@ -4,7 +4,7 @@ import { History } from '@/features/history/History'
 import { historySearch } from '@/lib/links'
 
 export const Route = createFileRoute('/history')({
-  staticData: { section: { id: 'history', label: 'History', order: 7 } },
+  staticData: { section: { id: 'history', label: 'History', order: 8 } },
   validateSearch: historySearch,
   component: History,
 })

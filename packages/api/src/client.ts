@@ -19,7 +19,9 @@ import type {
   DuplicatesProgress,
   Event,
   ExcludeKind,
+  Exclusion,
   ExclusionChange,
+  ExclusionList,
   FolderList,
   GuiRequest,
   GuiState,
@@ -295,6 +297,9 @@ export const api = {
     call<Duplicates>('find_duplicates', { roots, references, minSize }),
   excludePaths: (paths: string[], kind: ExcludeKind) =>
     call<ExclusionChange>('exclude_paths', { paths, kind }),
+  listExclusions: () => call<ExclusionList>('list_exclusions'),
+  editExclusion: (from: Exclusion | null, to: Exclusion | null, epoch: number) =>
+    call<ExclusionChange>('edit_exclusion', { from, to, epoch }),
   undoExclusions: (change: ExclusionChange) => call<null>('undo_exclusions', { change }),
   setRuleEnabled: (id: string, enabled: boolean) => call<null>('set_rule_enabled', { id, enabled }),
   saveRule: (rule: Rule) => call<null>('save_rule', { rule }),

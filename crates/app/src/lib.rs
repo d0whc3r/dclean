@@ -5,6 +5,7 @@ mod apps;
 mod docker;
 mod duplicates;
 mod editor;
+mod exclusions;
 mod folders;
 mod gui_link;
 mod history;
@@ -40,6 +41,7 @@ pub use dclean_core::{
 };
 pub use docker::{DockerCategory, DockerKind, DockerState, DockerStorage, docker_storage};
 pub use editor::edit_in_editor;
+pub use exclusions::{Exclusion, ExclusionEntry, ExclusionList, PathState};
 pub use folders::{Folder, FolderList, list_folders};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
@@ -128,6 +130,9 @@ struct State {
     caches_measured: Option<u64>,
     /// Goes up at each change of `protected` or `ignored`, so an undo of an older change is refused.
     exclusions_epoch: u64,
+    /// `protected` and `ignored` before the change of `exclusions_epoch`, for `undo_exclusions`;
+    /// `None` before the first change.
+    exclusions_before: Option<(Vec<String>, Vec<String>)>,
     /// What the UI showed in its last report; `None` until a UI reports.
     ui: Option<GuiState>,
     /// Counts the reports of the UI.
@@ -360,6 +365,7 @@ impl App {
                 cache_epoch: 0,
                 caches_measured: None,
                 exclusions_epoch: 0,
+                exclusions_before: None,
                 ui: None,
                 ui_reports: 0,
                 rules: None,
@@ -1025,7 +1031,8 @@ impl App {
     }
 
     /// Adds `paths` to `protected` or `ignored` in config.toml in one write, drops the candidates
-    /// they exclude, and returns the paths that were not listed yet.
+    /// they exclude, and returns the paths that were not listed yet. Each new path passes the
+    /// checks of [`App::edit_exclusion`]; a refused path fails the call with nothing changed.
     pub fn exclude_paths(
         &self,
         paths: &[String],
@@ -1033,55 +1040,49 @@ impl App {
     ) -> Result<ExclusionChange, AppError> {
         let _write = self.lock_config_write();
         let mut config = self.lock().config.clone();
-        let list = exclusion_list(&mut config, kind);
         let mut added = Vec::new();
         for path in paths {
-            if !list.contains(path) {
-                list.push(path.clone());
-                added.push(path.clone());
+            let list = exclusion_list(&mut config, kind);
+            if list.contains(path) || list.contains(&exclusions::saved_form(path)) {
+                continue;
             }
+            let entry = Exclusion {
+                path: path.clone(),
+                kind,
+            };
+            let saved = exclusions::check_exclusion(&config, &entry)?;
+            exclusion_list(&mut config, kind).push(saved.clone());
+            added.push(saved);
         }
-        let rules = sourced_rules(&self.0.dir.join("rules.d"), &config.rules)?;
-        config.save_to(&self.0.dir)?;
-        let (state, epoch) = {
-            let mut st = self.lock();
-            st.found.retain(|c| !config.is_excluded(&c.path));
-            st.caches.retain(|c| !config.is_excluded(&c.path));
-            st.config = config;
-            st.rules = Some(rules);
-            st.cache_epoch += 1;
-            // A re-addition of a listed path counts as a change too, so it makes an older undo stale.
-            st.exclusions_epoch += 1;
-            st.update_summary();
-            (st.app_state(), st.exclusions_epoch)
-        };
-        (self.0.emit)(Event::StateUpdated(state));
+        // A re-addition of a listed path counts as a change too, so it makes an older undo stale.
+        let epoch = self.commit_exclusions(config)?;
         Ok(ExclusionChange { kind, added, epoch })
     }
 
-    /// Removes the paths that `change` added, when no exclusion changed after it. The candidates
-    /// of those paths come back at the next scan; the caches at the next `list_caches`.
+    /// Puts back `protected` and `ignored` as they were before `change`, when no exclusion changed
+    /// after it. The candidates of a path it removes come back at the next scan; the caches at the
+    /// next `list_caches`.
     pub fn undo_exclusions(&self, change: &ExclusionChange) -> Result<(), AppError> {
         let _write = self.lock_config_write();
-        let mut config = {
+        let config = {
             let st = self.lock();
             if st.exclusions_epoch != change.epoch {
                 return Err(AppError::new(
                     "the ignored and protected paths changed after this action, so it cannot be undone; nothing changed",
                 ));
             }
-            st.config.clone()
+            let Some((protected, ignored)) = st.exclusions_before.clone() else {
+                return Err(AppError::new(
+                    "the protected and ignored paths did not change yet, so there is nothing to undo",
+                ));
+            };
+            Config {
+                protected,
+                ignored,
+                ..st.config.clone()
+            }
         };
-        exclusion_list(&mut config, change.kind).retain(|p| !change.added.contains(p));
-        config.save_to(&self.0.dir)?;
-        let state = {
-            let mut st = self.lock();
-            st.config = config;
-            st.cache_epoch += 1;
-            st.exclusions_epoch += 1;
-            st.app_state()
-        };
-        (self.0.emit)(Event::StateUpdated(state));
+        self.commit_exclusions(config)?;
         Ok(())
     }
 

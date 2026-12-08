@@ -27,6 +27,8 @@ export const commands = {
 	orphanLeftovers: (options?: InvokeOptions) => typedError<OrphanReport, AppError>(__TAURI_INVOKE("orphan_leftovers", undefined, options)),
 	findDuplicates: (roots: string[], references: string[], minSize: number | null, options?: InvokeOptions) => typedError<Duplicates, AppError>(__TAURI_INVOKE("find_duplicates", { roots, references, minSize }, options)),
 	excludePaths: (paths: string[], kind: ExcludeKind, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("exclude_paths", { paths, kind }, options)),
+	listExclusions: (options?: InvokeOptions) => typedError<ExclusionList, AppError>(__TAURI_INVOKE("list_exclusions", undefined, options)),
+	editExclusion: (from: Exclusion | null, to: Exclusion | null, epoch: number, options?: InvokeOptions) => typedError<ExclusionChange, AppError>(__TAURI_INVOKE("edit_exclusion", { from, to, epoch }, options)),
 	undoExclusions: (change: ExclusionChange, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("undo_exclusions", { change }, options)),
 	setRuleEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_rule_enabled", { id, enabled }, options)),
 	saveRule: (rule: Rule, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("save_rule", { rule }, options)),
@@ -461,12 +463,39 @@ export type Event = { type: "scan_progress"; data: ScanProgress } |
 
 export type ExcludeKind = "protect" | "ignore";
 
-/**  What one Protect or Ignore added. `undo_exclusions` takes it back. */
+/**  One saved path of `protected` or `ignored`. */
+export type Exclusion = {
+	path: string,
+	kind: ExcludeKind,
+};
+
+/**
+ *  What one `exclude_paths` or `edit_exclusion` call added. `undo_exclusions` puts back the
+ *  `protected` and `ignored` lists from before that call.
+ */
 export type ExclusionChange = {
 	kind: ExcludeKind,
 	/**  The paths that the action added; a path that was already listed is not here. */
 	added: string[],
 	/**  The `exclusions_epoch` right after the action; an undo needs it unchanged. */
+	epoch: number,
+};
+
+/**  A saved path in `list_exclusions`. */
+export type ExclusionEntry = {
+	path: string,
+	kind: ExcludeKind,
+	/**  True for a protected path: it covers the path and everything inside. An ignored path covers itself only. */
+	recursive: boolean,
+	state: PathState,
+	/**  The other protected path that already covers this one, when there is one. */
+	covered_by: string | null,
+};
+
+export type ExclusionList = {
+	/**  The protected paths, then the ignored paths, each in the order of config.toml. */
+	entries: ExclusionEntry[],
+	/**  The `exclusions_epoch` of this list; `edit_exclusion` needs it unchanged. */
 	epoch: number,
 };
 
@@ -751,6 +780,14 @@ export type PathCrumb = {
 	node: number,
 	name: string,
 };
+
+/**  Where a saved path is now. */
+export type PathState = "present" | "missing" | 
+/**
+ *  The path is missing, and its nearest existing folder is a mount folder (`/Volumes`,
+ *  `/media`, `/media/<user>`, `/run/media/<user>`, or `/mnt`): its volume is not mounted.
+ */
+"unmounted";
 
 /**  The dry run of an uninstall: what [`uninstall`] can move to the Trash. */
 export type Plan = {

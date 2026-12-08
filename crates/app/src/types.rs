@@ -278,7 +278,8 @@ pub enum ExcludeKind {
     Ignore,
 }
 
-/// What one Protect or Ignore added. `undo_exclusions` takes it back.
+/// What one `exclude_paths` or `edit_exclusion` call added. `undo_exclusions` puts back the
+/// `protected` and `ignored` lists from before that call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ExclusionChange {
     pub kind: ExcludeKind,
