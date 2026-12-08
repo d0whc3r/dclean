@@ -9,7 +9,7 @@ import { formatBytes, formatCount } from '@/lib/format'
 
 import { appColumns } from './app-columns'
 import { AppFilters } from './AppFilters'
-import type { AppFilter, AppRow } from './filters'
+import { appFilterActive, DEFAULT_APP_FILTER, type AppFilter, type AppRow } from './filters'
 
 const SORT_BY_TOTAL = [{ id: 'total', desc: true }]
 
@@ -45,8 +45,14 @@ export function AppTable({
   const total = shown.reduce((sum, row) => sum + (row.original.total ?? 0), 0)
   return (
     <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
-      <TableToolbar model={model} label="Filter by name, id, kind, or path" />
-      <AppFilters filter={filter} onChange={onFilter} />
+      <TableToolbar
+        model={model}
+        label="Filter by name, id, kind, or path"
+        active={appFilterActive(filter)}
+        onClearAll={() => onFilter(DEFAULT_APP_FILTER)}
+      >
+        <AppFilters filter={filter} onChange={onFilter} />
+      </TableToolbar>
       <p role="status" className="text-muted-foreground">
         <span className="measured text-foreground">{formatCount(shown.length)}</span>{' '}
         {shown.length === 1 ? 'app' : 'apps'},{' '}

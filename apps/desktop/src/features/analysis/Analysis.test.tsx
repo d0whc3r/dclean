@@ -18,6 +18,13 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const MIB = 1024 * 1024
 
+function click(element: Element | null | undefined) {
+  if (!(element instanceof HTMLElement)) {
+    throw new TypeError('no result filter')
+  }
+  act(() => element.click())
+}
+
 const DATA: Data = {
   freed_bytes: 700 * MIB,
   cleanups: 3,
@@ -118,16 +125,9 @@ it('shows each metric with a text equivalent and sends the filters', async () =>
   expect(hrefs).toContain('/rules?q=node')
   expect(hrefs).toContain('/history?q=node&failed=true')
 
-  act(() => {
-    const select = [...host.querySelectorAll('select')].find((s) =>
-      s.textContent.includes('All results'),
-    )
-    if (select === undefined) {
-      throw new Error('no result filter')
-    }
-    select.value = 'failed'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  click(host.querySelector('[role="combobox"][aria-label="Result"]'))
+  await settle()
+  click([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === 'Failed'))
   await settle()
 
   expect(bodies.at(-1)).toContain('"ok":false')

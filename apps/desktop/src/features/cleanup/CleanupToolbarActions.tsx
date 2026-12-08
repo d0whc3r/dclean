@@ -7,23 +7,16 @@ import {
   PopoverTrigger,
 } from '@dclean/ui/components/popover'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@dclean/ui/components/select'
-import {
   CheckSquare,
   ChevronsDownUp,
   ChevronsUpDown,
-  Layers,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react'
 
 import { ColumnsMenu } from '@/components/data-table/ColumnsMenu'
 import type { DataTableModel } from '@/components/data-table/useDataTable'
+import { Choice } from '@/components/filters/FilterSelect'
 import { formatCount } from '@/lib/format'
 
 import { GROUP_OPTIONS, type GroupBy, type SelectionPreset } from './grouping'
@@ -123,27 +116,7 @@ export function CleanupToolbarActions({
   'use no memo'
   return (
     <>
-      <Select
-        items={GROUP_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-        value={groupBy}
-        onValueChange={(value) => {
-          if (value !== null) {
-            onGroupByChange(value)
-          }
-        }}
-      >
-        <SelectTrigger aria-label="Group by">
-          <Layers aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {GROUP_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <Choice label="Group by" value={groupBy} options={GROUP_OPTIONS} onChange={onGroupByChange} />
       {groupBy !== 'flat' && hasGroups && (
         <Button
           variant="outline"

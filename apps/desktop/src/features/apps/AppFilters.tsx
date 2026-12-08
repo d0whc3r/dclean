@@ -1,18 +1,19 @@
 import type { Scope, Source } from '@dclean/api'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@dclean/ui/components/select'
 import { Toggle } from '@dclean/ui/components/toggle'
 
+import { FilterItem } from '@/components/filters/FilterBar'
+import { FilterSelect } from '@/components/filters/FilterSelect'
 import { MIN_SIZES } from '@/features/cleanup/filters'
 
-import { SCOPE_LABEL, SOURCE_LABEL, type AppFilter } from './filters'
+import {
+  DEFAULT_APP_FILTER,
+  SCOPE_LABEL,
+  SCOPES,
+  scopesChanged,
+  SOURCE_LABEL,
+  type AppFilter,
+} from './filters'
 
-const SCOPES: readonly Scope[] = ['user', 'root', 'system']
 const KINDS = [
   { value: '', label: 'All kinds' },
   ...(
@@ -22,8 +23,9 @@ const KINDS = [
     label: SOURCE_LABEL[value],
   })),
 ] satisfies { value: Source | ''; label: string }[]
+const SIZES = MIN_SIZES.map((size) => ({ value: size.bytes, label: size.label }))
 
-/** The scope chips, the kind, and the minimum size of the Apps table. */
+/** The scope chips, the kind, and the minimum size of the Apps table, in its `FilterBar`. */
 export function AppFilters({
   filter,
   onChange,
@@ -39,57 +41,40 @@ export function AppFilters({
         : [...filter.scopes, scope],
     })
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label="Scope" className="inline-flex gap-1">
-        {SCOPES.map((scope) => (
-          <Toggle
-            key={scope}
-            variant="outline"
-            size="sm"
-            pressed={filter.scopes.includes(scope)}
-            onPressedChange={() => toggle(scope)}
-          >
-            {scope === 'system' ? 'System (protected)' : SCOPE_LABEL[scope]}
-          </Toggle>
-        ))}
-      </div>
-      <Select
-        items={KINDS}
+    <>
+      <FilterItem
+        label="Scope"
+        active={scopesChanged(filter)}
+        onClear={() => onChange({ ...filter, scopes: DEFAULT_APP_FILTER.scopes })}
+      >
+        <div role="group" aria-label="Scope" className="inline-flex gap-1 pe-7">
+          {SCOPES.map((scope) => (
+            <Toggle
+              key={scope}
+              variant="outline"
+              size="sm"
+              pressed={filter.scopes.includes(scope)}
+              onPressedChange={() => toggle(scope)}
+            >
+              {scope === 'system' ? 'System (protected)' : SCOPE_LABEL[scope]}
+            </Toggle>
+          ))}
+        </div>
+      </FilterItem>
+      <FilterSelect
+        label="Kind"
         value={filter.kind}
-        onValueChange={(kind) => {
-          const picked = KINDS.find((option) => option.value === kind)
-          if (picked !== undefined) {
-            onChange({ ...filter, kind: picked.value })
-          }
-        }}
-      >
-        <SelectTrigger aria-label="Kind" size="sm">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {KINDS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select
-        items={MIN_SIZES.map((size) => ({ value: size.bytes, label: size.label }))}
+        clearValue=""
+        options={KINDS}
+        onChange={(kind) => onChange({ ...filter, kind })}
+      />
+      <FilterSelect
+        label="Minimum size"
         value={filter.minBytes}
-        onValueChange={(bytes) => onChange({ ...filter, minBytes: bytes ?? 0 })}
-      >
-        <SelectTrigger aria-label="Minimum size" size="sm">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {MIN_SIZES.map((size) => (
-            <SelectItem key={size.bytes} value={size.bytes}>
-              {size.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+        clearValue={0}
+        options={SIZES}
+        onChange={(minBytes) => onChange({ ...filter, minBytes })}
+      />
+    </>
   )
 }

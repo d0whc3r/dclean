@@ -32,6 +32,7 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
   return (
     <>
       <CleanupFilters
+        onClearAll={onClearFilters}
         model={ws.model}
         groupBy={ws.groupBy}
         onGroupByChange={ws.onGroupByChange}

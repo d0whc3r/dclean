@@ -54,9 +54,10 @@ function Group({
   )
 }
 
-/** The groups of duplicate files, a selection of the copies to move, and Move to Trash. */
+/** The groups of duplicate files, a search by path, a selection of the copies to move, and Move to Trash. */
 export function DuplicateGroups({ found }: { found: Duplicates }) {
   const [selection, setSelection] = useState(defaultSelection)
+  const [query, setQuery] = useState('')
   if (found.groups.length === 0) {
     return (
       <Card className="p-4 text-sm text-muted-foreground">
@@ -65,15 +66,25 @@ export function DuplicateGroups({ found }: { found: Duplicates }) {
       </Card>
     )
   }
+  const q = query.trim().toLowerCase()
+  const shown = found.groups.filter((group) =>
+    group.files.some(({ path }) => path.toLowerCase().includes(q)),
+  )
   return (
     <Card role="region" aria-label="Duplicate groups" className="grid gap-2 p-4">
       <DuplicateActions
         found={found}
         selection={selection}
         onStarted={() => setSelection(defaultSelection())}
+        query={query}
+        onQuery={setQuery}
+        shown={shown.length}
       />
+      {shown.length === 0 && (
+        <p className="text-sm text-muted-foreground">No duplicate group matches the search.</p>
+      )}
       <ul>
-        {found.groups.slice(0, 200).map((group) => (
+        {shown.slice(0, 200).map((group) => (
           <Group
             key={group.hash}
             group={group}

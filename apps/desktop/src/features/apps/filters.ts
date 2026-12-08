@@ -18,10 +18,24 @@ export interface AppFilter {
 /** System apps stay hidden until the user shows them. */
 export const DEFAULT_APP_FILTER: AppFilter = { scopes: ['user', 'root'], kind: '', minBytes: 0 }
 
+export const SCOPES: readonly Scope[] = ['user', 'root', 'system']
+
 export const SCOPE_LABEL: Record<Scope, string> = {
   user: 'User',
   root: 'Admin',
   system: 'System',
+}
+
+/** Whether the scopes of `filter` differ from the default scopes. */
+export function scopesChanged(filter: AppFilter): boolean {
+  return SCOPES.some(
+    (scope) => filter.scopes.includes(scope) !== DEFAULT_APP_FILTER.scopes.includes(scope),
+  )
+}
+
+/** Whether `filter` differs from the default filter of the Apps table. */
+export function appFilterActive(filter: AppFilter): boolean {
+  return filter.kind !== '' || filter.minBytes !== 0 || scopesChanged(filter)
 }
 
 export const SOURCE_LABEL: Record<Source, string> = {

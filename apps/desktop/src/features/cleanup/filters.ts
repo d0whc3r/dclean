@@ -16,9 +16,11 @@ export const FILTER_COLUMN = { safety: 'safety', ecosystem: 'rule', minBytes: 's
 const LEVELS: readonly Safety[] = ['safe', 'caution', 'dangerous']
 
 /** Dangerous items stay hidden until the user shows them. */
+export const DEFAULT_SAFETY: readonly Safety[] = ['safe', 'caution']
+
 export const DEFAULT_FILTERS: CleanupFilters = {
   globalFilter: '',
-  columnFilters: [{ id: FILTER_COLUMN.safety, value: ['safe', 'caution'] }],
+  columnFilters: [{ id: FILTER_COLUMN.safety, value: DEFAULT_SAFETY }],
 }
 
 const MIB = 1024 ** 2

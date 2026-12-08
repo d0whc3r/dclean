@@ -6,7 +6,7 @@ import { useState } from 'react'
 
 import { formatCount } from '@/lib/format'
 
-import { filterRules, type RuleFilter } from './filters'
+import { filterRules, NO_FILTER, type RuleFilter } from './filters'
 import type { OnEdit } from './RuleActions'
 import { RuleFilters } from './RuleFilters'
 import { RuleTable, type Selection } from './RuleTable'
@@ -26,7 +26,7 @@ function TabLabel({ label, count }: { label: string; count: number }) {
 
 /**
  * The rules in one card: a tab of the rules that found something on this machine, a tab of the
- * other rules, and the filters. It opens on the found rules when there are any.
+ * other rules, each with the filters. It opens on the found rules when there are any.
  */
 export function RuleTabs({
   rules,
@@ -41,12 +41,16 @@ export function RuleTabs({
   onFilter: (filter: RuleFilter) => void
   onEdit: OnEdit
 }) {
-  const [group, setGroup] = useState<Group>(() =>
-    rules.some((rule) => rule.found_count > 0) ? 'found' : 'other',
-  )
+  const anyFound = rules.some((rule) => rule.found_count > 0)
+  const [group, setGroup] = useState<Group>(anyFound ? 'found' : 'other')
   const shown = filterRules(rules, filter)
   const found = shown.filter((rule) => rule.found_count > 0)
   const other = shown.filter((rule) => rule.found_count === 0)
+  const filters = {
+    filters: <RuleFilters rules={rules} filter={filter} onChange={onFilter} />,
+    filtersActive: Object.values(filter).some((value) => value !== ''),
+    onClearFilters: () => onFilter(NO_FILTER),
+  }
 
   return (
     <Card className="gap-0 p-0">
@@ -60,13 +64,10 @@ export function RuleTabs({
               <TabLabel label="Other rules" count={other.length} />
             </TabsTrigger>
           </TabsList>
-          <div className="ms-auto">
-            <RuleFilters rules={rules} filter={filter} onChange={onFilter} />
-          </div>
         </div>
         <TabsContent value="found" className="p-4">
-          {found.length > 0 ? (
-            <RuleTable rules={found} {...{ onEdit, selection, onSelection }} />
+          {anyFound ? (
+            <RuleTable rules={found} {...{ onEdit, selection, onSelection, ...filters }} />
           ) : (
             <p className="m-0 text-muted-foreground">
               No rule found anything yet. Scan a folder, or open Tool caches to measure the caches.
@@ -74,7 +75,7 @@ export function RuleTabs({
           )}
         </TabsContent>
         <TabsContent value="other" className="p-4">
-          <RuleTable rules={other} {...{ onEdit, selection, onSelection }} />
+          <RuleTable rules={other} {...{ onEdit, selection, onSelection, ...filters }} />
         </TabsContent>
       </Tabs>
     </Card>

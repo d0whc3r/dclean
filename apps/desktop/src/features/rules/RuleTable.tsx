@@ -1,6 +1,6 @@
 import type { RuleView } from '@dclean/api'
 import type { OnChangeFn, RowSelectionState } from '@tanstack/react-table'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 
 import { DataTable } from '@/components/data-table/DataTable'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
@@ -18,16 +18,26 @@ export interface Selection {
   onSelection: OnChangeFn<RowSelectionState>
 }
 
+/** The rule filters of the toolbar, shared by the tables of both tabs. */
+export interface Filters {
+  filters: ReactNode
+  filtersActive: boolean
+  onClearFilters: () => void
+}
+
 /**
  * The table of rules, with a check box that selects each rule for export, a switch that turns
- * each rule on or off, and its search and column menu.
+ * each rule on or off, and its filter bar.
  */
 export function RuleTable({
   rules,
   onEdit,
   selection,
   onSelection,
-}: Selection & { rules: RuleView[]; onEdit: OnEdit }) {
+  filters,
+  filtersActive,
+  onClearFilters,
+}: Selection & Filters & { rules: RuleView[]; onEdit: OnEdit }) {
   'use no memo'
   const { mutate } = useSetRuleEnabled()
   const columns = useMemo(
@@ -44,7 +54,14 @@ export function RuleTable({
   })
   return (
     <div className="grid gap-3">
-      <TableToolbar model={model} label="Filter by rule, path, or command" />
+      <TableToolbar
+        model={model}
+        label="Filter by rule, path, or command"
+        active={filtersActive}
+        onClearAll={onClearFilters}
+      >
+        {filters}
+      </TableToolbar>
       <DataTable label="Rules" model={model} rowHeight={44} />
     </div>
   )
