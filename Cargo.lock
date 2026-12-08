@@ -957,6 +957,7 @@ dependencies = [
  "dclean-mcp",
  "dclean-server",
  "dclean-tui",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

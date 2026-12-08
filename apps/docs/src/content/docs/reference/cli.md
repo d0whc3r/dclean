@@ -24,6 +24,8 @@ Commands:
   df          Show the total, used, free, used %, and reclaimable space of the volume of a folder
   diff        Compare the newest scan of a folder with the scan before it: the total, the cleanable bytes, and the cleanable bytes of each ecosystem and project
   alerts      List the growth alert rules of config.toml, or check them against the scan history. An alert only reports growth: it never cleans
+  report      Scan a folder and print a read-only storage report: the totals, the biggest entries, and the cleanable artifacts. It never cleans
+  schedule    Run `dclean report` on a daily or weekly schedule with launchd (macOS) or a systemd user timer (Linux), as the current user. A schedule never cleans
   mcp         Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config
   web         Serve the dclean UI on 127.0.0.1 and open it in the browser
   tui         Open the terminal UI: the tabs of the desktop app and a jobs panel. Scans the folder first
@@ -445,6 +447,127 @@ Arguments:
 
 Options:
       --json
+  -h, --help  Print help
+```
+
+### `dclean report`
+
+```text
+Scan a folder and print a read-only storage report: the totals, the biggest entries, and the cleanable artifacts. It never cleans
+
+Usage: dclean report [OPTIONS] [ROOT]
+
+Arguments:
+  [ROOT]  Folder to scan. Defaults to the start folder of `dclean scan`
+
+Options:
+      --json           Print the report as JSON
+      --output <FILE>  Write the report to this file (mode 0600) instead of stdout
+  -h, --help           Print help
+```
+
+### `dclean schedule`
+
+```text
+Run `dclean report` on a daily or weekly schedule with launchd (macOS) or a systemd user timer (Linux), as the current user. A schedule never cleans
+
+Usage: dclean schedule <COMMAND>
+
+Commands:
+  add     Add a schedule and register it with launchd (macOS) or a systemd user timer (Linux)
+  list    List the schedules with the health of each one and its last run
+  pause   Stop the runs of a schedule and keep its files
+  resume  Start the runs of a paused schedule again
+  remove  Unregister a schedule and delete its unit, spec, status, lock, and report
+  run     Scan now, write the report, and record the status. The scheduler runs this command
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean schedule add`
+
+```text
+Add a schedule and register it with launchd (macOS) or a systemd user timer (Linux)
+
+Usage: dclean schedule add [OPTIONS] --every <EVERY> <NAME> [ROOT]
+
+Arguments:
+  <NAME>
+  [ROOT]  Folder to scan. Defaults to the start folder of `dclean scan`
+
+Options:
+      --every <EVERY>  [possible values: daily, weekly]
+      --at <AT>        Local time of the run, HH:MM. A weekly report runs on Monday [default: 09:00]
+  -h, --help           Print help
+```
+
+#### `dclean schedule list`
+
+```text
+List the schedules with the health of each one and its last run
+
+Usage: dclean schedule list [OPTIONS]
+
+Options:
+      --json
+  -h, --help  Print help
+```
+
+#### `dclean schedule pause`
+
+```text
+Stop the runs of a schedule and keep its files
+
+Usage: dclean schedule pause <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean schedule resume`
+
+```text
+Start the runs of a paused schedule again
+
+Usage: dclean schedule resume <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean schedule remove`
+
+```text
+Unregister a schedule and delete its unit, spec, status, lock, and report
+
+Usage: dclean schedule remove <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+  -h, --help  Print help
+```
+
+#### `dclean schedule run`
+
+```text
+Scan now, write the report, and record the status. The scheduler runs this command
+
+Usage: dclean schedule run <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
   -h, --help  Print help
 ```
 

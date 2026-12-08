@@ -19,6 +19,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 - [HTTP transport](#http-transport)
 - [MCP link](#mcp-link)
 - [JSON documents](#json-documents)
+  - [Storage reports](#storage-reports)
 - [Exit codes](#exit-codes)
 - [Errors](#errors)
 
@@ -204,6 +205,24 @@ A cleanup uses two documents, in the same types for every interface:
 With `--group-by`, both documents also have `groups`.
 
 A run prints at most one document. When a command fails with `--json`, the CLI prints `{ schema_version, "error": { message } }` on stdout, prints nothing on stderr, and exits with 1. A cleanup that fails for some items prints only its `CleanReport`, with `failed` above 0, and no `error` document. A scan that Ctrl-C stops prints no document. The `error` document is part of version 1.
+
+### Storage reports
+
+`dclean report [ROOT] --json` and `dclean schedule run NAME` write one report document. The CLI builds it from `App::scan`, `App::list_children`, and `App::list_candidates`; it is not an operation of `dclean-app`, and the UI and the MCP server do not have it.
+
+- `Report { schema_version, schedule: string | null, root, started_at, ended_at, total_bytes, entries, cleanable_bytes, unreadable, partial: boolean, top: ReportEntry[], candidates: ReportCandidates }`. `root` starts with `~` when it is in the home folder. `started_at` and `ended_at` are RFC 3339 in UTC. `partial` is `true` when `unreadable` is above 0; the scan still exits with 0, so a script reads `"partial": true` before it trusts the totals.
+- `ReportEntry { name, size, is_dir }`: the 10 largest entries of the root, by name only.
+- `ReportCandidates { count, bytes, by_ecosystem: { [ecosystem]: bytes }, top: ReportCandidate[] }` and `ReportCandidate { path, size, rule_id, safety }`: `path` is relative to the root, and `top` holds the 10 largest. A candidate outside the root is not counted.
+
+The report redacts these fields: it has no unreadable path (only their count), no entry of the root that could not be read, no `clean_cmd`, `docs_url`, `restore`, `marker`, or project path, no environment variable, and no file content. With `--output FILE`, the same bytes go to a temporary file in the folder of FILE, which is then renamed to FILE with mode 0600, and stdout is empty. A failed scan or write exits with 1 and the `error` document, and leaves no file.
+
+`dclean schedule list --json` prints `{ schema_version, schedules: ScheduleView[] }`:
+
+- `ScheduleView { name, root, every: 'daily' | 'weekly', at: 'HH:MM', paused: boolean, created_at, health, last_run: ScheduleStatus | null }`.
+- `ScheduleStatus { schema_version, schedule, started_at, ended_at: string | null, exit_code: number | null, error: string | null, partial: boolean, report: string | null }`: the file `schedules/NAME.status.json`. A run writes it when it starts, with `ended_at` and `exit_code` at `null`, and again when it ends. `report` is the path of `reports/NAME.json`.
+- `health` is the first of these that applies: `paused`; `running` (a run holds `schedules/NAME.lock`); `interrupted` (the last run has no `ended_at` and no run holds the lock); `failed` (`exit_code` is not 0); `missed` (the last start, or the creation when no run started, is older than the period plus one hour); `partial`; `never` (no run yet); `ok`.
+
+`dclean schedule run NAME` prints nothing when it works. When it fails, it prints the `error` document on stderr and exits with 1. A run that starts while another run of the same schedule holds the lock fails with "a run of NAME is still running" and does not change the status or the report. The schedule commands refuse to run as root.
 
 ## Exit codes
 

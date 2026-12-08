@@ -1118,7 +1118,7 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
 }
 
 /// Formats a time as RFC 3339 in UTC, for example "2026-12-07T10:00:00Z".
-fn rfc3339(time: SystemTime) -> String {
+pub fn rfc3339(time: SystemTime) -> String {
     let secs = time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (days, rest) = (secs / 86_400, secs % 86_400);
     // Days to a civil date: http://howardhinnant.github.io/date_algorithms.html#civil_from_days

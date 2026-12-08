@@ -4,7 +4,9 @@ mod apps;
 mod cleanup;
 mod duplicates;
 mod jobs;
+mod report;
 mod rules;
+mod schedule;
 mod trash;
 mod update;
 
@@ -155,6 +157,15 @@ enum Command {
     Alerts {
         #[command(subcommand)]
         action: alerts::AlertsAction,
+    },
+    /// Scan a folder and print a read-only storage report: the totals, the biggest entries, and
+    /// the cleanable artifacts. It never cleans.
+    Report(report::ReportArgs),
+    /// Run `dclean report` on a daily or weekly schedule with launchd (macOS) or a systemd user
+    /// timer (Linux), as the current user. A schedule never cleans.
+    Schedule {
+        #[command(subcommand)]
+        action: schedule::ScheduleAction,
     },
     /// Run the MCP server on stdin and stdout. Needs `[mcp] enabled = true` in the config.
     Mcp,
@@ -874,6 +885,8 @@ fn run(cli: Cli) -> Result<()> {
             print!("{}", format_scan_diff(&diff));
         }
         Command::Alerts { action } => alerts::run(&app, &config, &dir, action)?,
+        Command::Report(args) => report::run(&app, args)?,
+        Command::Schedule { action } => schedule::run(&app, &config, &dir, action)?,
         Command::Mcp => dclean_mcp::run(config, dir)?,
         Command::Web { port, no_open } => dclean_server::run(config, dir, port, |url| {
             println!("dclean web: {url}");
