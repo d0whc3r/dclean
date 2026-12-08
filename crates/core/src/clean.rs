@@ -376,9 +376,70 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    const VIRTUALIZATION_RULE_IDS: [&str; 8] = [
+        "virtualbox-vms",
+        "vmware-fusion-vms",
+        "parallels-vms",
+        "libvirt-images",
+        "incus-data",
+        "lxd-data",
+        "finch-vm",
+        "rancher-desktop",
+    ];
+
+    #[test]
+    fn builtin_virtualization_rules() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-vm-paths-{}", std::process::id()));
+        for id in VIRTUALIZATION_RULE_IDS {
+            let mut rule = rule(id);
+            rule.validate().unwrap();
+            assert!(!rule.is_project_rule(), "{id}");
+            for pattern in &mut rule.paths {
+                let relative = pattern.trim_start_matches("~/").trim_start_matches('/');
+                *pattern = dir.join(relative).display().to_string();
+                let candidate_path = PathBuf::from(pattern.replace('*', "example"));
+                fs::create_dir_all(&candidate_path).unwrap();
+                fs::write(candidate_path.join("disk.img"), [1_u8; 8192]).unwrap();
+            }
+
+            let candidates = cache_candidates(std::slice::from_ref(&rule), &Config::default());
+            assert_eq!(candidates.len(), rule.paths.len(), "{id}");
+            assert!(
+                candidates.iter().all(|c| c.rule_id == id && c.size > 0),
+                "{id}"
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn virtualization_data_is_report_only() {
+        let dir = std::env::temp_dir().join(format!("dclean-vm-report-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for id in VIRTUALIZATION_RULE_IDS {
+            let rule = rule(id);
+            assert!(!rule.enabled, "{id}");
+            assert_eq!(rule.safety, Safety::Dangerous, "{id}");
+            assert!(rule.clean_cmd.is_none(), "{id}");
+            let candidate = Candidate::new(dir.clone(), 0, &rule, None).unwrap();
+            for method in [Method::Trash, Method::Delete] {
+                let error = clean(&candidate, method).unwrap_err();
+                assert!(error.to_string().contains("cleans only with its command"));
+            }
+            assert!(dir.is_dir(), "{id}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_cache_file_is_a_candidate_but_never_a_symlink_or_a_replaced_file() {
-        let dir = std::env::temp_dir().join(format!("dclean-file-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-file-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("logs.sqlite"), vec![1u8; 8192]).unwrap();

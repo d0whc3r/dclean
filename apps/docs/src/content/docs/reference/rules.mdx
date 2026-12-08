@@ -19,7 +19,7 @@ A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rule
 | `safety` | string | yes | `safe`, `caution`, or `dangerous`. Read [the safety model](/dclean/concepts/safety/). |
 | `markers` | list of strings | project rule | Names of entries next to the artifact. `*.ext` matches a name ending. |
 | `dirs` | list of strings | project rule | Names of the artifact folders. |
-| `paths` | list of strings | global rule | Cache folders or files. `~/` is the home folder. A `*` in a path component matches the names of one folder level, for example `~/.gemini/tmp/*/checkpoints`. dclean skips paths that do not exist and never takes a symlink. |
+| `paths` | list of strings | global rule | Cache folders or files. See [custom paths and globs](#custom-paths-and-globs) for supported roots and matching. |
 | `keep_newest` | integer | no | For each path, the N newest matches by modification time are not candidates, for example the installed version of a tool. A path can end in a bare `*` only with `keep_newest`. The default is `0`. |
 | `clean_cmd` | string | no | The official clean command of the tool, for example `cargo clean`. |
 | `docs_url` | string | no | The official page of the tool that documents `clean_cmd`. It must start with `https://`. The inspector opens it, and every built-in rule with a `clean_cmd` has one. |
@@ -31,6 +31,14 @@ A rule with `markers` is a project rule. A rule without `markers` is a global ru
 ## Order of the rule files
 
 dclean reads the built-in rules first, then each `*.toml` file of `rules.d` in name order. A rule with the id of an earlier rule replaces the whole earlier rule. Then dclean drops the rules with `enabled = false` and the ids in `[rules] disabled` of `config.toml`.
+
+### Custom paths and globs
+
+Use an absolute path, `~/`, or one of the prefixes `$XDG_CACHE_HOME/`, `$XDG_CONFIG_HOME/`, and `$XDG_DATA_HOME/`. dclean uses the corresponding absolute environment value. When a value is unset, empty, or relative, it uses `~/.cache`, `~/.config`, or `~/.local/share`, respectively. Other variable names cannot be used as path roots.
+
+A `*` matches within one path component. For example, `~/ide-data/vscode-*/CachedData` matches a cache inside each profile directory whose name starts with `vscode-`. dclean skips missing paths and paths with symlink components. Use the actual target path for a directory you relocated. Recursive `**` and parent components (`..`) are invalid.
+
+For a custom IDE location, put a rule in `rules.d` pointing to the actual cache or log directory. This also applies to portable VS Code, Neovim profiles with a custom `NVIM_APPNAME`, JetBrains or Android Studio custom logs, and Xcode DerivedData. For a relocated Android SDK or AVD directory, keep the built-in rule's `command_only = true` without a `clean_cmd` so dclean only reports the directory.
 
 ## Built-in rules
 

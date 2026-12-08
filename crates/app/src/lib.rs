@@ -1205,7 +1205,10 @@ mod tests {
 
     #[test]
     fn caches_are_measured_once_per_scan() {
-        let dir = std::env::temp_dir().join(format!("dclean-caches-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-caches-{}", std::process::id()));
         let cache = dir.join("cache");
         std::fs::create_dir_all(&cache).unwrap();
         std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();

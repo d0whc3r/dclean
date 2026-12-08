@@ -116,7 +116,7 @@ fn an_invalid_rule_exits_1_with_the_reason_and_writes_nothing() {
     let add = rules(&dir, &["add"], &home, &[]);
     assert_eq!(add.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&add.stderr).contains("home folder"),
+        String::from_utf8_lossy(&add.stderr).contains("expected a rooted path"),
         "{add:?}"
     );
     assert!(!rules_d(&dir).exists());

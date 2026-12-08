@@ -428,10 +428,7 @@ export type Rule = {
 	markers?: string[],
 	/**  Project rule: artifact directory names. */
 	dirs?: string[],
-	/**
-	 *  Global rule: cache folders or files, "~/" is the home directory. A `*` in a path
-	 *  component matches the names of one folder level.
-	 */
+	/**  Global rule paths can start with a home or XDG directory. A `*` matches within one level. */
 	paths?: string[],
 	clean_cmd: string | null,
 	/**  The official page of the tool that documents `clean_cmd`. */

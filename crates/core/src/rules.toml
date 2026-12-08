@@ -432,11 +432,21 @@ restore = "npx playwright install downloads the browsers again."
 
 [[rule]]
 id = "jetbrains"
-name = "JetBrains IDE caches"
+name = "JetBrains IDE logs"
 ecosystem = "jvm"
-safety = "safe"
-paths = ["~/Library/Caches/JetBrains", "~/.cache/JetBrains"]
-restore = "The IDE indexes the projects again. Settings stay."
+safety = "caution"
+paths = ["~/Library/Logs/JetBrains/*/*.log*", "~/.cache/JetBrains/*/log/*.log*"]
+docs_url = "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html"
+restore = "The IDE writes new logs as it runs. Old diagnostics and their contents cannot be restored. Local History stays."
+
+[[rule]]
+id = "android-studio-logs"
+name = "Android Studio logs"
+ecosystem = "editors"
+safety = "caution"
+paths = ["~/Library/Logs/Google/AndroidStudio*/*.log*", "~/.cache/Google/AndroidStudio*/log/*.log*"]
+docs_url = "https://developer.android.com/studio/troubleshoot"
+restore = "Android Studio writes new logs as it runs. Old diagnostics and their contents cannot be restored. Projects, the SDK, and virtual devices stay."
 
 [[rule]]
 id = "cachedir-tag"
@@ -609,15 +619,14 @@ restore = "Each instance holds a VM disk. Remove one with limactl delete <instan
 # unconfirmed: https://docs.rancherdesktop.io/faq/
 [[rule]]
 id = "rancher-desktop"
-name = "Rancher Desktop"
+name = "Rancher Desktop VM data"
 ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/Library/Application Support/rancher-desktop", "~/.local/share/rancher-desktop"]
-clean_cmd = "docker system prune --force"
-docs_url = "https://docs.rancherdesktop.io/ui/preferences/container-engine/general/"
+docs_url = "https://docs.rancherdesktop.io/faq/"
 command_only = true
 enabled = false
-restore = "The folder holds the VM. dclean only runs docker system prune in it; a Factory Reset deletes everything."
+restore = "The folder holds Rancher Desktop state and VM data for either Moby or containerd. dclean only reports the folder. Manage images and volumes through Rancher Desktop."
 
 [[rule]]
 id = "minikube"
@@ -647,7 +656,10 @@ id = "multipass"
 name = "Multipass instances"
 ecosystem = "containers"
 safety = "dangerous"
-paths = ["/var/snap/multipass/common/data", "/var/root/Library/Application Support/multipassd"]
+paths = [
+  "/var/snap/multipass/common/data",
+  "/private/var/root/Library/Application Support/multipassd",
+]
 command_only = true
 enabled = false
 restore = "Each instance holds a VM disk. Remove one with multipass delete <name> and multipass purge; dclean only reports the folder."
@@ -686,6 +698,86 @@ paths = ["~/.tart/vms"]
 command_only = true
 enabled = false
 restore = "Each folder is a VM with its disk. Remove one with tart delete <name>; dclean only reports the folder."
+
+[[rule]]
+id = "virtualbox-vms"
+name = "VirtualBox virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/VirtualBox VMs"]
+docs_url = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
+command_only = true
+enabled = false
+restore = "The default machine folder holds VM settings, disks, and snapshots. dclean only reports the folder. Manage individual VMs in VirtualBox."
+
+[[rule]]
+id = "vmware-fusion-vms"
+name = "VMware Fusion virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = [
+  "~/Documents/Virtual Machines/*.vmwarevm",
+  "~/Documents/Virtual Machines.localized/*.vmwarevm",
+]
+docs_url = "https://knowledge.broadcom.com/external/article/344570"
+command_only = true
+enabled = false
+restore = "Each bundle holds a VM's settings and disks. dclean only reports the bundle. Manage the VM in VMware Fusion."
+
+[[rule]]
+id = "parallels-vms"
+name = "Parallels Desktop virtual machines"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/Parallels/*.pvm"]
+docs_url = "https://kb.parallels.com/en/10109"
+command_only = true
+enabled = false
+restore = "Each bundle holds a Parallels VM and its disks. dclean only reports the bundle. Manage the VM in Parallels Desktop."
+
+[[rule]]
+id = "libvirt-images"
+name = "libvirt QEMU virtual disks"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/lib/libvirt/images", "~/.local/share/libvirt/images"]
+docs_url = "https://ubuntu.com/server/docs/how-to/virtualisation/libvirt/"
+command_only = true
+enabled = false
+restore = "These are the default storage pools for the system and user libvirt sessions. dclean only reports the folders. Manage disks through libvirt."
+
+[[rule]]
+id = "incus-data"
+name = "Incus server data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/lib/incus"]
+docs_url = "https://linuxcontainers.org/incus/docs/main/backup/"
+command_only = true
+enabled = false
+restore = "The folder holds the Incus database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+
+[[rule]]
+id = "lxd-data"
+name = "LXD server data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/var/snap/lxd/common/lxd", "/var/lib/lxd"]
+docs_url = "https://canonical.com/lxd/docs/latest/backup/"
+command_only = true
+enabled = false
+restore = "The folder holds the LXD database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+
+[[rule]]
+id = "finch-vm"
+name = "Finch VM data"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["/Applications/Finch/lima/data"]
+docs_url = "https://github.com/runfinch/finch#how-to-shell-into-the-vm"
+command_only = true
+enabled = false
+restore = "The folder holds Lima state and disks for the Finch VM on macOS. dclean only reports the folder. Manage containers and images through Finch."
 
 [[rule]]
 id = "nix-store"
@@ -1285,48 +1377,60 @@ paths = [
   "~/Library/Application Support/Code/Code Cache",
   "~/Library/Application Support/Code/GPUCache",
   "~/Library/Application Support/Code/logs",
-  "~/.config/Code/CachedData",
-  "~/.config/Code/CachedExtensionVSIXs",
-  "~/.config/Code/Cache",
-  "~/.config/Code/Code Cache",
-  "~/.config/Code/GPUCache",
-  "~/.config/Code/logs",
+  "$XDG_CONFIG_HOME/Code/CachedData",
+  "$XDG_CONFIG_HOME/Code/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Code/Cache",
+  "$XDG_CONFIG_HOME/Code/Code Cache",
+  "$XDG_CONFIG_HOME/Code/GPUCache",
+  "$XDG_CONFIG_HOME/Code/logs",
+  "~/Library/Application Support/Code - Insiders/CachedData",
+  "~/Library/Application Support/Code - Insiders/CachedExtensionVSIXs",
+  "~/Library/Application Support/Code - Insiders/Cache",
+  "~/Library/Application Support/Code - Insiders/Code Cache",
+  "~/Library/Application Support/Code - Insiders/GPUCache",
+  "~/Library/Application Support/Code - Insiders/logs",
+  "$XDG_CONFIG_HOME/Code - Insiders/CachedData",
+  "$XDG_CONFIG_HOME/Code - Insiders/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Code - Insiders/Cache",
+  "$XDG_CONFIG_HOME/Code - Insiders/Code Cache",
+  "$XDG_CONFIG_HOME/Code - Insiders/GPUCache",
+  "$XDG_CONFIG_HOME/Code - Insiders/logs",
   "~/Library/Application Support/Cursor/CachedData",
   "~/Library/Application Support/Cursor/CachedExtensionVSIXs",
   "~/Library/Application Support/Cursor/Cache",
   "~/Library/Application Support/Cursor/Code Cache",
   "~/Library/Application Support/Cursor/GPUCache",
   "~/Library/Application Support/Cursor/logs",
-  "~/.config/Cursor/CachedData",
-  "~/.config/Cursor/CachedExtensionVSIXs",
-  "~/.config/Cursor/Cache",
-  "~/.config/Cursor/Code Cache",
-  "~/.config/Cursor/GPUCache",
-  "~/.config/Cursor/logs",
+  "$XDG_CONFIG_HOME/Cursor/CachedData",
+  "$XDG_CONFIG_HOME/Cursor/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Cursor/Cache",
+  "$XDG_CONFIG_HOME/Cursor/Code Cache",
+  "$XDG_CONFIG_HOME/Cursor/GPUCache",
+  "$XDG_CONFIG_HOME/Cursor/logs",
   "~/Library/Application Support/Windsurf/CachedData",
   "~/Library/Application Support/Windsurf/CachedExtensionVSIXs",
   "~/Library/Application Support/Windsurf/Cache",
   "~/Library/Application Support/Windsurf/Code Cache",
   "~/Library/Application Support/Windsurf/GPUCache",
   "~/Library/Application Support/Windsurf/logs",
-  "~/.config/Windsurf/CachedData",
-  "~/.config/Windsurf/CachedExtensionVSIXs",
-  "~/.config/Windsurf/Cache",
-  "~/.config/Windsurf/Code Cache",
-  "~/.config/Windsurf/GPUCache",
-  "~/.config/Windsurf/logs",
+  "$XDG_CONFIG_HOME/Windsurf/CachedData",
+  "$XDG_CONFIG_HOME/Windsurf/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/Windsurf/Cache",
+  "$XDG_CONFIG_HOME/Windsurf/Code Cache",
+  "$XDG_CONFIG_HOME/Windsurf/GPUCache",
+  "$XDG_CONFIG_HOME/Windsurf/logs",
   "~/Library/Application Support/VSCodium/CachedData",
   "~/Library/Application Support/VSCodium/CachedExtensionVSIXs",
   "~/Library/Application Support/VSCodium/Cache",
   "~/Library/Application Support/VSCodium/Code Cache",
   "~/Library/Application Support/VSCodium/GPUCache",
   "~/Library/Application Support/VSCodium/logs",
-  "~/.config/VSCodium/CachedData",
-  "~/.config/VSCodium/CachedExtensionVSIXs",
-  "~/.config/VSCodium/Cache",
-  "~/.config/VSCodium/Code Cache",
-  "~/.config/VSCodium/GPUCache",
-  "~/.config/VSCodium/logs",
+  "$XDG_CONFIG_HOME/VSCodium/CachedData",
+  "$XDG_CONFIG_HOME/VSCodium/CachedExtensionVSIXs",
+  "$XDG_CONFIG_HOME/VSCodium/Cache",
+  "$XDG_CONFIG_HOME/VSCodium/Code Cache",
+  "$XDG_CONFIG_HOME/VSCodium/GPUCache",
+  "$XDG_CONFIG_HOME/VSCodium/logs",
 ]
 enabled = false
 restore = "Quit the editor first. It writes the caches again on the next start. Settings in User/ stay."
@@ -1337,7 +1441,13 @@ id = "zed-cache"
 name = "Zed caches and language servers"
 ecosystem = "editors"
 safety = "safe"
-paths = ["~/Library/Caches/Zed", "~/.cache/zed", "~/.local/share/zed/languages"]
+paths = [
+  "~/Library/Caches/Zed",
+  "~/Library/Application Support/Zed/languages",
+  "$XDG_CACHE_HOME/zed",
+  "$XDG_DATA_HOME/zed/languages",
+  "~/.var/app/dev.zed.Zed/data/zed/languages",
+]
 enabled = false
 restore = "Zed downloads the language servers again. ~/.config/zed and conversations stay."
 
@@ -1347,7 +1457,7 @@ id = "neovim-plugins"
 name = "Neovim plugins and cache"
 ecosystem = "editors"
 safety = "caution"
-paths = ["~/.local/share/nvim/lazy", "~/.local/share/nvim/mason", "~/.cache/nvim"]
+paths = ["$XDG_DATA_HOME/nvim/lazy", "$XDG_DATA_HOME/nvim/mason", "$XDG_CACHE_HOME/nvim"]
 enabled = false
 restore = "The plugin manager installs the plugins again on the next start. shada, undo, and swap files are not touched."
 
@@ -1700,7 +1810,7 @@ id = "amazon-q-logs"
 name = "Amazon Q and Kiro CLI logs"
 ecosystem = "ai"
 safety = "safe"
-paths = ["/var/folders/*/*/T/qlog", "/tmp/qlog"]
+paths = ["/private/var/folders/*/*/T/qlog", "/private/tmp/qlog", "/tmp/qlog"]
 restore = "The CLI writes new logs."
 
 # unconfirmed: https://docs.npmjs.com/cli/commands/npx

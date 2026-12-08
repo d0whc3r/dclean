@@ -47,8 +47,13 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// A folder in the real path of the temp folder: dclean skips a cache path with a symlink
+/// component, such as `/var` on macOS.
 fn temp(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dclean-cli-jobs-{name}-{}", std::process::id()))
+    std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("dclean-cli-jobs-{name}-{}", std::process::id()))
 }
 
 #[test]

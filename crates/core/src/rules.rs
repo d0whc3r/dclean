@@ -1,6 +1,7 @@
 //! Cleanup rules: which directories are regenerable caches or build artifacts.
 
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -33,8 +34,7 @@ pub struct Rule {
     /// Project rule: artifact directory names.
     #[serde(default)]
     pub dirs: Vec<String>,
-    /// Global rule: cache folders or files, "~/" is the home directory. A `*` in a path
-    /// component matches the names of one folder level.
+    /// Global rule paths can start with a home or XDG directory. A `*` matches within one level.
     #[serde(default)]
     pub paths: Vec<String>,
     pub clean_cmd: Option<String>,
@@ -85,8 +85,17 @@ impl Rule {
     /// Global cache folders and files of this rule on this machine, without symlinks and
     /// without the `keep_newest` newest matches of each path.
     pub fn global_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
-        self.paths.iter().flat_map(|p| {
-            let mut found: Vec<(Option<SystemTime>, PathBuf)> = expand_glob(&crate::expand_home(p))
+        let home = crate::expand_home("~");
+        self.paths.iter().flat_map(move |p| {
+            let paths =
+                match global_rule_path(p, self.keep_newest, &home, |name| std::env::var_os(name)) {
+                    Ok(pattern) => expand_glob(&pattern),
+                    Err(reason) => {
+                        eprintln!("rule {:?}: skip path {p:?}: {reason}", self.id);
+                        Vec::new()
+                    }
+                };
+            let mut found: Vec<(Option<SystemTime>, PathBuf)> = paths
                 .into_iter()
                 .filter_map(|path| {
                     let meta = std::fs::symlink_metadata(&path).ok()?;
@@ -147,29 +156,10 @@ impl Rule {
         }
         let home = crate::expand_home("~");
         for path in &self.paths {
-            let rooted = path == "~" || path.starts_with('/') || path.starts_with("~/");
-            if !rooted || path.contains("**") {
-                return fail(format!("{path:?} is not an absolute path or a path in ~/"));
-            }
-            let full = crate::expand_home(path);
-            let parent_dir = full
-                .components()
-                .any(|c| c == std::path::Component::ParentDir);
-            // A glob matches below its literal part, so that part must pass the same checks.
-            let literal: PathBuf = full
-                .components()
-                .take_while(|c| !c.as_os_str().to_string_lossy().contains('*'))
-                .collect();
-            // A top folder such as /home or /opt holds the data of other tools or other people.
-            let top = literal.components().count() <= 2;
-            // "~/.cache/*" names every entry of a shared folder; only a rule that keeps the
-            // newest matches, such as the versions of one tool, may end with a bare `*`.
-            let bare_star = full.file_name().is_some_and(|n| n == "*") && self.keep_newest == 0;
-            if parent_dir || top || bare_star || home.starts_with(&literal) {
-                return fail(format!(
-                    "{path:?} is a top folder or the home folder, holds it, uses .., or ends in a bare * without keep_newest"
-                ));
-            }
+            global_rule_path(path, self.keep_newest, &home, |name| std::env::var_os(name))
+                .map_err(|reason| {
+                    Error::Other(format!("rule {:?}: {path:?}: {reason}", self.id))
+                })?;
         }
         if self.clean_cmd.as_ref().is_some_and(|c| c.trim().is_empty()) {
             return fail("the clean command is empty".into());
@@ -192,17 +182,73 @@ impl Rule {
     }
 }
 
+fn global_rule_path(
+    path: &str,
+    keep_newest: u32,
+    home: &Path,
+    read_env: impl FnOnce(&str) -> Option<OsString>,
+) -> Result<PathBuf, &'static str> {
+    let full = if path.starts_with('/') {
+        PathBuf::from(path)
+    } else {
+        let (prefix, suffix) = path.split_once('/').ok_or("expected a rooted path")?;
+        if suffix.is_empty() || suffix.starts_with('/') {
+            return Err("expected a path below the root");
+        }
+        let root = if prefix == "~" {
+            home.to_path_buf()
+        } else {
+            let fallback = match prefix {
+                "$XDG_CACHE_HOME" => ".cache",
+                "$XDG_CONFIG_HOME" => ".config",
+                "$XDG_DATA_HOME" => ".local/share",
+                _ => return Err("expected an absolute path, ~/, or a supported XDG root"),
+            };
+            read_env(&prefix[1..])
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(fallback))
+        };
+        if root.as_os_str().as_encoded_bytes().contains(&b'*') {
+            return Err("the configured root contains a wildcard");
+        }
+        root.join(suffix)
+    };
+
+    if path.contains("**") || !full.is_absolute() {
+        return Err("expected an absolute path without **");
+    }
+    let literal: PathBuf = full
+        .components()
+        .take_while(|c| !c.as_os_str().as_encoded_bytes().contains(&b'*'))
+        .collect();
+    if literal.components().count() <= 2
+        || home.starts_with(&literal)
+        || full.components().any(|c| c == Component::ParentDir)
+        || (full.file_name().is_some_and(|n| n == "*") && keep_newest == 0)
+    {
+        return Err(
+            "path targets a top-level or home directory, uses .., or ends in * without keep_newest",
+        );
+    }
+    Ok(full)
+}
+
 /// The paths that `pattern` names: a `*` in a component matches the names of one folder level.
 /// A glob never descends through a symlink.
 fn expand_glob(pattern: &Path) -> Vec<PathBuf> {
     let mut found = vec![PathBuf::new()];
     let last = pattern.components().count().saturating_sub(1);
     for (i, part) in pattern.components().enumerate() {
-        let part = part.as_os_str().to_string_lossy();
-        if !part.contains('*') {
-            found.iter_mut().for_each(|p| p.push(&*part));
+        let name = part.as_os_str();
+        if !name.as_encoded_bytes().contains(&b'*') {
+            found.iter_mut().for_each(|p| p.push(name));
+            if i != last {
+                found.retain(|p| std::fs::symlink_metadata(p).is_ok_and(|meta| meta.is_dir()));
+            }
             continue;
         }
+        let part = name.to_string_lossy();
         found = found
             .iter()
             .filter_map(|dir| std::fs::read_dir(dir).ok())
@@ -499,8 +545,11 @@ mod tests {
     }
 
     #[test]
-    fn global_glob_paths_match_one_level_and_skip_symlinks() {
-        let dir = std::env::temp_dir().join(format!("dclean-glob-{}", std::process::id()));
+    fn global_rule_paths_match_one_level_and_skip_symlinks() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-glob-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for project in ["a", "b", "c"] {
             fs::create_dir_all(dir.join(format!("tmp/{project}"))).unwrap();
@@ -508,11 +557,24 @@ mod tests {
         fs::create_dir_all(dir.join("tmp/a/logs")).unwrap();
         fs::create_dir_all(dir.join("tmp/b/logs")).unwrap();
         fs::create_dir_all(dir.join("elsewhere/logs")).unwrap();
+        fs::write(dir.join("elsewhere/idea.log"), b"log").unwrap();
         std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("tmp/link")).unwrap();
 
         let found: Vec<PathBuf> = cache_rule(&dir.join("tmp/*/logs"), 0)
             .global_paths()
             .collect();
+        assert_eq!(
+            cache_rule(&dir.join("tmp/link/logs"), 0)
+                .global_paths()
+                .count(),
+            0
+        );
+        assert_eq!(
+            cache_rule(&dir.join("tmp/link/*.log"), 0)
+                .global_paths()
+                .count(),
+            0
+        );
         fs::remove_dir_all(&dir).unwrap();
 
         let mut found: Vec<String> = found
@@ -527,8 +589,11 @@ mod tests {
     }
 
     #[test]
-    fn keep_newest_leaves_the_newest_matches() {
-        let dir = std::env::temp_dir().join(format!("dclean-keep-{}", std::process::id()));
+    fn global_rule_paths_keep_newest_matches() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-keep-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let now = SystemTime::now();
@@ -539,13 +604,132 @@ mod tests {
         }
 
         let found: Vec<PathBuf> = cache_rule(&dir.join("*"), 1).global_paths().collect();
-        let all = cache_rule(&dir.join("*"), 0).global_paths().count();
+        let all = cache_rule(&dir.join("*.*"), 0).global_paths().count();
         fs::remove_dir_all(&dir).unwrap();
 
         let mut names: Vec<_> = found.iter().map(|p| p.file_name().unwrap()).collect();
         names.sort();
         assert_eq!(names, ["1.0", "1.1"], "the newest version 1.2 stays");
         assert_eq!(all, 3);
+    }
+
+    #[test]
+    fn global_rule_paths_resolve_xdg_and_reject_unsafe_patterns() {
+        let home = Path::new("/home/developer");
+        for (root, fallback) in [
+            ("XDG_CACHE_HOME", ".cache"),
+            ("XDG_CONFIG_HOME", ".config"),
+            ("XDG_DATA_HOME", ".local/share"),
+        ] {
+            let path = format!("${root}/app*/cache");
+            let resolve = |value| {
+                global_rule_path(&path, 0, home, |name| {
+                    assert_eq!(name, root);
+                    value
+                })
+            };
+            assert_eq!(
+                resolve(Some("/mnt/ide-data".into())).unwrap(),
+                Path::new("/mnt/ide-data/app*/cache")
+            );
+            for value in [None, Some("relative".into()), Some("".into())] {
+                assert_eq!(
+                    resolve(value).unwrap(),
+                    home.join(fallback).join("app*/cache")
+                );
+            }
+            assert!(resolve(Some("/mnt/*/data".into())).is_err());
+            assert!(resolve(Some("/mnt/../data".into())).is_err());
+        }
+        for path in [
+            "$UNKNOWN/cache",
+            "$XDG_CACHE_HOME",
+            "$XDG_CACHE_HOME//absolute",
+            "$XDG_CACHE_HOME/../cache",
+            "~/app/**/cache",
+            "~/app/*",
+            "/",
+            "/home",
+        ] {
+            assert!(global_rule_path(path, 0, home, |_| None).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn builtin_ide_rules() {
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("dclean-ide-rules-{}", std::process::id()));
+        let matches = [
+            (
+                "jetbrains",
+                "Library/Logs/JetBrains/IntelliJIdea2026.1/idea.log",
+            ),
+            (
+                "jetbrains",
+                ".cache/JetBrains/WebStorm2026.1/log/idea.log.1",
+            ),
+            (
+                "android-studio-logs",
+                "Library/Logs/Google/AndroidStudioPreview2026.1/idea.log",
+            ),
+            (
+                "android-studio-logs",
+                ".cache/Google/AndroidStudio2026.1/log/idea.log",
+            ),
+            (
+                "vscode-cache",
+                "Library/Application Support/Code - Insiders/CachedData",
+            ),
+            ("vscode-cache", ".config/Code - Insiders/Code Cache"),
+            ("zed-cache", "Library/Application Support/Zed/languages"),
+            ("zed-cache", ".local/share/zed/languages"),
+            ("zed-cache", ".var/app/dev.zed.Zed/data/zed/languages"),
+            ("neovim-plugins", ".cache/nvim"),
+        ];
+        for (_, path) in matches {
+            fs::create_dir_all(dir.join(path)).unwrap();
+        }
+        for path in [
+            "Library/Caches/JetBrains/IntelliJIdea2026.1/LocalHistory",
+            ".cache/JetBrains/WebStorm2026.1/LocalHistory",
+            ".cache/Google/AndroidStudio2026.1/LocalHistory",
+            ".android/avd",
+            ".config/Code - Insiders/User/workspaceStorage",
+            "Library/Application Support/Code - Insiders/User/profiles",
+            "Library/Application Support/Zed/db",
+            ".local/state/nvim/undo",
+        ] {
+            fs::create_dir_all(dir.join(path)).unwrap();
+        }
+
+        let mut rules = builtin_rules();
+        for id in [
+            "jetbrains",
+            "android-studio-logs",
+            "vscode-cache",
+            "zed-cache",
+            "neovim-plugins",
+        ] {
+            let rule = rules.iter_mut().find(|r| r.id == id).unwrap();
+            for path in &mut rule.paths {
+                *path = global_rule_path(path, rule.keep_newest, &dir, |_| None)
+                    .unwrap()
+                    .display()
+                    .to_string();
+            }
+            let mut found: Vec<_> = rule.global_paths().collect();
+            found.sort();
+            let mut expected: Vec<_> = matches
+                .iter()
+                .filter(|(rule_id, _)| *rule_id == id)
+                .map(|(_, path)| dir.join(path))
+                .collect();
+            expected.sort();
+            assert_eq!(found, expected, "{}", rule.id);
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
