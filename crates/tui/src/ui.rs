@@ -1284,7 +1284,7 @@ fn render_help(frame: &mut Frame, m: &Model, area: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::tests::{job, rule, scanned};
+    use crate::model::tests::{job, press, rule, scanned};
     use crate::model::{Action, Loaded};
     use dclean_app::{DiskUsage, HistoryEntry, HistoryMethod, JobState};
     use ratatui::Terminal;
@@ -1357,7 +1357,12 @@ mod tests {
             2,
             JobState::Queued,
         ))));
-        m.marked.insert("/home/u/code/dclean/target".into());
+        // Marks the largest candidate, the first row of Cleanup.
+        m.update(Action::Tab(Tab::Cleanup));
+        m.update(Action::Mark);
+        // Mark moves down; the selection goes back to the first row.
+        m.update(Action::Up);
+        m.update(Action::Tab(Tab::Overview));
         m
     }
 
@@ -1367,35 +1372,84 @@ mod tests {
         assert_eq!(clean("caf\u{e9}"), "caf\u{e9}");
     }
 
-    #[test]
-    fn snapshot_overview() {
-        insta::assert_snapshot!(draw(&mut full(), 80, 24));
+    fn on_tab(tab: Tab, width: u16, height: u16) -> String {
+        let mut m = full();
+        m.update(Action::Tab(tab));
+        draw(&mut m, width, height)
     }
 
-    fn tabs(width: u16, height: u16) {
-        for tab in Tab::ALL {
-            let mut m = full();
-            m.update(Action::Tab(tab));
-            let name = format!(
-                "{}_{width}x{height}",
-                tab.title().replace(' ', "_").to_lowercase()
-            );
-            insta::assert_snapshot!(name, draw(&mut m, width, height));
+    #[test]
+    fn snapshot_tabs() {
+        for (tab, width, height) in [
+            (Tab::Overview, 80, 24),
+            (Tab::Cleanup, 80, 24),
+            // From 100 columns the details pane shows next to the list.
+            (Tab::Cleanup, 110, 24),
+            (Tab::Cleanup, 40, 12),
+        ] {
+            let name = format!("{}_{width}x{height}", tab.title().to_lowercase());
+            insta::assert_snapshot!(name, on_tab(tab, width, height));
         }
     }
 
     #[test]
-    fn snapshot_tabs_80x24() {
-        tabs(80, 24);
-        // From 100 columns the details pane shows next to the list.
-        let mut m = full();
-        m.update(Action::Tab(Tab::Cleanup));
-        insta::assert_snapshot!("cleanup_110x24", draw(&mut m, 110, 24));
+    fn overview_shows_the_reclaimable_total_at_40x12() {
+        assert!(on_tab(Tab::Overview, 40, 12).contains("Reclaimable: 13.0 GiB"));
     }
 
     #[test]
-    fn snapshot_tabs_40x12() {
-        tabs(40, 12);
+    fn apps_show_the_sizes_and_hide_system_apps() {
+        for (width, height) in [(80, 24), (40, 12)] {
+            let text = on_tab(Tab::Apps, width, height);
+            assert!(text.contains("system hidden"), "{text}");
+            let editor = text.lines().find(|l| l.contains("Editor")).unwrap_or("");
+            assert!(editor.contains("3.7 GiB"), "{text}");
+            let office = text.lines().find(|l| l.contains("Office")).unwrap_or("");
+            assert!(office.contains(" - "), "an unmeasured app shows -: {text}");
+            let footer = text.lines().last().unwrap_or("");
+            assert!(footer.contains("u uninstall"), "{text}");
+        }
+    }
+
+    #[test]
+    fn caches_show_the_cache_and_the_safety_column_only_when_wide() {
+        for (width, height, safety) in [(80, 24, true), (40, 12, false)] {
+            let text = on_tab(Tab::Caches, width, height);
+            let row = text
+                .lines()
+                .find(|l| l.contains("/home/u/.gradle/caches"))
+                .unwrap_or("");
+            assert!(row.contains("1.0 GiB"), "{text}");
+            assert_eq!(text.contains("safety"), safety, "{text}");
+        }
+    }
+
+    #[test]
+    fn explorer_shows_the_share_column_only_when_wide() {
+        assert!(on_tab(Tab::Explorer, 80, 24).contains("75% code/"));
+        let narrow = on_tab(Tab::Explorer, 40, 12);
+        assert!(
+            narrow.contains("code/") && !narrow.contains('%'),
+            "{narrow}"
+        );
+    }
+
+    #[test]
+    fn history_shows_the_time_and_the_freed_bytes() {
+        let text = on_tab(Tab::History, 80, 24);
+        assert!(text.contains("2026-12-07 10:00:00"), "{text}");
+        assert!(text.contains("300.0 MiB ok"), "{text}");
+        assert!(on_tab(Tab::History, 40, 12).contains("300.0 MiB ok"));
+    }
+
+    #[test]
+    fn rules_show_the_state_and_the_origin() {
+        let text = on_tab(Tab::Rules, 80, 24);
+        for want in ["[x] node-modules", "[ ] gradle", "builtin"] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
+        let narrow = on_tab(Tab::Rules, 40, 12);
+        assert!(narrow.contains("[x] node-modules") && narrow.contains("[ ] gradle"));
     }
 
     #[test]
@@ -1415,15 +1469,92 @@ mod tests {
     }
 
     #[test]
+    fn a_click_on_a_tab_title_opens_the_tab() {
+        let mut m = full();
+        let header = draw(&mut m, 80, 24);
+        let first = header.lines().next().unwrap_or("");
+        // The backend text starts each row with a quote.
+        let x = first.find("4 Caches").expect("the Caches tab title") - 1;
+        let click = ratatui::crossterm::event::MouseEvent {
+            kind: ratatui::crossterm::event::MouseEventKind::Down(
+                ratatui::crossterm::event::MouseButton::Left,
+            ),
+            column: u16::try_from(x).expect("a column"),
+            row: 0,
+            modifiers: ratatui::crossterm::event::KeyModifiers::NONE,
+        };
+        let action = m.mouse(click).expect("an action");
+        m.update(action);
+        assert!(draw(&mut m, 80, 24).contains("Tool caches"));
+    }
+
+    #[test]
+    fn mixed_jobs_confirm_counts_the_commands_and_the_trash_moves() {
+        let mut m = full();
+        press(&mut m, "3j ");
+        press(&mut m, "X");
+        let text = draw(&mut m, 80, 24);
+        assert!(text.contains("Clean selection"), "{text}");
+        assert!(
+            text.contains("Run 1 clean command(s) and move 1 to Trash?"),
+            "{text}"
+        );
+        assert!(text.contains("This frees up to 10.0 GiB."), "{text}");
+    }
+
+    #[test]
+    fn apps_plan_shows_the_items_and_the_uninstall_key() {
+        let mut m = full();
+        press(&mut m, "7");
+        let effects = m.update(Action::Enter);
+        assert!(
+            matches!(&effects[..], [crate::model::Effect::PlanApp(id)] if id == "org.example.Editor")
+        );
+        let item = |path: &str, confidence| dclean_apps::PlanItem {
+            path: path.into(),
+            size: 700 << 20,
+            confidence,
+            needs_root: false,
+            dev: 1,
+            ino: 1,
+        };
+        m.update(Action::Loaded(Loaded::Plan(dclean_apps::Plan {
+            app: m.current_app().cloned().expect("the Editor app"),
+            items: vec![
+                item("/Applications/Editor.app", dclean_apps::Confidence::High),
+                item("/home/u/.cache/editor", dclean_apps::Confidence::Low),
+            ],
+            command: None,
+            running: true,
+        })));
+        let text = draw(&mut m, 110, 24);
+        for want in [
+            "! Editor is running: quit it",
+            "Plan:",
+            "high",
+            "/Applications/Editor.app",
+            "u moves the high and medium",
+        ] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
+    }
+
+    #[test]
     fn disk_meter_is_visible_on_every_tab_at_80x24() {
-        for tab in Tab::ALL {
-            let mut m = full();
-            m.update(Action::Tab(tab));
-            let rendered = draw(&mut m, 80, 24);
+        for (tab, hint) in [
+            (Tab::Overview, "r rescan"),
+            (Tab::Explorer, "Enter open"),
+            (Tab::Cleanup, "d trash"),
+            (Tab::Caches, "D delete"),
+            (Tab::Rules, "o origin"),
+            (Tab::History, "Enter details"),
+            (Tab::Apps, "u uninstall"),
+        ] {
+            let rendered = on_tab(tab, 80, 24);
             let footer = rendered.lines().last().unwrap_or("");
             assert!(
-                footer.contains("412.0 GiB free"),
-                "expected disk meter in status bar for {tab:?}, got: {footer}"
+                footer.contains("412.0 GiB free") && footer.contains(hint),
+                "expected the disk meter and {hint:?} in the status bar for {tab:?}, got: {footer}"
             );
         }
     }

@@ -1747,7 +1747,7 @@ pub(crate) mod tests {
         m
     }
 
-    fn press(m: &mut Model, keys: &str) -> Vec<Effect> {
+    pub fn press(m: &mut Model, keys: &str) -> Vec<Effect> {
         let mut effects = Vec::new();
         for c in keys.chars() {
             if let Some(a) = m.key(KeyEvent::from(KeyCode::Char(c))) {
@@ -1781,7 +1781,14 @@ pub(crate) mod tests {
         m.update(Action::Sort);
         assert_eq!(m.sort, Sort::Name);
         assert_eq!(m.entries[0].name, "code");
-        m.entries.push(entry(3, "a", 1, 0));
+        m.update(Action::Loaded(Loaded::Children(
+            0,
+            vec![
+                entry(1, "code", 15 << 30, 40),
+                entry(2, "notes.txt", 1 << 20, 0),
+                entry(3, "a", 1, 0),
+            ],
+        )));
         m.update(Action::Sort);
         m.update(Action::Sort);
         assert_eq!(m.entries[0].name, "a");
@@ -1987,8 +1994,8 @@ pub(crate) mod tests {
     #[test]
     fn poll_disk_loads_disk_without_clearing_overlays_or_messages() {
         let mut m = scanned();
-        m.help = true;
-        m.message = Some("notice".into());
+        press(&mut m, "?");
+        m.update(Action::Loaded(Loaded::Info("notice".into())));
         assert_eq!(m.update(Action::PollDisk), vec![Effect::Load(Load::Disk)]);
         assert!(m.help);
         assert_eq!(m.message.as_deref(), Some("notice"));
@@ -2003,7 +2010,9 @@ pub(crate) mod tests {
             1 << 30,
             None,
         )])));
-        m.marked.insert("/home/u/code/dclean/target".into());
+        m.update(Action::Tab(Tab::Cleanup));
+        press(&mut m, " ");
+        assert!(m.marked.contains("/home/u/code/dclean/target"));
         assert_eq!(m.reclaimable_bytes(), 11 << 30);
 
         // Active job on node_modules (2 GiB) + done Delete (3 GiB) + done Trash (1 GiB).
@@ -2063,7 +2072,8 @@ pub(crate) mod tests {
     #[test]
     fn cleanup_grouping_toggles_modes_collapses_and_marks_group() {
         let mut m = scanned();
-        m.candidates.push(Candidate {
+        let mut candidates = m.candidates.clone();
+        candidates.push(Candidate {
             path: "/home/u/code/dclean/.next".into(),
             size: 1 << 30,
             rule_id: "nextjs".into(),
@@ -2075,6 +2085,7 @@ pub(crate) mod tests {
             restore: "next build".into(),
             project: Some("/home/u/code/dclean".into()),
         });
+        m.update(Action::Loaded(Loaded::Candidates(candidates)));
         m.update(Action::Tab(Tab::Cleanup));
         assert_eq!(m.group_by, GroupBy::Flat);
 
@@ -2113,10 +2124,20 @@ pub(crate) mod tests {
     #[test]
     fn cleanup_mark_presets_safe_and_stale() {
         let mut m = scanned();
-        m.candidates[0].project = Some("/home/u/code/dclean".into());
-        m.candidates[1].project = Some("/home/u/code/web".into());
-        m.candidates[1].safety = Safety::Caution;
-        m.stale_projects.insert("/home/u/code/web".into(), 45);
+        let mut web = candidate("/home/u/code/web/node_modules", "Node.js", 2 << 30, None);
+        web.project = Some("/home/u/code/web".into());
+        web.safety = Safety::Caution;
+        let mut target = candidate("/home/u/code/dclean/target", "Cargo", 8 << 30, None);
+        target.project = Some("/home/u/code/dclean".into());
+        m.update(Action::Loaded(Loaded::Candidates(vec![web, target])));
+        m.update(Action::Loaded(Loaded::Analysis(Box::new(Analysis {
+            stale: vec![dclean_app::StaleProject {
+                project: "/home/u/code/web".into(),
+                cleanable_bytes: 2 << 30,
+                days_unchanged: 45,
+            }],
+            ..Analysis::default()
+        }))));
         m.update(Action::Tab(Tab::Cleanup));
 
         press(&mut m, "S");
@@ -2135,8 +2156,17 @@ pub(crate) mod tests {
     #[test]
     fn cleanup_bulk_prefer_command_command_only_and_exclude() {
         let mut m = scanned();
-        m.candidates[0].project = Some("/home/u/code/dclean".into());
-        m.candidates[1].project = Some("/home/u/code/web".into());
+        let mut web = candidate("/home/u/code/web/node_modules", "Node.js", 2 << 30, None);
+        web.project = Some("/home/u/code/web".into());
+        let mut target = candidate(
+            "/home/u/code/dclean/target",
+            "Cargo",
+            8 << 30,
+            Some("cargo clean"),
+        );
+        target.project = Some("/home/u/code/dclean".into());
+        m.update(Action::Loaded(Loaded::Candidates(vec![web, target])));
+        // An input, not a load: `run` fills it from the rule files at the start.
         m.command_only_rules.insert("cargo".into());
         m.update(Action::Tab(Tab::Cleanup));
 

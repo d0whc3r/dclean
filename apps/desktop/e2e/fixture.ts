@@ -1,0 +1,162 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve as resolvePath } from 'node:path'
+import { createInterface } from 'node:readline'
+
+import { test as base, expect, type Page } from '@playwright/test'
+
+/** The `dclean` binary with the built UI embedded: `pnpm run e2e` builds it first. */
+const BIN =
+  process.env.DCLEAN_BIN ?? resolvePath(import.meta.dirname, '../../../target/debug/dclean')
+
+/** The rules of the test: a clean command that fails until `ok` exists, and one that hangs. */
+const RULES = {
+  'flaky.toml': `[[rule]]
+id = "flaky"
+name = "Flaky tool"
+ecosystem = "go"
+safety = "caution"
+markers = ["flaky.mark"]
+dirs = ["out"]
+clean_cmd = "test -f ok || exit 3; rm -rf out"
+command_only = true
+`,
+  'slow.toml': `[[rule]]
+id = "slow"
+name = "Slow tool"
+ecosystem = "python"
+safety = "safe"
+markers = ["slow.mark"]
+dirs = ["cache"]
+clean_cmd = "sleep 60"
+command_only = true
+`,
+}
+
+/** Each project: its marker, its artifact folder, and the KiB of the file in the artifact. */
+const PROJECTS = [
+  { name: 'web', marker: 'package.json', dir: 'node_modules', kib: 256 },
+  { name: 'api', marker: 'Cargo.toml', dir: 'target', kib: 512 },
+  { name: 'tool', marker: 'flaky.mark', dir: 'out', kib: 64 },
+  { name: 'data', marker: 'slow.mark', dir: 'cache', kib: 32 },
+] as const
+
+export interface Workspace {
+  /** The temporary folder that holds `home` and `config`. */
+  root: string
+  /** The scanned folder, `~/projects`. */
+  projects: string
+}
+
+/** A HOME with four projects, and the config that scans `scanRoot`. */
+export function makeWorkspace(scanRoot = '~/projects'): Workspace {
+  const root = mkdtempSync(join(tmpdir(), 'dclean-e2e-'))
+  const projects = join(root, 'home/projects')
+  for (const p of PROJECTS) {
+    const file = join(projects, p.name, p.dir, 'data.bin')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(join(projects, p.name, p.marker), '{}')
+    writeFileSync(file, Buffer.alloc(p.kib * 1024, 1))
+  }
+  writeApp(join(root, 'home'))
+  const config = join(root, 'config/dclean')
+  mkdirSync(join(config, 'rules.d'), { recursive: true })
+  writeFileSync(join(config, 'config.toml'), `[scan]\nroots = ["${scanRoot}"]\n`)
+  for (const [file, text] of Object.entries(RULES)) {
+    writeFileSync(join(config, 'rules.d', file), text)
+  }
+  return { root, projects }
+}
+
+function write(path: string, text: string) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text)
+}
+
+/** The app "Fixture App": a bundle in `~/Applications` on macOS, a desktop entry on Linux. */
+function writeApp(home: string) {
+  if (process.platform === 'darwin') {
+    write(
+      join(home, 'Applications/Fixture App.app/Contents/Info.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.example.Fixture</string>
+<key>CFBundleName</key><string>Fixture App</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+</dict></plist>`,
+    )
+    write(join(home, 'Library/Caches/com.example.Fixture/cache.bin'), 'x'.repeat(4096))
+  } else {
+    write(
+      join(home, '.local/share/applications/fixture-app.desktop'),
+      '[Desktop Entry]\nType=Application\nName=Fixture App\nExec=fixture-app\n',
+    )
+  }
+}
+
+export interface Server {
+  url: string
+  stop: () => Promise<void>
+}
+
+/** Starts `dclean web` on the workspace and resolves with its URL once the port is bound. */
+export function startServer(ws: Workspace): Promise<Server> {
+  const child: ChildProcess = spawn(BIN, ['web', '--port', '0', '--no-open'], {
+    env: {
+      ...process.env,
+      HOME: join(ws.root, 'home'),
+      XDG_CONFIG_HOME: join(ws.root, 'config'),
+      XDG_DATA_HOME: join(ws.root, 'home/.local/share'),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const stop = () =>
+    new Promise<void>((resolve) => {
+      if (child.exitCode !== null) {
+        resolve()
+        return
+      }
+      child.once('exit', () => resolve())
+      child.kill('SIGTERM')
+    })
+  return new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', (code) => reject(new Error(`dclean web exited with ${code}`)))
+    if (child.stdout === null) {
+      reject(new Error('dclean web has no stdout'))
+      return
+    }
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      const url = /dclean web: (\S+)/u.exec(line)?.[1]
+      if (url !== undefined) {
+        resolve({ url, stop })
+      }
+    })
+  })
+}
+
+/** Each test gets its own workspace and server, and opens the UI on the Overview. */
+export const test = base.extend<{ ws: Workspace; server: Server }>({
+  // oxlint-disable-next-line no-empty-pattern -- Playwright reads the fixtures from this pattern.
+  ws: async ({}, provide) => {
+    const ws = makeWorkspace()
+    await provide(ws)
+    rmSync(ws.root, { recursive: true, force: true })
+  },
+  server: [
+    async ({ ws, page }, provide) => {
+      const server = await startServer(ws)
+      await page.goto(server.url)
+      await provide(server)
+      await server.stop()
+    },
+    { auto: true },
+  ],
+})
+
+/** Runs the scan from the empty Overview and waits for its totals. */
+export async function scan(page: Page) {
+  await page.getByRole('button', { name: /^Scan /u }).click()
+  await expect(page.getByRole('heading', { name: 'You can get back' })).toBeVisible()
+}

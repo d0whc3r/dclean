@@ -64,62 +64,55 @@ describe('row decoration', () => {
 })
 
 describe('invalidation', () => {
-  it('reads again the state, lists, tree, rules, history, disk, and Trash after a job that ran', () => {
-    expect(jobInvalidations(job({ state: 'done' }), true)).toEqual([
-      ['state'],
-      ['candidates'],
-      ['caches'],
-      ['children'],
-      ['rules'],
-      ['history'],
-      ['disk'],
-      ['trash'],
-    ])
-    expect(jobInvalidations(job({ state: 'failed' }), true)).toContainEqual(['caches'])
-    expect(jobInvalidations(job({ state: 'cancelled', action: 'command' }), true)).toHaveLength(8)
+  const artifactKeys = [
+    stateQuery.queryKey,
+    candidatesQuery.queryKey,
+    cachesQuery.queryKey,
+    ['children'],
+    rulesQuery.queryKey,
+    historyQuery.queryKey,
+    DISK_QUERY_PREFIX,
+    trashQuery.queryKey,
+  ]
+  const uninstall = { path: '/Applications/A.app', action: 'uninstall' } as const
+  const emptyTrash = { path: '/home/u/.Trash', action: 'empty_trash' } as const
+
+  it.each([
+    ['an artifact job that ended', job({ state: 'done' }), true, artifactKeys],
+    ['an artifact job that failed', job({ state: 'failed' }), true, artifactKeys],
+    [
+      'a command that was cancelled',
+      job({ state: 'cancelled', action: 'command' }),
+      true,
+      artifactKeys,
+    ],
+    [
+      'an uninstall job',
+      job({ ...uninstall, state: 'done' }),
+      true,
+      [
+        stateQuery.queryKey,
+        appsQuery.queryKey,
+        historyQuery.queryKey,
+        DISK_QUERY_PREFIX,
+        trashQuery.queryKey,
+      ],
+    ],
+    [
+      'an empty-trash job',
+      job({ ...emptyTrash, state: 'done' }),
+      true,
+      [stateQuery.queryKey, historyQuery.queryKey, DISK_QUERY_PREFIX, trashQuery.queryKey],
+    ],
+    ['a job that never ran', job({ state: 'failed', error: 'overlaps' }), false, []],
+    ['a cancelled job that never ran', job({ state: 'cancelled' }), false, []],
+    ['a job that has not ended', job({ state: 'running' }), true, []],
+  ])('reads the right queries again after %s', (_name, ended, ran, keys) => {
+    expect(jobInvalidations(ended, ran)).toEqual(keys)
   })
 
-  it('names the keys of the real queries', () => {
-    const keys = [
-      stateQuery.queryKey,
-      candidatesQuery.queryKey,
-      cachesQuery.queryKey,
-      ['children'],
-      rulesQuery.queryKey,
-      historyQuery.queryKey,
-      DISK_QUERY_PREFIX,
-      trashQuery.queryKey,
-    ]
-    expect(jobInvalidations(job({ state: 'done' }), true)).toEqual(keys)
+  it('invalidates every disk entry with the disk prefix', () => {
     expect(diskQuery('/root').queryKey[0]).toBe(DISK_QUERY_PREFIX[0])
-  })
-
-  it('reads the state, apps, history, and disk again after an uninstall job', () => {
-    const uninstall = job({ path: '/Applications/A.app', action: 'uninstall', state: 'done' })
-    expect(jobInvalidations(uninstall, true)).toEqual([
-      stateQuery.queryKey,
-      appsQuery.queryKey,
-      historyQuery.queryKey,
-      DISK_QUERY_PREFIX,
-      trashQuery.queryKey,
-    ])
-  })
-
-  it('reads the state, history, disk, and Trash again after an empty-trash job', () => {
-    const empty = job({ path: '/home/u/.Trash', action: 'empty_trash', state: 'done' })
-    expect(jobInvalidations(empty, true)).toEqual([
-      stateQuery.queryKey,
-      historyQuery.queryKey,
-      DISK_QUERY_PREFIX,
-      trashQuery.queryKey,
-    ])
-    expect(jobMessage({ ...empty, freed_bytes: 2048 })).toBe('Emptied the Trash, 2.0 KiB freed.')
-  })
-
-  it('reads nothing again for a job that never ran or has not ended', () => {
-    expect(jobInvalidations(job({ state: 'failed', error: 'overlaps' }), false)).toEqual([])
-    expect(jobInvalidations(job({ state: 'cancelled' }), false)).toEqual([])
-    expect(jobInvalidations(job({ state: 'running' }), true)).toEqual([])
   })
 })
 
@@ -162,6 +155,11 @@ describe('message', () => {
         job({ path: '/Applications/A.app', action: 'uninstall', state: 'done', freed_bytes: 2048 }),
       ),
     ).toBe('Moved Applications/A.app to the Trash. Empty the Trash to free 2.0 KiB.')
+  })
+
+  it('says how much emptying the Trash freed', () => {
+    const empty = job({ path: '/home/u/.Trash', action: 'empty_trash', state: 'done' })
+    expect(jobMessage({ ...empty, freed_bytes: 2048 })).toBe('Emptied the Trash, 2.0 KiB freed.')
   })
 
   it('names the error of a failed job', () => {

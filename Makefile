@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
-	lint lint-js lint-rust typecheck check ci ci-js ci-rust test test-js test-rust deps audit
+	lint lint-js lint-rust typecheck check ci ci-js ci-rust test test-js test-rust e2e deps audit
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -83,6 +83,8 @@ test-js: ## Run the frontend tests
 	pnpm run test
 test-rust: ## Run the locked Rust workspace tests
 	cargo test --locked --workspace
+e2e: ## Build the UI and the CLI, then run the Playwright journeys against `dclean web`
+	pnpm run e2e
 
 deps: ## Find unused direct Rust dependencies
 	pnpm run lint:rust:deps

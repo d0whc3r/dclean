@@ -47,10 +47,10 @@ describe('AppName', () => {
 })
 
 describe('AppPath', () => {
-  it('keeps the path on one line with the full path as its title', () => {
+  it('shows the path, with the full path as its title', () => {
     render(<AppPath path={APP.path} />)
     const span = container.querySelector('span')
-    expect(span?.className).toContain('truncate')
+    expect(span?.textContent).toBe(APP.path)
     expect(span?.title).toBe(APP.path)
   })
 })

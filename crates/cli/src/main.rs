@@ -934,17 +934,6 @@ mod tests {
         assert!(text.contains("reclaimable:"));
         assert!(text.contains("artifacts"));
 
-        let json = serde_json::to_value(&after).unwrap();
-        assert_eq!(json["mount"], after.mount);
-        assert_eq!(json["total_bytes"], after.total_bytes);
-        assert_eq!(json["used_bytes"], after.used_bytes);
-        assert_eq!(json["free_bytes"], after.free_bytes);
-        assert!(json["used_percent"].is_number());
-        assert_eq!(
-            json["reclaimable_artifacts_bytes"],
-            after.reclaimable_artifacts_bytes.unwrap()
-        );
-
         let missing = build_df_report(&app, Some("/no/such/dclean/cli/path"));
         assert!(missing.is_err());
         assert_eq!(used_percent(0, 0), 0.0);

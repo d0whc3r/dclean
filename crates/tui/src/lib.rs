@@ -18,11 +18,11 @@ use std::{env, thread};
 use anyhow::{Result, bail};
 use dclean_app::{AnalysisFilter, App, AppError, HistoryFilter, edit_in_editor};
 use dclean_core::{Config, Rule, all_rules, parse_rules, rule_toml};
-use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind,
 };
 use ratatui::crossterm::execute;
+use ratatui::{DefaultTerminal, Frame};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 use model::{Action, Effect, Load, Loaded, Model};
@@ -53,30 +53,12 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     if !stdin().is_terminal() {
         bail!("dclean tui needs a terminal: stdin is not a terminal");
     }
-    let (tx, rx) = mpsc::channel();
-    let events = tx.clone();
-    let app = App::new(
-        config,
-        dir.clone(),
-        Arc::new(move |e| {
-            let _ = events.send(Msg::App(e));
-        }),
-    );
+    let no_color = env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    let mut session = Session::start(config, dir, root, !unicode(), !no_color);
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGTERM, SIGHUP, SIGINT] {
         signal_hook::flag::register(signal, Arc::clone(&stop))?;
     }
-    let no_color = env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-    let mut model = Model::new(app.get_state().root, !unicode(), !no_color);
-    model.home = env::var("HOME").ok().filter(|h| h.len() > 1);
-    if let Ok(rules) = all_rules(&dir.join("rules.d")) {
-        model.command_only_rules = rules
-            .into_iter()
-            .filter(|r| r.command_only)
-            .map(|r| r.id)
-            .collect();
-    }
-
     // ratatui::init enters the alternate screen and raw mode, and installs a panic hook that
     // restores the terminal.
     let mut terminal = ratatui::init();
@@ -88,7 +70,7 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
             restore(info);
         }));
     }
-    let keys = tx.clone();
+    let keys = session.tx.clone();
     let input = Input {
         mouse,
         paused: Arc::new(AtomicBool::new(false)),
@@ -114,11 +96,7 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
                 }
             }
         })?;
-    model.scanning = true;
-    perform(Effect::Scan(root), &app, &tx);
-    perform(Effect::Load(Load::Disk), &app, &tx);
-    perform(Effect::Load(Load::Trash), &app, &tx);
-    let result = event_loop(&mut terminal, &mut model, &app, &rx, &tx, &stop, &input);
+    let result = event_loop(&mut terminal, &mut session, &stop, &input);
     if mouse {
         let _ = execute!(stdout(), DisableMouseCapture);
     }
@@ -126,15 +104,94 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     result
 }
 
+/// The model of the TUI, the app that it drives, and the channel of their events. [`run`] feeds
+/// it the terminal events; a test can feed it keys and draw it on a `TestBackend`.
+pub struct Session {
+    model: Model,
+    app: App,
+    rx: Receiver<Msg>,
+    tx: Sender<Msg>,
+}
+
+impl Session {
+    /// Starts the app on `config` and the config folder `dir`, and the scan of `root`, or of the
+    /// first configured root. `ascii` draws plain lines; `color` allows colors.
+    pub fn start(
+        config: Config,
+        dir: PathBuf,
+        root: Option<String>,
+        ascii: bool,
+        color: bool,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let events = tx.clone();
+        let app = App::new(
+            config,
+            dir.clone(),
+            Arc::new(move |e| {
+                let _ = events.send(Msg::App(e));
+            }),
+        );
+        let mut model = Model::new(app.get_state().root, ascii, color);
+        model.home = env::var("HOME").ok().filter(|h| h.len() > 1);
+        if let Ok(rules) = all_rules(&dir.join("rules.d")) {
+            model.command_only_rules = rules
+                .into_iter()
+                .filter(|r| r.command_only)
+                .map(|r| r.id)
+                .collect();
+        }
+        model.scanning = true;
+        perform(Effect::Scan(root), &app, &tx);
+        perform(Effect::Load(Load::Disk), &app, &tx);
+        perform(Effect::Load(Load::Trash), &app, &tx);
+        Self { model, app, rx, tx }
+    }
+
+    /// Applies a key press and starts its effects. Editing a rule needs the terminal of [`run`],
+    /// so here it does nothing.
+    pub fn key(&mut self, key: KeyEvent) {
+        if let Some(action) = self.model.key(key) {
+            for effect in self.model.update(action) {
+                perform(effect, &self.app, &self.tx);
+            }
+        }
+    }
+
+    /// Waits up to `timeout` for one app event or load result and applies it. Returns false when
+    /// none came.
+    pub fn step(&mut self, timeout: Duration) -> bool {
+        let action = match self.rx.recv_timeout(timeout) {
+            Ok(Msg::App(e)) => Action::App(e),
+            Ok(Msg::Loaded(l)) => Action::Loaded(l),
+            Ok(Msg::Term(_)) => return true,
+            Err(_) => return false,
+        };
+        for effect in self.model.update(action) {
+            perform(effect, &self.app, &self.tx);
+        }
+        true
+    }
+
+    /// True while a scan or a cleanup job runs.
+    pub fn busy(&self) -> bool {
+        self.model.scanning || self.model.active_jobs() > 0
+    }
+
+    /// Draws the screen into `frame`.
+    pub fn draw(&mut self, frame: &mut Frame) {
+        ui::render(frame, &mut self.model);
+    }
+}
+
 fn event_loop(
     terminal: &mut DefaultTerminal,
-    model: &mut Model,
-    app: &App,
-    rx: &Receiver<Msg>,
-    tx: &Sender<Msg>,
+    session: &mut Session,
     stop: &AtomicBool,
     input: &Input,
 ) -> Result<()> {
+    let Session { model, app, rx, tx } = session;
+    let (app, rx, tx) = (&*app, &*rx, &*tx);
     let mut dirty = true;
     let mut last_disk_poll = Instant::now();
     while !model.quit && !stop.load(Ordering::Relaxed) {

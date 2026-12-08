@@ -11,9 +11,9 @@ import {
 } from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { diskQuery } from '@/features/overview/queries'
+import { DISK_POLL_MS, useOverview } from '@/features/overview/queries'
 
 import {
   DISK_CRITICAL_PCT,
@@ -26,18 +26,42 @@ import { DiskMeter } from './DiskMeter'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-const diskUsage = vi.hoisted(() =>
-  vi.fn<(path?: string | null) => Promise<DiskUsage>>(() =>
-    Promise.resolve({
-      total_bytes: 500 * 1024 ** 3,
-      used_bytes: 430 * 1024 ** 3,
-      free_bytes: 70 * 1024 ** 3,
-      mount: '/Volumes/Data',
-    }),
-  ),
-)
+const GIB = 1024 ** 3
 
-vi.mock('@dclean/api', () => ({ api: { diskUsage } }))
+function disk(freeGib: number): DiskUsage {
+  return {
+    total_bytes: 500 * GIB,
+    used_bytes: (500 - freeGib) * GIB,
+    free_bytes: freeGib * GIB,
+    mount: '/Volumes/Data',
+  }
+}
+
+const CACHE: Candidate = {
+  path: '/Users/dev/.cargo/registry',
+  size: 2 * GIB,
+  rule_id: 'cargo-cache',
+  rule_name: 'Cargo cache',
+  ecosystem: 'Rust',
+  safety: 'safe',
+  marker: null,
+  clean_cmd: null,
+  restore: 'cargo fetch',
+  project: null,
+}
+
+const api = vi.hoisted(() => ({
+  diskUsage: vi.fn<(path?: string | null) => Promise<DiskUsage>>(),
+  getState: vi.fn(),
+  listCandidates: vi.fn(),
+  listCaches: vi.fn(),
+  listJobs: vi.fn(() => Promise.resolve([])),
+  trashStatus: vi.fn(() =>
+    Promise.resolve({ bytes: 1024 ** 3, items: 3, accessible: true, dirs: ['/Users/dev/.Trash'] }),
+  ),
+}))
+
+vi.mock('@dclean/api', () => ({ api }))
 
 function sampleState(): AppState {
   return {
@@ -70,93 +94,126 @@ describe('DiskMeter helpers', () => {
   })
 })
 
+/** Loads the lists the way the Overview page does, so the meter popover can read them. */
+function OverviewLists() {
+  useOverview()
+  return null
+}
+
+/** Waits one real timeout: TanStack Query hands its updates to React in a `setTimeout`. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    })
+  })
+}
+
+async function renderMeter(client: QueryClient, withLists = false) {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={client}>
+        <DiskMeter state={sampleState()} />
+        {withLists && <OverviewLists />}
+        <Outlet />
+      </QueryClientProvider>
+    ),
+  })
+  const childRoute = (path: string) =>
+    createRoute({ getParentRoute: () => rootRoute, path, component: () => null })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([childRoute('/'), childRoute('/cleanup')]),
+    history: createMemoryHistory({ initialEntries: ['/cleanup'] }),
+  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  await act(async () => {
+    root.render(<RouterProvider router={router} />)
+    await router.load()
+  })
+  await settle()
+  return {
+    trigger: () => container.querySelector<HTMLButtonElement>('button[data-tone]'),
+    unmount: () => {
+      act(() => root.unmount())
+      container.remove()
+    },
+  }
+}
+
 describe('DiskMeter component', () => {
+  beforeEach(() => {
+    // Only the poll interval is faked; the router and React keep real timeouts.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  })
+
   afterEach(() => {
-    diskUsage.mockClear()
+    vi.useRealTimers()
+    vi.clearAllMocks()
+    document.body.replaceChildren()
   })
 
   it('renders the compact meter with warning tone and shows breakdown + links in popover', async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
-    })
-    const cacheItem: Candidate = {
-      path: '/Users/dev/.cargo/registry',
-      size: 2 * 1024 ** 3,
-      rule_id: 'cargo-cache',
-      rule_name: 'Cargo cache',
-      ecosystem: 'Rust',
-      safety: 'safe',
-      marker: null,
-      clean_cmd: null,
-      restore: 'cargo fetch',
-      project: null,
-    }
-    client.setQueryData(['caches'], [cacheItem])
-    client.setQueryData(
-      ['candidates'],
-      [{ ...cacheItem, path: '/Users/dev/app/target', size: 4 * 1024 ** 3 }],
-    )
+    api.diskUsage.mockResolvedValue(disk(70))
+    api.getState.mockResolvedValue(sampleState())
+    api.listCaches.mockResolvedValue([CACHE])
+    api.listCandidates.mockResolvedValue([
+      { ...CACHE, path: '/Users/dev/app/target', size: 3 * GIB },
+    ])
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const meter = await renderMeter(client, true)
 
-    const rootRoute = createRootRoute({
-      component: () => (
-        <QueryClientProvider client={client}>
-          <DiskMeter state={sampleState()} />
-          <Outlet />
-        </QueryClientProvider>
-      ),
-    })
-    const indexRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: () => null,
-    })
-    const cleanupRoute = createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/cleanup',
-      component: () => null,
-    })
-    const router = createRouter({
-      routeTree: rootRoute.addChildren([indexRoute, cleanupRoute]),
-      history: createMemoryHistory({ initialEntries: ['/cleanup'] }),
-    })
-
-    const container = document.createElement('div')
-    document.body.append(container)
-    const root = createRoot(container)
-
-    await client.query(diskQuery('/Users/dev'))
-
-    await act(async () => {
-      root.render(<RouterProvider router={router} />)
-      await router.load()
-    })
-
-    expect(diskUsage).toHaveBeenCalledTimes(1)
-    expect(diskUsage).toHaveBeenCalledWith('/Users/dev')
-
-    const trigger = container.querySelector<HTMLButtonElement>('button[data-tone]')
-    expect(trigger).not.toBeNull()
+    const trigger = meter.trigger()
     expect(trigger?.dataset.tone).toBe('warning')
-    expect(trigger?.textContent).toContain('Data')
-    expect(trigger?.textContent).toContain('70.0 GiB free')
-    expect(trigger?.textContent).toContain('86%')
+    expect(trigger?.getAttribute('aria-label')).toBe('Disk /Volumes/Data: 70.0 GiB free, 86% used')
+    expect(trigger?.textContent).toBe('Data70.0 GiB free86%')
 
     act(() => {
       trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
 
-    const bodyText = document.body.textContent ?? ''
-    expect(bodyText).toContain('/Volumes/Data')
-    expect(bodyText).toContain('500.0 GiB')
-    expect(bodyText).toContain('430.0 GiB')
-    expect(bodyText).toContain('4.0 GiB')
-    expect(bodyText).toContain('2.0 GiB')
+    const rows = Object.fromEntries(
+      [...document.body.querySelectorAll('dt')].map((dt) => [
+        dt.textContent,
+        dt.nextElementSibling?.textContent,
+      ]),
+    )
+    expect(rows).toEqual({
+      Total: '500.0 GiB',
+      Used: '430.0 GiB (86%)',
+      Free: '70.0 GiB',
+      'Reclaimable artifacts': '3.0 GiB',
+      'Tool caches': '2.0 GiB',
+      Trash: '1.0 GiB, 3 items',
+    })
     const links = [...document.body.querySelectorAll('a')].map((a) => a.textContent)
-    expect(links).toContain('Overview')
-    expect(links).toContain('Cleanup')
+    expect(links).toEqual(['Overview', 'Cleanup'])
 
-    act(() => root.unmount())
-    container.remove()
-    client.clear()
+    meter.unmount()
+  })
+
+  it('shows new numbers after each poll and after a disk invalidation', async () => {
+    api.diskUsage
+      .mockResolvedValueOnce(disk(60))
+      .mockResolvedValueOnce(disk(50))
+      .mockResolvedValue(disk(40))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const meter = await renderMeter(client)
+    expect(meter.trigger()?.textContent).toContain('60.0 GiB free')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DISK_POLL_MS)
+    })
+    await settle()
+    expect(meter.trigger()?.textContent).toContain('50.0 GiB free')
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['disk'] })
+    })
+    await settle()
+    expect(meter.trigger()?.textContent).toContain('40.0 GiB free')
+
+    meter.unmount()
   })
 })

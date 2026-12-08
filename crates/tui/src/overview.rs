@@ -111,19 +111,21 @@ pub fn sparkline(values: &[u64], ascii: bool) -> String {
 #[cfg(test)]
 mod tests {
     use dclean_app::{Analysis, Recommendation};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
 
     use super::*;
-    use crate::model::Action;
-    use crate::model::tests::candidate;
+    use crate::model::tests::{candidate, scanned};
+    use crate::model::{Action, Loaded};
 
     fn model() -> Model {
-        let mut m = Model::new("/home/u".into(), false, false);
+        let mut m = scanned();
         let mut web = candidate("/home/u/web/node_modules", "node", 300, None);
         web.ecosystem = "js".into();
         let mut target = candidate("/home/u/api/target", "cargo", 900, None);
         target.ecosystem = "rust".into();
-        m.candidates = vec![web, target];
-        m.analysis = Some(Box::new(Analysis {
+        m.update(Action::Loaded(Loaded::Candidates(vec![web, target])));
+        m.update(Action::Loaded(Loaded::Analysis(Box::new(Analysis {
             recommendations: vec![
                 Recommendation {
                     kind: RecommendationKind::Stale,
@@ -139,17 +141,24 @@ mod tests {
                 },
             ],
             ..Analysis::default()
-        }));
+        }))));
         m
     }
 
     #[test]
     fn rows_list_the_largest_ecosystem_first_then_the_advice() {
-        let rows = model().overview_rows();
+        let mut m = model();
+        let mut terminal = Terminal::new(TestBackend::new(80, 40)).expect("test terminal");
+        terminal
+            .draw(|f| crate::ui::render(f, &mut m))
+            .expect("draw");
+        let text = terminal.backend().to_string();
+        let line = |want: &str| text.lines().position(|l| l.contains(want));
 
-        assert_eq!(rows.len(), 4);
-        assert!(matches!(&rows[0], OverviewRow::Ecosystem { key, .. } if key == "rust"));
-        assert_eq!(rows[2], OverviewRow::Advice(0));
+        let (rust, js) = (line("rust"), line("js"));
+        assert!(rust.is_some() && rust < js, "rust before js in {text}");
+        let advice = line("/home/u/old");
+        assert!(js < advice, "the advice after the ecosystems in {text}");
     }
 
     #[test]

@@ -6,10 +6,11 @@
   "scripts": {
     "build": "tsc && vite build",
     "dev": "vite",
+    "e2e": "playwright test",
     "preview": "vite preview",
     "start": "tauri dev",
     "tauri": "tauri",
-    "test": "vitest run",
+    "test": "vitest run src",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
@@ -26,6 +27,7 @@
     "sonner": "2.0.8"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-plugin": "1.170.1",
     "@tauri-apps/cli": "2.13.0",

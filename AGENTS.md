@@ -32,6 +32,7 @@ make dev          # the desktop app with Tauri
 make web          # build the UI and start `dclean web`
 make cli ARGS="scan ~/projects"
 make check        # formatting, oxlint, clippy, and TypeScript
+make e2e          # the Playwright journeys on `dclean web`; docs/testing.md has the seams
 make ci           # the same checks as the Quality workflow
 ```
 

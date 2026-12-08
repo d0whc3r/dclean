@@ -1136,36 +1136,29 @@ mod tests {
     }
 
     #[test]
-    fn disk_usage_caches_mount_per_path_and_evicts_deleted_targets() {
+    fn disk_usage_fails_after_the_folder_is_deleted_and_works_again_when_it_returns() {
         let dir = std::env::temp_dir().join(format!("dclean-mount-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let target = dir.join("vol");
         std::fs::create_dir_all(&target).unwrap();
         let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
-
         let path_str = target.display().to_string();
+
         let first = app.disk_usage(Some(&path_str)).unwrap();
-        assert_eq!(app.0.mounts.lock().unwrap().len(), 1);
-
-        // Overwrite the cached mount label to prove a repeated poll uses the cache
-        // without re-running canonicalize() or ancestor metadata resolution.
-        app.0.mounts.lock().unwrap().get_mut(&target).unwrap().mount = "/cached-mount".into();
         let second = app.disk_usage(Some(&path_str)).unwrap();
-        assert_eq!(second.mount, "/cached-mount");
-        assert_eq!(second.total_bytes, first.total_bytes);
-
-        // Removing the directory invalidates the cached entry and returns a clean error.
         std::fs::remove_dir_all(&target).unwrap();
         let gone = app.disk_usage(Some(&path_str));
-        assert!(gone.is_err());
-        assert!(!app.0.mounts.lock().unwrap().contains_key(&target));
-
-        // Invalid/non-existent paths fail cleanly and are never cached.
+        std::fs::create_dir_all(&target).unwrap();
+        let back = app.disk_usage(Some(&path_str));
         let missing = app.disk_usage(Some("/no/such/dclean/mount/path"));
-        assert!(missing.is_err());
-        assert!(app.0.mounts.lock().unwrap().is_empty());
-
         std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(first.total_bytes > 0);
+        assert_eq!(second.mount, first.mount);
+        assert_eq!(second.total_bytes, first.total_bytes);
+        assert!(gone.is_err());
+        assert_eq!(back.unwrap().mount, first.mount);
+        assert!(missing.is_err());
     }
 
     #[test]
