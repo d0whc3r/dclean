@@ -1,4 +1,4 @@
-import type { ScanPhase, ScanProgress as Progress } from '@dclean/api'
+import type { AppState, ScanPhase, ScanProgress as Progress } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 
 import { PathText } from '@/components/data'
@@ -59,5 +59,35 @@ export function ScanProgress({
         {stopping ? 'Stopping…' : 'Stop'}
       </Button>
     </div>
+  )
+}
+
+/** The status of the scan in the top bar: its progress, its error, or what the last one read. */
+export function ScanStatus({
+  state,
+  progress,
+  stopping,
+  onStop,
+}: {
+  state: AppState
+  progress: Progress | null
+  stopping: boolean
+  onStop: () => void
+}) {
+  if (state.scanning) {
+    return <ScanProgress progress={progress} stopping={stopping} onStop={onStop} />
+  }
+  if (state.error !== null) {
+    return <span className="truncate text-destructive">The scan stopped: {state.error}</span>
+  }
+  if (state.summary === null) {
+    return <span>No scan yet</span>
+  }
+  return (
+    <span>
+      <span className="measured">{formatCount(state.summary.entries)}</span> entries scanned,{' '}
+      <span className="measured">{formatCount(state.summary.unreadable)}</span> unreadable
+      {state.summary.unreadable > 0 && ', so the totals are incomplete'}
+    </span>
   )
 }

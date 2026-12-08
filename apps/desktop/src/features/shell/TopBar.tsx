@@ -3,44 +3,15 @@ import { Button } from '@dclean/ui/components/button'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 
-import { formatCount } from '@/lib/format'
 import { useCancelScan, useScanStopping, useStartScan } from '@/lib/scan-actions'
 
 import { DiskMeter } from './DiskMeter'
 import { JobsPanel } from './JobsPanel'
-import { ScanProgress } from './ScanProgress'
+import { ScanStatus } from './ScanProgress'
 import { ScopeDialog } from './ScopeDialog'
+import { ThemeSwitch } from './ThemeSwitch'
 
-function ScanStatus({
-  state,
-  progress,
-  stopping,
-  onStop,
-}: {
-  state: AppState
-  progress: Progress | null
-  stopping: boolean
-  onStop: () => void
-}) {
-  if (state.scanning) {
-    return <ScanProgress progress={progress} stopping={stopping} onStop={onStop} />
-  }
-  if (state.error !== null) {
-    return <span className="truncate text-destructive">The scan stopped: {state.error}</span>
-  }
-  if (state.summary === null) {
-    return <span>No scan yet</span>
-  }
-  return (
-    <span>
-      <span className="measured">{formatCount(state.summary.entries)}</span> entries scanned,{' '}
-      <span className="measured">{formatCount(state.summary.unreadable)}</span> unreadable
-      {state.summary.unreadable > 0 && ', so the totals are incomplete'}
-    </span>
-  )
-}
-
-/** The top bar: the wordmark, the scan root, the scan status, and Rescan. */
+/** The top bar: the wordmark, the scan root, the scan status, the theme, and Rescan. */
 export function TopBar({ state, progress }: { state: AppState; progress: Progress | null }) {
   const start = useStartScan()
   const cancel = useCancelScan()
@@ -67,6 +38,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
       <div className="ms-auto flex items-center gap-2">
         <DiskMeter state={state} />
         <JobsPanel />
+        <ThemeSwitch />
         <Button
           variant="outline"
           size="sm"

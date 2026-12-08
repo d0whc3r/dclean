@@ -90,13 +90,13 @@ function TreemapTiles({
           />
           {w > LABEL_MIN_W && h > LABEL_MIN_H && (
             <>
-              <text x={x + 8} y={y + 18} className="pointer-events-none fill-muted text-xs">
+              <text x={x + 8} y={y + 18} className="pointer-events-none fill-card text-xs">
                 {clip(item.name, w)}
               </text>
               <text
                 x={x + 8}
                 y={y + 34}
-                className="pointer-events-none fill-muted font-mono text-[11px]"
+                className="pointer-events-none fill-card font-mono text-[11px]"
               >
                 {formatBytes(item.size)}
               </text>

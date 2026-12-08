@@ -9,7 +9,6 @@
     @apply border-border outline-ring/50;
   }
   :root {
-    color-scheme: dark;
     scrollbar-color: var(--color-muted-foreground) var(--color-background);
   }
   body {

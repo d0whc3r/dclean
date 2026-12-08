@@ -1,7 +1,7 @@
-/* The shadcn theme with the colours of the approved mockup (design/mockup): dark Console theme,
- * amber (primary) for the person, blue (info) for the instrument, success and destructive for safe
- * and dangerous. The app has only the dark theme, so the values live in :root and <html> has the
- * class "dark". */
+/* The shadcn theme with the colours of the approved mockup (design/mockup): amber (primary) for the
+ * person, blue (info) for the instrument, success and destructive for safe and dangerous. :root holds
+ * the light theme and .dark the dark Console theme; apps/desktop/public/theme.js puts the class
+ * "light" or "dark" on <html> before the first paint. src/theme.test.ts checks the contrast. */
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import '@fontsource/host-grotesk/latin-400.css';
@@ -12,7 +12,42 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   --radius: 0.45rem;
+  --background: oklch(98.5% 0.003 250);
+  --foreground: oklch(22% 0.01 250);
+  --card: oklch(100% 0 0);
+  --card-foreground: oklch(22% 0.01 250);
+  --popover: oklch(100% 0 0);
+  --popover-foreground: oklch(22% 0.01 250);
+  --primary: oklch(55% 0.13 65);
+  --primary-foreground: oklch(99% 0.01 80);
+  --secondary: oklch(94.5% 0.005 250);
+  --secondary-foreground: oklch(22% 0.01 250);
+  --muted: oklch(95.5% 0.004 250);
+  --muted-foreground: oklch(47% 0.012 250);
+  --accent: oklch(93.5% 0.006 250);
+  --accent-foreground: oklch(22% 0.01 250);
+  --destructive: oklch(53% 0.19 25);
+  --border: oklch(88% 0.006 250);
+  --input: oklch(78% 0.01 250);
+  --ring: oklch(55% 0.13 65);
+  --info: oklch(51% 0.13 245);
+  --success: oklch(50% 0.13 150);
+  --eco-js: oklch(56% 0.15 300);
+  --eco-rust: oklch(56% 0.16 355);
+  --eco-go: oklch(54% 0.1 210);
+  --eco-apple: oklch(56% 0.09 260);
+  --eco-python: oklch(54% 0.12 120);
+  --eco-jvm: oklch(54% 0.1 175);
+  --eco-brew: oklch(54% 0.14 55);
+  --mark-free: oklch(92% 0.005 250);
+  --mark-other: oklch(52% 0.01 250);
+  --mark-trash: oklch(56% 0.09 30);
+}
+
+.dark {
+  color-scheme: dark;
   --background: oklch(17% 0.008 250);
   --foreground: oklch(95% 0.005 250);
   --card: oklch(21% 0.009 250);
@@ -33,6 +68,16 @@
   --ring: oklch(82% 0.15 80);
   --info: oklch(77% 0.12 245);
   --success: oklch(76% 0.15 150);
+  --eco-js: oklch(74% 0.13 300);
+  --eco-rust: oklch(74% 0.13 355);
+  --eco-go: oklch(74% 0.11 210);
+  --eco-apple: oklch(74% 0.09 260);
+  --eco-python: oklch(74% 0.12 110);
+  --eco-jvm: oklch(74% 0.11 175);
+  --eco-brew: oklch(74% 0.12 55);
+  --mark-free: oklch(28% 0.01 250);
+  --mark-other: oklch(45% 0.012 250);
+  --mark-trash: oklch(62% 0.07 30);
 }
 
 @theme inline {
@@ -70,16 +115,16 @@
 @theme static {
   --color-black: #000;
   --color-white: #fff;
-  --color-eco-js: oklch(74% 0.13 300);
-  --color-eco-rust: oklch(74% 0.13 355);
-  --color-eco-go: oklch(74% 0.11 210);
-  --color-eco-apple: oklch(74% 0.09 260);
-  --color-eco-python: oklch(74% 0.12 110);
-  --color-eco-jvm: oklch(74% 0.11 175);
-  --color-eco-brew: oklch(74% 0.12 55);
-  --color-mark-free: oklch(28% 0.01 250);
-  --color-mark-other: oklch(45% 0.012 250);
-  --color-mark-trash: oklch(62% 0.07 30);
+  --color-eco-js: var(--eco-js);
+  --color-eco-rust: var(--eco-rust);
+  --color-eco-go: var(--eco-go);
+  --color-eco-apple: var(--eco-apple);
+  --color-eco-python: var(--eco-python);
+  --color-eco-jvm: var(--eco-jvm);
+  --color-eco-brew: var(--eco-brew);
+  --color-mark-free: var(--mark-free);
+  --color-mark-other: var(--mark-other);
+  --color-mark-trash: var(--mark-trash);
 
   --font-sans: 'Host Grotesk', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;

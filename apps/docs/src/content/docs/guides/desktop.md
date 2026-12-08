@@ -15,6 +15,10 @@ At start, the app checks the latest GitHub release. When a newer version exists,
 
 Start a scan from the top bar. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan). The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
 
+## Pick the theme
+
+The UI follows the light or dark theme of the system. To pick another theme, use the switch in the top bar: **System**, **Light**, or **Dark**. The UI keeps the choice after a restart.
+
 ## The tabs
 
 | Tab | What it shows |

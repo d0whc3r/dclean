@@ -1,5 +1,5 @@
 /* The colours of the app theme (packages/ui/src/tokens.css): graphite greys and the amber primary.
- * The app has only a dark theme. The light theme keeps the greys and uses a darker amber for text contrast. */
+ * The light theme keeps the greys and uses a darker amber for text contrast. */
 
 :root {
   --sl-color-accent-low: #3a2a07;
