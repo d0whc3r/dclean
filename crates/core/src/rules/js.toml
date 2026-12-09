@@ -47,7 +47,6 @@ safety = "safe"
 paths = ["~/Library/Caches/ms-playwright", "~/.cache/ms-playwright"]
 restore = "npx playwright install downloads the browsers again."
 
-# unconfirmed: https://bun.sh/docs/install/cache
 [[rule]]
 id = "bun-cache"
 name = "bun cache"
@@ -56,8 +55,13 @@ safety = "safe"
 paths = ["~/.bun/install/cache"]
 clean_cmd = "bun pm cache rm"
 docs_url = "https://bun.com/docs/cli/pm"
-enabled = false
 restore = "bun downloads packages again on the next install."
+
+[rule.disposition]
+source = "https://bun.com/docs/install/cache"
+platform = "macOS and Linux"
+checked = "The page says bun stores packages in a global cache at ~/.bun/install/cache, or at $BUN_INSTALL_CACHE_DIR. It gives this one path for all platforms."
+clean = "`bun pm cache rm` is documented on the docs_url page and clears the global module cache. dclean can also move the folder to the trash: bun downloads the packages again."
 
 [[rule]]
 id = "deno-cache"
@@ -69,19 +73,20 @@ clean_cmd = "deno clean"
 docs_url = "https://docs.deno.com/runtime/reference/cli/clean/"
 restore = "Deno downloads and compiles the modules again on the next run."
 
-# unconfirmed: https://yarnpkg.com/cli/cache/clean
 [[rule]]
 id = "yarn-berry-cache"
 name = "Yarn Berry global cache"
 ecosystem = "js"
 safety = "safe"
 paths = ["~/.yarn/berry/cache"]
-clean_cmd = "yarn cache clean --all"
-docs_url = "https://yarnpkg.com/cli/cache/clean"
-enabled = false
 restore = "Yarn downloads packages again on the next install."
 
-# unconfirmed: https://turborepo.com/docs
+[rule.disposition]
+source = "https://github.com/yarnpkg/berry/blob/master/packages/yarnpkg-core/sources/Cache.ts"
+platform = "macOS and Linux"
+checked = "The Yarn source puts the global cache in <globalFolder>/cache, and folderUtils.ts sets globalFolder to ~/.yarn/berry when $XDG_DATA_HOME is unset. The yarnrc page (https://yarnpkg.com/configuration/yarnrc) lists globalFolder with the default ${HOME}/.yarn/berry and enableGlobalCache on by default."
+clean = "dclean moves the folder to the trash: it holds package archives that Yarn downloads again. The clean command was removed: `yarn cache clean --all` also removes the local cache of the current project, which is wider than this rule."
+
 [[rule]]
 id = "turborepo-cache"
 name = "Turborepo global cache"
@@ -91,7 +96,9 @@ paths = ["~/Library/Caches/turborepo", "~/.cache/turborepo"]
 enabled = false
 restore = "Turborepo runs the tasks again and fills the cache."
 
-# unconfirmed: https://nx.dev/
+[rule.disposition]
+off_reason = "Not verified: no official Turborepo page names ~/Library/Caches/turborepo or ~/.cache/turborepo. The docs put the local cache in .turbo/cache inside the repository."
+
 [[rule]]
 id = "nx"
 name = "Nx cache"
@@ -101,40 +108,57 @@ markers = ["nx.json"]
 dirs = [".nx"]
 clean_cmd = "nx reset"
 docs_url = "https://nx.dev/docs/reference/nx-commands"
-enabled = false
+command_only = true
 restore = "Nx runs the tasks again and fills the cache."
 
-# unconfirmed: https://www.electronjs.org/docs/latest/
+[rule.disposition]
+source = "https://20.nx.dev/recipes/running-tasks/change-cache-location"
+platform = "macOS and Linux"
+checked = "The Nx 20 docs say the cache is stored in .nx/cache by default. The current docs move the cache to ~/.nx/<id>/cache, and .nx in the project can also hold the Nx installation and the committed wrapper of --useDotNxInstallation."
+clean = "dclean never moves .nx by path because it can hold files that are not a cache. `nx reset` is documented on the docs_url page: it clears the Nx cache and workspace data and stops the Nx daemon."
+
 [[rule]]
 id = "electron-cache"
 name = "Electron downloads"
 ecosystem = "js"
 safety = "safe"
 paths = ["~/Library/Caches/electron", "~/.cache/electron"]
-enabled = false
 restore = "Electron downloads its binaries again on the next install."
 
-# unconfirmed: https://www.electron.build/
+[rule.disposition]
+source = "https://github.com/electron/get#how-it-works"
+platform = "macOS and Linux"
+checked = "The README of @electron/get, the official Electron downloader, names the cache ~/Library/Caches/electron/ on macOS and $XDG_CACHE_HOME or ~/.cache/electron/ on Linux."
+clean = "dclean moves the folder to the trash: the README calls it a cache of downloaded Electron releases, and Electron downloads them again."
+
 [[rule]]
 id = "electron-builder-cache"
 name = "electron-builder cache"
 ecosystem = "js"
 safety = "safe"
 paths = ["~/Library/Caches/electron-builder", "~/.cache/electron-builder"]
-enabled = false
 restore = "electron-builder downloads its tools again on the next build."
 
-# unconfirmed: https://github.com/nodejs/node-gyp
+[rule.disposition]
+source = "https://github.com/electron-userland/electron-builder/blob/master/packages/app-builder-lib/src/util/electronGet.ts"
+platform = "macOS and Linux"
+checked = "getCacheDirectoryInternal returns ~/Library/Caches/electron-builder on macOS and $XDG_CACHE_HOME/electron-builder or ~/.cache/electron-builder on Linux. The page https://www.electron.build/docs/environment-variables calls it the cache of downloaded Electron binaries and toolsets."
+clean = "dclean moves the folder to the trash: it holds downloads that electron-builder fetches again on the next build."
+
 [[rule]]
 id = "node-gyp-cache"
 name = "node-gyp headers"
 ecosystem = "js"
 safety = "safe"
 paths = ["~/Library/Caches/node-gyp", "~/.cache/node-gyp"]
-enabled = false
 restore = "node-gyp downloads the Node.js headers again on the next native build."
 
-# unconfirmed: https://docs.cypress.io/
+[rule.disposition]
+source = "https://github.com/nodejs/node-gyp/blob/main/bin/node-gyp.js"
+platform = "macOS and Linux"
+checked = "node-gyp sets its devdir to envPaths('node-gyp').cache, which is ~/Library/Caches/node-gyp on macOS and $XDG_CACHE_HOME/node-gyp or ~/.cache/node-gyp on Linux. The README calls devdir the SDK download directory, in the OS cache directory by default."
+clean = "dclean moves the folder to the trash: it holds downloaded Node.js headers that node-gyp downloads again."
+
 [[rule]]
 id = "cypress-cache"
 name = "Cypress binaries"
@@ -143,20 +167,28 @@ safety = "safe"
 paths = ["~/Library/Caches/Cypress", "~/.cache/Cypress"]
 clean_cmd = "cypress cache prune"
 docs_url = "https://docs.cypress.io/app/references/command-line"
-enabled = false
 restore = "cypress cache prune keeps the current version. Cypress downloads a removed version again on install."
 
-# unconfirmed: https://pptr.dev/
+[rule.disposition]
+source = "https://docs.cypress.io/app/references/advanced-installation"
+platform = "macOS and Linux"
+checked = "The page names the binary cache ~/Library/Caches/Cypress on macOS and ~/.cache/Cypress on Linux."
+clean = "`cypress cache prune` is documented on the docs_url page: it deletes every cached Cypress version except the installed one. Cypress downloads a removed version again on install."
+
 [[rule]]
 id = "puppeteer-cache"
 name = "Puppeteer browsers"
 ecosystem = "js"
 safety = "caution"
 paths = ["~/.cache/puppeteer"]
-enabled = false
 restore = "Puppeteer downloads the browsers again on install. The download is large."
 
-# unconfirmed: https://github.com/nvm-sh/nvm
+[rule.disposition]
+source = "https://pptr.dev/guides/configuration"
+platform = "macOS and Linux"
+checked = "The page says Puppeteer stores browsers in ~/.cache/puppeteer to cache them globally between installs. It gives this one path for all platforms."
+clean = "dclean moves the folder to the trash: it holds downloaded browsers that Puppeteer downloads again on install."
+
 [[rule]]
 id = "node-versions"
 name = "Node.js versions (nvm, volta)"
@@ -164,5 +196,10 @@ ecosystem = "js"
 safety = "caution"
 paths = ["~/.nvm/versions/node", "~/.volta/tools/image"]
 command_only = true
-enabled = false
 restore = "Remove one version with nvm uninstall <version>; dclean only reports the folder. A project pinned to a removed version breaks."
+
+[rule.disposition]
+source = "https://github.com/nvm-sh/nvm/blob/master/README.md"
+platform = "macOS and Linux"
+checked = "The nvm README puts the installed Node.js versions in ~/.nvm/versions/node. The Volta layout in its source (https://github.com/volta-cli/volta/blob/main/crates/volta-layout/src/v4.rs) puts the installed tools in tools/image under the Volta home, ~/.volta by default."
+clean = "Report only: the folders hold installed Node.js versions. Remove one with `nvm uninstall <version>`."

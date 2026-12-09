@@ -48,6 +48,7 @@ const RULE_KEYS: &[&str] = &[
     "min_size",
     "keep_newest",
     "command_only",
+    "disposition",
 ];
 
 /// The rules of a TOML text in the form of a file in `rules.d`, not yet checked with
@@ -298,6 +299,7 @@ mod tests {
             min_size: 0,
             keep_newest: 0,
             command_only: false,
+            disposition: None,
             description: None,
         }
     }
@@ -454,6 +456,10 @@ mod tests {
             min_size: 1,
             keep_newest: 1,
             command_only: true,
+            disposition: Some(crate::Disposition {
+                source: Some("https://ziglang.org".into()),
+                ..Default::default()
+            }),
             ..project("myzig")
         };
         let text = rule_toml(&full).unwrap();

@@ -21,17 +21,19 @@ clean_cmd = "ccache --clear"
 docs_url = "https://ccache.dev/manual/latest.html"
 restore = "The next C and C++ builds compile again and fill the cache."
 
-# unconfirmed: https://github.com/bazelbuild/bazelisk
 [[rule]]
 id = "bazelisk"
 name = "Bazelisk downloads"
 ecosystem = "system"
 safety = "caution"
 paths = ["~/Library/Caches/bazelisk", "~/.cache/bazelisk"]
-enabled = false
 restore = "Bazelisk downloads the Bazel versions again."
+[rule.disposition]
+source = "https://github.com/bazelbuild/bazelisk#readme"
+platform = "macOS and Linux"
+checked = "The README says that Bazelisk creates a folder named bazelisk in the user cache directory of Go's os.UserCacheDir, which is ~/Library/Caches on macOS and ~/.cache on Linux."
+clean = "dclean moves the folder to the trash: it holds downloaded Bazel binaries that Bazelisk downloads again."
 
-# unconfirmed: https://buck2.build/
 [[rule]]
 id = "buck2"
 name = "Buck2"
@@ -41,8 +43,12 @@ markers = [".buckconfig"]
 dirs = ["buck-out"]
 clean_cmd = "buck2 clean"
 docs_url = "https://buck2.build/docs/users/commands/clean/"
-enabled = false
 restore = "The next buck2 build compiles it again."
+[rule.disposition]
+source = "https://buck2.build/docs/concepts/buck_out/"
+platform = "macOS and Linux"
+checked = "The page says that Buck2 stores build artifacts in buck-out in the root of the project, and the glossary says that the project root holds .buckconfig."
+clean = "`buck2 clean` is documented on the docs_url page: it deletes generated files and caches and stops the daemon."
 
 [[rule]]
 id = "mise"
@@ -55,7 +61,6 @@ docs_url = "https://mise.jdx.dev/cli/prune.html"
 command_only = true
 restore = "mise prune removes tool versions that no config uses. mise installs a version again when a config needs it."
 
-# unconfirmed: https://asdf-vm.com/
 [[rule]]
 id = "asdf"
 name = "asdf tool versions"
@@ -63,10 +68,13 @@ ecosystem = "system"
 safety = "caution"
 paths = ["~/.asdf/installs", "~/.asdf/downloads"]
 command_only = true
-enabled = false
 restore = "Remove one version with asdf uninstall <tool> <version>; dclean only reports the folder."
+[rule.disposition]
+source = "https://asdf-vm.com/manage/configuration.html"
+platform = "macOS and Linux"
+checked = "The page names ASDF_DATA_DIR, default $HOME/.asdf, as the folder where asdf installs tool versions. The asdf source names its installs and downloads subfolders."
+clean = "Report only: the folder holds installed tool versions; remove one with asdf uninstall."
 
-# unconfirmed: https://opam.ocaml.org/doc/Usage.html
 [[rule]]
 id = "opam"
 name = "opam caches"
@@ -76,8 +84,12 @@ paths = ["~/.opam"]
 clean_cmd = "opam clean --download-cache --logs --repo-cache"
 docs_url = "https://opam.ocaml.org/doc/man/opam-clean.html"
 command_only = true
-enabled = false
 restore = "opam clean removes downloads, logs, and the repo cache. Switches stay."
+[rule.disposition]
+source = "https://opam.ocaml.org/doc/man/opam-clean.html"
+platform = "macOS and Linux"
+checked = "The page names ~/.opam as the opam root and $OPAMROOT/download-cache as the download cache. The root also holds the switches."
+clean = "`opam clean --download-cache --logs --repo-cache` is documented on the docs_url page and clears only the download cache, the logs, and the repository cache."
 
 [[rule]]
 id = "ghcup-cache"
@@ -89,17 +101,19 @@ clean_cmd = "ghcup gc --cache"
 docs_url = "https://www.haskell.org/ghcup/guide/"
 restore = "ghcup downloads the files again when it installs a tool."
 
-# unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
 [[rule]]
 id = "julia-compiled"
 name = "Julia compiled cache"
 ecosystem = "system"
 safety = "safe"
 paths = ["~/.julia/compiled"]
-enabled = false
 restore = "Julia precompiles the packages again on next use."
+[rule.disposition]
+source = "https://docs.julialang.org/en/v1/base/constants/#Base.DEPOT_PATH"
+platform = "macOS and Linux"
+checked = "The page names ~/.julia as the default user depot, and its compiled folder contains precompiled files for packages that Julia maintains."
+clean = "dclean moves the folder to the trash: Julia precompiles the packages again."
 
-# unconfirmed: https://pkgdocs.julialang.org/v1/managing-packages/
 [[rule]]
 id = "julia-packages"
 name = "Julia packages and artifacts"
@@ -109,18 +123,26 @@ paths = ["~/.julia/packages", "~/.julia/artifacts"]
 clean_cmd = "julia -e 'using Pkg; Pkg.gc()'"
 docs_url = "https://pkgdocs.julialang.org/v1/api/#Pkg.gc"
 command_only = true
-enabled = false
 restore = "Pkg.gc() removes packages and artifacts that no environment uses."
+[rule.disposition]
+source = "https://docs.julialang.org/en/v1/base/constants/#Base.DEPOT_PATH"
+platform = "macOS and Linux"
+checked = "The page names ~/.julia as the default user depot. Its packages folder holds installed packages and its artifacts folder holds content that Pkg installs for packages."
+clean = "`Pkg.gc()` is documented on the docs_url page and removes only orphaned package versions, artifacts, and scratch spaces."
 
-# unconfirmed: https://rstudio.github.io/renv/
 [[rule]]
 id = "r-cache"
 name = "R cache"
 ecosystem = "system"
 safety = "caution"
 paths = ["~/Library/Caches/org.R-project.R", "~/.cache/R"]
-enabled = false
-restore = "R and renv download and install the packages again."
+command_only = true
+restore = "The folder can hold the renv package cache, which project libraries use. dclean only reports the folder."
+[rule.disposition]
+source = "https://svn.r-project.org/R/trunk/src/library/tools/R/userdir.R"
+platform = "macOS and Linux"
+checked = "The R source of R_user_dir puts the cache in ~/Library/Caches/org.R-project.R/R on macOS and in ~/.cache/R on Linux when XDG_CACHE_HOME is unset."
+clean = "Report only: the folder can hold the renv package cache, which project libraries use."
 
 [[rule]]
 id = "systemd-journal"
@@ -133,7 +155,6 @@ docs_url = "https://www.freedesktop.org/software/systemd/man/latest/journalctl.h
 command_only = true
 restore = "journalctl removes journal files older than 30 days. Without root it can remove only your own files."
 
-# unconfirmed: https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs
 [[rule]]
 id = "macos-crash-reports"
 name = "macOS crash reports"
@@ -142,21 +163,23 @@ safety = "safe"
 paths = ["~/Library/Logs/DiagnosticReports"]
 enabled = false
 restore = "Crash reports do not come back. New crashes write new reports."
+[rule.disposition]
+off_reason = "not verified: no official Apple page found that names ~/Library/Logs/DiagnosticReports."
 
-# unconfirmed: https://www.freedesktop.org/software/systemd/man/latest/systemd-coredump.html
 [[rule]]
 id = "linux-coredumps"
 name = "Linux core dumps"
 ecosystem = "system"
 safety = "safe"
 paths = ["/var/lib/systemd/coredump"]
-clean_cmd = "systemd-tmpfiles --clean"
-docs_url = "https://www.freedesktop.org/software/systemd/man/latest/systemd-tmpfiles.html"
 command_only = true
-enabled = false
-restore = "Core dumps do not come back. The command needs root."
+restore = "Core dumps do not come back. systemd-tmpfiles deletes old core dumps after a few days by default; dclean only reports the folder."
+[rule.disposition]
+source = "https://www.freedesktop.org/software/systemd/man/latest/systemd-coredump.html"
+platform = "Linux"
+checked = "The page says that systemd-coredump stores core dumps in /var/lib/systemd/coredump/ and that systemd-tmpfiles deletes them after a few days by default."
+clean = "Report only: systemd-tmpfiles --clean cleans every configured tmpfiles.d path, not only this folder, so the rule does not run it."
 
-# unconfirmed: https://manpages.debian.org/apt-get
 [[rule]]
 id = "apt-cache"
 name = "apt package cache"
@@ -166,10 +189,13 @@ paths = ["/var/cache/apt/archives"]
 clean_cmd = "sudo apt-get clean"
 docs_url = "https://manpages.debian.org/stable/apt/apt-get.8.en.html"
 command_only = true
-enabled = false
 restore = "apt downloads packages again when it installs them. The command needs root."
+[rule.disposition]
+source = "https://manpages.debian.org/stable/apt/apt-get.8.en.html"
+platform = "Linux"
+checked = "The page says that apt-get clean clears the retrieved package files from /var/cache/apt/archives/ and its partial folder."
+clean = "`apt-get clean` is documented on the docs_url page and removes only the downloaded package files."
 
-# unconfirmed: https://dnf.readthedocs.io/en/latest/command_ref.html
 [[rule]]
 id = "dnf-cache"
 name = "dnf package cache"
@@ -177,12 +203,15 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/cache/dnf"]
 clean_cmd = "sudo dnf clean all"
-docs_url = "https://dnf5.readthedocs.io/en/latest/dnf5.1.html"
+docs_url = "https://dnf.readthedocs.io/en/latest/command_ref.html"
 command_only = true
-enabled = false
 restore = "dnf downloads metadata and packages again. The command needs root."
+[rule.disposition]
+source = "https://dnf.readthedocs.io/en/latest/command_ref.html"
+platform = "Linux"
+checked = "The DNF command reference lists /var/cache/dnf as the cache files folder."
+clean = "`dnf clean all` is documented on the docs_url page and removes the cached metadata and packages."
 
-# unconfirmed: https://wiki.archlinux.org/title/Pacman
 [[rule]]
 id = "pacman-cache"
 name = "pacman package cache"
@@ -192,10 +221,13 @@ paths = ["/var/cache/pacman/pkg"]
 clean_cmd = "paccache -r"
 docs_url = "https://man.archlinux.org/man/paccache.8"
 command_only = true
-enabled = false
 restore = "paccache -r keeps the three newest versions of each package. The command needs root."
+[rule.disposition]
+source = "https://man.archlinux.org/man/pacman.conf.5"
+platform = "Linux"
+checked = "The page says that the default package cache folder of pacman is /var/cache/pacman/pkg/."
+clean = "`paccache -r` is documented on the docs_url page: it removes cached packages and keeps the last three versions of each package."
 
-# unconfirmed: https://docs.flatpak.org/en/latest/flatpak-command-reference.html
 [[rule]]
 id = "flatpak-unused"
 name = "Unused Flatpak runtimes"
@@ -205,10 +237,13 @@ paths = ["~/.local/share/flatpak", "/var/lib/flatpak"]
 clean_cmd = "flatpak uninstall --unused -y"
 docs_url = "https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-uninstall"
 command_only = true
-enabled = false
 restore = "flatpak uninstall --unused removes runtimes that no app uses."
+[rule.disposition]
+source = "https://docs.flatpak.org/en/latest/flatpak-command-reference.html"
+platform = "Linux"
+checked = "The page names /var/lib/flatpak as the system-wide data and $HOME/.local/share/flatpak as the per-user data. Both hold installed runtimes and applications."
+clean = "`flatpak uninstall --unused` is documented on the docs_url page and removes only unused refs. dclean never moves the installations by path."
 
-# unconfirmed: https://snapcraft.io/docs
 [[rule]]
 id = "snap-revisions"
 name = "Old snap revisions"
@@ -216,5 +251,9 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/lib/snapd/snaps"]
 command_only = true
-enabled = false
 restore = "Remove one revision with sudo snap remove <name> --revision=<n>; dclean only reports the folder."
+[rule.disposition]
+source = "https://snapcraft.io/docs/reference/administration/data-locations/"
+platform = "Linux"
+checked = "The page says that /var/lib/snapd/snaps contains all the versions of snaps installed on the system."
+clean = "Report only: the folder holds the installed snaps, including the active revisions; remove an old revision with snap remove --revision."

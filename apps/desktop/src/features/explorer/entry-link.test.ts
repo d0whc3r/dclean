@@ -19,6 +19,7 @@ function candidate(path: string): Candidate {
     clean_cmd: null,
     docs_url: null,
     restore: 'npm install',
+    report_only: false,
     project: null,
     guard: null,
   }

@@ -9,7 +9,6 @@ paths = ["~/Library/Logs/Google/AndroidStudio*/*.log*", "~/.cache/Google/Android
 docs_url = "https://developer.android.com/studio/troubleshoot"
 restore = "Android Studio writes new logs as it runs. Old diagnostics and their contents cannot be restored. Projects, the SDK, and virtual devices stay."
 
-# unconfirmed: https://code.visualstudio.com/docs/setup/uninstall
 [[rule]]
 id = "vscode-cache"
 name = "VS Code and forks: caches and logs"
@@ -40,30 +39,6 @@ paths = [
   "$XDG_CONFIG_HOME/Code - Insiders/Code Cache",
   "$XDG_CONFIG_HOME/Code - Insiders/GPUCache",
   "$XDG_CONFIG_HOME/Code - Insiders/logs",
-  "~/Library/Application Support/Cursor/CachedData",
-  "~/Library/Application Support/Cursor/CachedExtensionVSIXs",
-  "~/Library/Application Support/Cursor/Cache",
-  "~/Library/Application Support/Cursor/Code Cache",
-  "~/Library/Application Support/Cursor/GPUCache",
-  "~/Library/Application Support/Cursor/logs",
-  "$XDG_CONFIG_HOME/Cursor/CachedData",
-  "$XDG_CONFIG_HOME/Cursor/CachedExtensionVSIXs",
-  "$XDG_CONFIG_HOME/Cursor/Cache",
-  "$XDG_CONFIG_HOME/Cursor/Code Cache",
-  "$XDG_CONFIG_HOME/Cursor/GPUCache",
-  "$XDG_CONFIG_HOME/Cursor/logs",
-  "~/Library/Application Support/Windsurf/CachedData",
-  "~/Library/Application Support/Windsurf/CachedExtensionVSIXs",
-  "~/Library/Application Support/Windsurf/Cache",
-  "~/Library/Application Support/Windsurf/Code Cache",
-  "~/Library/Application Support/Windsurf/GPUCache",
-  "~/Library/Application Support/Windsurf/logs",
-  "$XDG_CONFIG_HOME/Windsurf/CachedData",
-  "$XDG_CONFIG_HOME/Windsurf/CachedExtensionVSIXs",
-  "$XDG_CONFIG_HOME/Windsurf/Cache",
-  "$XDG_CONFIG_HOME/Windsurf/Code Cache",
-  "$XDG_CONFIG_HOME/Windsurf/GPUCache",
-  "$XDG_CONFIG_HOME/Windsurf/logs",
   "~/Library/Application Support/VSCodium/CachedData",
   "~/Library/Application Support/VSCodium/CachedExtensionVSIXs",
   "~/Library/Application Support/VSCodium/Cache",
@@ -77,10 +52,13 @@ paths = [
   "$XDG_CONFIG_HOME/VSCodium/GPUCache",
   "$XDG_CONFIG_HOME/VSCodium/logs",
 ]
-enabled = false
 restore = "Quit the editor first. It writes the caches again on the next start. Settings in User/ stay."
+[rule.disposition]
+source = "https://github.com/microsoft/vscode/blob/main/scripts/code-oss-launcher/lib/profileCopy.ts"
+platform = "macOS and Linux"
+checked = "The VS Code source lists CachedExtensionVSIXs, logs, Cache, Code Cache, CachedData, and GPUCache in the user data folder as transient, regenerable state. https://code.visualstudio.com/docs/setup/uninstall names the user data folder ~/Library/Application Support/Code and ~/.config/Code, https://code.visualstudio.com/docs/configure/profiles names Code - Insiders for Insiders, and https://github.com/VSCodium/vscodium/blob/master/docs/migration.md names the VSCodium folders. No official page names the Cursor or Windsurf folders, so those paths are removed."
+clean = "dclean moves each folder to the trash: the editor writes the caches and logs again on the next start."
 
-# unconfirmed: https://zed.dev/docs
 [[rule]]
 id = "zed-cache"
 name = "Zed caches and language servers"
@@ -93,35 +71,49 @@ paths = [
   "$XDG_DATA_HOME/zed/languages",
   "~/.var/app/dev.zed.Zed/data/zed/languages",
 ]
-enabled = false
 restore = "Zed downloads the language servers again. ~/.config/zed and conversations stay."
+[rule.disposition]
+source = "https://github.com/zed-industries/zed/blob/main/crates/paths/src/paths.rs"
+platform = "macOS and Linux"
+checked = "The Zed source sets the temp folder to ~/Library/Caches/Zed on macOS and $XDG_CACHE_HOME/zed on Linux, and the languages folder, where Zed downloads language servers, to the data folder (~/Library/Application Support/Zed, $XDG_DATA_HOME/zed, or $FLATPAK_XDG_DATA_HOME/zed in Flatpak) joined with languages."
+clean = "dclean moves each folder to the trash: they hold temporary files and downloaded language servers that Zed fetches again."
 
-# unconfirmed: https://neovim.io/doc/user/starting.html
 [[rule]]
 id = "neovim-plugins"
 name = "Neovim plugins and cache"
 ecosystem = "editors"
 safety = "caution"
 paths = ["$XDG_DATA_HOME/nvim/lazy", "$XDG_DATA_HOME/nvim/mason", "$XDG_CACHE_HOME/nvim"]
-enabled = false
 restore = "The plugin manager installs the plugins again on the next start. shada, undo, and swap files are not touched."
+[rule.disposition]
+source = "https://neovim.io/doc/user/starting.html"
+platform = "macOS and Linux"
+checked = "The page sets stdpath(\"cache\") to $XDG_CACHE_HOME/nvim (~/.cache/nvim) on Unix. lazy.nvim installs plugins in stdpath(\"data\")/lazy (https://github.com/folke/lazy.nvim/blob/main/lua/lazy/core/config.lua), and mason.nvim installs packages in stdpath(\"data\")/mason (https://github.com/mason-org/mason.nvim/blob/main/lua/mason/settings.lua)."
+clean = "dclean moves each folder to the trash: it holds a cache and downloaded plugins and packages that lazy.nvim and mason.nvim install again."
 
-# unconfirmed: https://www.gnu.org/software/emacs/manual/
 [[rule]]
 id = "emacs-eln-cache"
 name = "Emacs native compilation cache"
 ecosystem = "editors"
 safety = "safe"
 paths = ["~/.emacs.d/eln-cache"]
-enabled = false
 restore = "Emacs compiles the packages again."
+[rule.disposition]
+source = "https://cgit.git.savannah.gnu.org/cgit/emacs.git/tree/lisp/startup.el"
+platform = "macOS and Linux"
+checked = "~/.emacs.d/eln-cache: the Emacs source adds eln-cache/ in user-emacs-directory to native-comp-eln-load-path, and the Elisp manual says native compilation writes its *.eln files there."
+clean = "dclean moves the folder to the trash: it holds native compilation output that Emacs compiles again."
 
-# unconfirmed: https://www.gnu.org/software/emacs/manual/
 [[rule]]
 id = "emacs-packages"
 name = "Emacs package builds"
 ecosystem = "editors"
 safety = "caution"
 paths = ["~/.emacs.d/straight/build", "~/.emacs.d/elpa"]
-enabled = false
+command_only = true
 restore = "The package manager installs or builds the packages again. straight/repos (local clones) is not touched."
+[rule.disposition]
+source = "https://www.gnu.org/software/emacs/manual/html_node/emacs/Package-Files.html"
+platform = "macOS and Linux"
+checked = "~/.emacs.d/elpa: the Emacs manual says installed packages go in subdirectories of ~/.emacs.d/elpa/. ~/.emacs.d/straight/build: the straight.el README (https://github.com/radian-software/straight.el) says built packages are kept there."
+clean = "Report only: elpa holds the installed packages, which Emacs does not install again by itself, and its gnupg keyring. Remove a package with M-x package-delete."

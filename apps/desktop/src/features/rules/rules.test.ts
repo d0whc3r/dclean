@@ -29,7 +29,10 @@ function view(patch: Partial<RuleView> = {}): RuleView {
     file: null,
     found_bytes: 0,
     found_count: 0,
-    not_evaluated: null,
+    report_only: false,
+    disposition: null,
+    state: 'no_match',
+    state_reason: 'the last scan found no match',
     ...patch,
   }
 }
@@ -87,6 +90,7 @@ describe('rule drafts', () => {
       min_size: rule.min_size,
       keep_newest: rule.keep_newest,
       command_only: rule.command_only,
+      disposition: null,
     }
     expect(ruleFromDraft(draftFromRule(rule, 'edit'))).toEqual(saved)
   })

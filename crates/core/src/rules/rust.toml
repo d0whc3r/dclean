@@ -28,17 +28,20 @@ safety = "caution"
 paths = ["~/.cargo/registry", "~/.cargo/git"]
 restore = "Cargo downloads crates again. Offline builds fail until it does."
 
-# unconfirmed: https://rust-lang.github.io/rustup/
 [[rule]]
 id = "rustup-downloads"
 name = "rustup downloads"
 ecosystem = "rust"
 safety = "safe"
 paths = ["~/.rustup/downloads", "~/.rustup/tmp"]
-enabled = false
 restore = "rustup downloads the components again when it needs them."
 
-# unconfirmed: https://rust-lang.github.io/rustup/
+[rule.disposition]
+source = "https://github.com/rust-lang/rustup/blob/main/src/config.rs"
+platform = "macOS and Linux"
+checked = "The rustup source sets download_dir to $RUSTUP_HOME/downloads, and src/dist/download.rs uses $RUSTUP_HOME/tmp for temporary files. The rustup book (https://rust-lang.github.io/rustup/environment-variables.html) gives ~/.rustup as the default RUSTUP_HOME."
+clean = "dclean moves the folders to the trash: they hold downloaded and partial component files and temporary files, which rustup downloads again."
+
 [[rule]]
 id = "rustup-toolchains"
 name = "rustup toolchains"
@@ -46,15 +49,24 @@ ecosystem = "rust"
 safety = "caution"
 paths = ["~/.rustup/toolchains"]
 command_only = true
-enabled = false
 restore = "Remove one toolchain with rustup toolchain uninstall <name>; dclean only reports the folder."
 
-# unconfirmed: https://github.com/mozilla/sccache/blob/main/README.md
+[rule.disposition]
+source = "https://github.com/rust-lang/rustup/blob/main/src/config.rs"
+platform = "macOS and Linux"
+checked = "The rustup source sets toolchains_dir to $RUSTUP_HOME/toolchains, and the rustup book (https://rust-lang.github.io/rustup/environment-variables.html) gives ~/.rustup as the default RUSTUP_HOME, where rustup stores the installed toolchains."
+clean = "Report only: the folder holds installed toolchains. Remove one with `rustup toolchain uninstall <name>`."
+
 [[rule]]
 id = "sccache"
 name = "sccache"
 ecosystem = "rust"
 safety = "safe"
 paths = ["~/Library/Caches/Mozilla.sccache", "~/.cache/sccache"]
-enabled = false
 restore = "Run sccache --stop-server first. The next builds compile again and fill the cache."
+
+[rule.disposition]
+source = "https://github.com/mozilla/sccache/blob/main/docs/Local.md"
+platform = "macOS and Linux"
+checked = "The sccache docs name the local disk cache ~/Library/Caches/Mozilla.sccache on macOS and ~/.cache/sccache on Linux, unless SCCACHE_DIR is set."
+clean = "dclean moves the folder to the trash: it holds compile results that the next builds write again. Stop the server first with `sccache --stop-server`."

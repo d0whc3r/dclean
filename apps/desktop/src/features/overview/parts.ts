@@ -1,7 +1,7 @@
 import type { Candidate, DiskUsage, Safety } from '@dclean/api'
 
 import { SAFETY_COLOR } from '@/lib/ecosystems'
-import { sumSizes } from '@/lib/format'
+import { sumCleanable } from '@/lib/format'
 
 /** The id of the Empty Trash button, the target of the Trash part. */
 export const EMPTY_TRASH_ID = 'empty-trash'
@@ -28,7 +28,7 @@ export function bySafety(items: Candidate[]): StackPart[] {
   return (['safe', 'caution', 'dangerous'] as const).map((safety) => ({
     label: labels[safety],
     note: notes[safety],
-    bytes: sumSizes(items.filter((item) => item.safety === safety)),
+    bytes: sumCleanable(items.filter((item) => item.safety === safety)),
     color: SAFETY_COLOR[safety],
     target: safety,
   }))

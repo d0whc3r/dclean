@@ -33,6 +33,7 @@ function cache(path: string, patch: Partial<Candidate> = {}): Candidate {
     clean_cmd: null,
     docs_url: null,
     restore: '',
+    report_only: false,
     project: null,
     guard: null,
     ...patch,

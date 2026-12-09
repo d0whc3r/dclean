@@ -3,7 +3,7 @@ import { Card } from '@dclean/ui/components/card'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
 import { PathText, RuleCell } from '@/components/data'
-import { formatBytes, formatCount, splitPath, sumSizes } from '@/lib/format'
+import { formatBytes, formatCount, splitPath, sumCleanable } from '@/lib/format'
 
 import { READ_ONLY, type EntryAction } from './entry-actions'
 import type { EntryInfo } from './findings'
@@ -39,7 +39,7 @@ export function ExplorerDetails({
       ) : (
         <>
           <p>
-            <span className="measured">{formatBytes(sumSizes(findings))}</span> cleanable in{' '}
+            <span className="measured">{formatBytes(sumCleanable(findings))}</span> cleanable in{' '}
             <span className="measured">{formatCount(findings.length)}</span>{' '}
             {findings.length === 1 ? 'finding' : 'findings'}
           </p>

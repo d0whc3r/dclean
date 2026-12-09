@@ -514,6 +514,7 @@ fn candidate(engine: ContainerEngine, rule: &Rule) -> Candidate {
         marker: None,
         node: None,
         command_only: true,
+        report_only: false,
         guard: Some(Guard::ContainerEngine(Box::new(engine))),
     }
 }

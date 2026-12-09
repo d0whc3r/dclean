@@ -368,14 +368,14 @@ fn rules_show_cli_prints_the_details_and_what_the_last_scan_found() {
     assert!(text.contains("limits:    No limits"), "{text}");
     assert!(text.contains("source:    Built into dclean."), "{text}");
     assert!(
-        text.contains("last scan: not evaluated: no scan of this machine yet"),
+        text.contains("state:     not evaluated: no scan of this machine yet"),
         "{text}"
     );
 
     let after = rules(&dir, &["show", "zig", "--scan", &projects], "", &env);
     assert!(after.status.success(), "{after:?}");
     let text = String::from_utf8_lossy(&after.stdout);
-    assert!(text.contains("last scan: 1 match, "), "{text}");
+    assert!(text.contains("state:     1 match, "), "{text}");
     assert!(text.contains("web/zig-out"), "{text}");
 
     let json = rules(&dir, &["show", "cargo", "--json"], "", &env);

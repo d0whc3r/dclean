@@ -37,6 +37,11 @@ export function sumSizes(items: readonly { size: number }[]): number {
   return items.reduce((total, item) => total + item.size, 0)
 }
 
+/** The bytes that a cleanup of `items` can free: a match that its rule only reports counts 0. */
+export function sumCleanable(items: readonly { size: number; report_only: boolean }[]): number {
+  return sumSizes(items.filter((item) => !item.report_only))
+}
+
 /** Why an entry cannot be read, as `UnreadableReason::text` says it in Rust. */
 export const UNREADABLE_REASON: Record<UnreadableReason, string> = {
   denied: 'Permission denied',

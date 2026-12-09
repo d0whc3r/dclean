@@ -10,47 +10,58 @@ clean_cmd = "aws sso logout"
 docs_url = "https://docs.aws.amazon.com/cli/latest/reference/sso/logout.html"
 restore = "You must log in again with aws sso login. ~/.aws/config stays."
 
-# unconfirmed: https://cloud.google.com/sdk/docs/configurations
 [[rule]]
 id = "gcloud-logs"
 name = "gcloud logs"
 ecosystem = "cloud"
 safety = "safe"
 paths = ["~/.config/gcloud/logs"]
-enabled = false
 restore = "gcloud writes new logs. Credentials stay."
+[rule.disposition]
+source = "https://docs.cloud.google.com/compute/docs/troubleshooting/general-tips"
+platform = "macOS and Linux"
+checked = "~/.config/gcloud/logs: the page says the gcloud CLI stores its logs at $HOME/.config/gcloud/logs, with the requests and responses of the CLI."
+clean = "dclean moves the folder to the trash: it holds only logs, and gcloud writes new ones."
 
-# unconfirmed: https://learn.microsoft.com/cli/azure/
 [[rule]]
 id = "azure-cli-logs"
 name = "Azure CLI logs"
 ecosystem = "cloud"
 safety = "safe"
 paths = ["~/.azure/logs", "~/.azure/commands", "~/.azure/telemetry"]
-enabled = false
 restore = "The Azure CLI writes new logs. msal_token_cache files stay."
+[rule.disposition]
+source = "https://learn.microsoft.com/cli/azure/azure-cli-configuration"
+platform = "macOS and Linux"
+checked = "~/.azure/logs: the page sets logging.log_dir to ${AZURE_CONFIG_DIR}/logs by default, and AZURE_CONFIG_DIR to $HOME/.azure on Linux and macOS. The Azure CLI source writes command logs to commands (azure-cli-core azlogging.py) and the telemetry cache to telemetry (azure-cli-telemetry util.py) in the same folder."
+clean = "dclean moves each folder to the trash: they hold logs and unsent telemetry records, and the CLI writes new ones."
 
-# unconfirmed: https://kubernetes.io/docs/reference/kubectl/
 [[rule]]
 id = "kubectl-cache"
 name = "kubectl cache"
 ecosystem = "cloud"
 safety = "safe"
 paths = ["~/.kube/cache"]
-enabled = false
 restore = "kubectl fetches the API discovery data again. ~/.kube/config stays."
+[rule.disposition]
+source = "https://kubernetes.io/docs/reference/kubectl/kubectl/"
+platform = "macOS and Linux"
+checked = "~/.kube/cache: the page gives the --cache-dir flag the default \"$HOME/.kube/cache\", the default cache directory."
+clean = "dclean moves the folder to the trash: it is a cache that kubectl fills again."
 
-# unconfirmed: https://helm.sh/docs/
 [[rule]]
 id = "helm-cache"
 name = "Helm cache"
 ecosystem = "cloud"
 safety = "safe"
 paths = ["~/Library/Caches/helm", "~/.cache/helm"]
-enabled = false
 restore = "helm repo update fills the cache again."
+[rule.disposition]
+source = "https://helm.sh/docs/helm/helm/"
+platform = "macOS and Linux"
+checked = "The page gives the default cache path as $HOME/Library/Caches/helm on macOS and $HOME/.cache/helm on Linux, with the repository indexes and chart content in it."
+clean = "dclean moves the folder to the trash: it holds cached repository indexes and charts that Helm downloads again."
 
-# unconfirmed: https://www.pulumi.com/docs/
 [[rule]]
 id = "pulumi-plugins"
 name = "Pulumi plugins"
@@ -60,20 +71,26 @@ paths = ["~/.pulumi/plugins"]
 clean_cmd = "pulumi plugin rm --all --yes"
 docs_url = "https://www.pulumi.com/docs/iac/cli/commands/pulumi_plugin_rm/"
 command_only = true
-enabled = false
 restore = "Pulumi downloads the plugins again on the next run. Credentials and local state stay."
+[rule.disposition]
+source = "https://www.pulumi.com/docs/iac/concepts/plugins/"
+platform = "macOS and Linux"
+checked = "~/.pulumi/plugins: the page says all plugins that the user or the CLI installs are cached in ~/.pulumi/plugins."
+clean = "`pulumi plugin rm --all --yes` removes every plugin from the download cache. The docs_url page documents it as `pulumi plugin remove` with --all and --yes, and the Pulumi source lists rm as an alias. The CLI downloads a removed plugin again when a program needs it."
 
-# unconfirmed: https://developer.hashicorp.com/packer/docs
 [[rule]]
 id = "packer-plugins"
 name = "Packer plugins"
 ecosystem = "cloud"
 safety = "safe"
 paths = ["~/.packer.d/plugins"]
-enabled = false
 restore = "packer init downloads the plugins again."
+[rule.disposition]
+source = "https://developer.hashicorp.com/packer/docs/configure"
+platform = "macOS and Linux"
+checked = "~/.packer.d/plugins: the page says Packer uses the legacy configuration directory $HOME/.packer.d/ when it exists, and that plugins go in the plugins subdirectory of the configuration directory. New installs use $HOME/.config/packer/plugins, which this rule does not list."
+clean = "dclean moves the folder to the trash: it holds downloaded plugins that `packer init` installs again."
 
-# unconfirmed: https://developer.hashicorp.com/packer/docs
 [[rule]]
 id = "packer-cache"
 name = "Packer cache"
@@ -81,5 +98,9 @@ ecosystem = "cloud"
 safety = "safe"
 markers = ["*.pkr.hcl"]
 dirs = ["packer_cache"]
-enabled = false
 restore = "Packer downloads the ISO files again on the next build."
+[rule.disposition]
+source = "https://developer.hashicorp.com/packer/docs/configure"
+platform = "macOS and Linux"
+checked = "packer_cache next to a *.pkr.hcl template: the page says PACKER_CACHE_DIR defaults to ./packer_cache/ in the current directory, where Packer downloads large files such as ISO images."
+clean = "dclean moves the folder to the trash: it holds downloads that Packer fetches again on the next build."

@@ -48,6 +48,7 @@ function cache(path: string): Candidate {
     clean_cmd: 'npm cache clean --force',
     docs_url: null,
     restore: 'npm install',
+    report_only: false,
     project: null,
     guard: null,
   }

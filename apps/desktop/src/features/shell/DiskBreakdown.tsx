@@ -8,7 +8,7 @@ import { Swatch } from '@/components/data'
 import { cachesQuery } from '@/features/caches/queries'
 import { candidatesQuery } from '@/features/cleanup/queries'
 import { diskParts } from '@/features/overview/parts'
-import { formatBytes, formatCount, sumSizes } from '@/lib/format'
+import { formatBytes, formatCount, sumCleanable } from '@/lib/format'
 
 /** Popover content for the persistent disk meter: segmented bar, breakdown, and quick links. */
 export function DiskBreakdown({
@@ -31,8 +31,8 @@ export function DiskBreakdown({
   // walk; the real query functions stay in place for the other observers and for invalidation.
   const { data: candidates } = useQuery({ ...candidatesQuery, enabled: false })
   const { data: caches } = useQuery({ ...cachesQuery, enabled: false })
-  const artifactBytes = candidates === undefined ? cleanableBytes : sumSizes(candidates)
-  const cacheBytes = caches === undefined ? undefined : sumSizes(caches)
+  const artifactBytes = candidates === undefined ? cleanableBytes : sumCleanable(candidates)
+  const cacheBytes = caches === undefined ? undefined : sumCleanable(caches)
   const parts = diskParts(disk, artifactBytes ?? 0, cacheBytes ?? 0, trash?.bytes ?? 0)
   return (
     <PopoverContent className="grid w-80 gap-3">

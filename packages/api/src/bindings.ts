@@ -254,6 +254,11 @@ export type Candidate = {
 	/**  The official page of the tool that documents `clean_cmd`. */
 	docs_url: string | null,
 	restore: string,
+	/**
+	 *  The rule only reports this match: it offers no cleanup, and its bytes stay out of the
+	 *  cleanable totals.
+	 */
+	report_only: boolean,
 	/**  The project folder of a project candidate; null for a global cache. */
 	project: string | null,
 	/**
@@ -359,6 +364,28 @@ export type DiskUsage = {
 	mount: string,
 	/**  The local snapshots of the volume; `None` when the filesystem has no snapshot analysis. */
 	local_snapshots: number | null,
+};
+
+/**
+ *  What dclean checked for a rule: the official page that names its path or marker, the
+ *  platforms of that page, what was checked, what a cleanup may do, and why the rule ships off. A
+ *  built-in rule that is on has `source`, `platform`, `checked`, and `clean`; a built-in rule that
+ *  is off has `off_reason`.
+ */
+export type Disposition = {
+	/**  The official page of the tool that names the path or the marker of the rule. */
+	source?: string | null,
+	/**  The platforms that the source names the path for, for example "macOS and Linux". */
+	platform?: string | null,
+	/**  The path or marker checked, and what the source says about it. */
+	checked?: string | null,
+	/**
+	 *  What a cleanup may do, checked apart from the detection: the clean command and its page,
+	 *  the move of a regenerable folder to the trash, or why dclean only reports the folder.
+	 */
+	clean?: string | null,
+	/**  Why the rule ships off, for example "not verified: no official page names the path". */
+	off_reason?: string | null,
 };
 
 /**  One regular file, as the scan saw it. */
@@ -994,6 +1021,8 @@ export type Rule = {
 	 *  Without `clean_cmd`, the rule only reports the folder.
 	 */
 	command_only?: boolean,
+	/**  The check of the rule against the official documentation of its tool. */
+	disposition?: Disposition | null,
 };
 
 /**  The details of a rule, built from its fields, and what the last scan found for it. */
@@ -1065,6 +1094,19 @@ export type RulePath = {
 	exists: boolean,
 };
 
+/**  What the last scan and the last cache measure say about a rule. */
+export type RuleState = 
+/**  The rule is off. */
+"off" | 
+/**  No finished scan or cache measure evaluated the rule since its last change. */
+"not_evaluated" | 
+/**  The last scan or cache measure evaluated the rule and found nothing. */
+"no_match" | 
+/**  The rule found matches that dclean only reports. */
+"report_only" | 
+/**  The rule found matches that a cleanup can free. */
+"found";
+
 /**  What a draft rule finds now. */
 export type RuleTest = {
 	/**  False for a project rule before the first scan: there is no tree to match. */
@@ -1104,13 +1146,19 @@ export type RuleView = {
 	origin: RuleOrigin,
 	/**  The file in `rules.d` that defines the rule; `None` for a built-in rule. */
 	file: string | null,
+	/**
+	 *  True when dclean only reports the matches: the rule cleans only with its command, and it
+	 *  has none. The matches stay out of the cleanable totals.
+	 */
+	report_only: boolean,
+	/**  The check of the rule against the official documentation of its tool. */
+	disposition: Disposition | null,
 	found_bytes: number,
 	found_count: number,
-	/**
-	 *  Why the last scan or cache measure did not evaluate the rule, apart from a rule that it
-	 *  evaluated and that found nothing.
-	 */
-	not_evaluated: string | null,
+	/**  What the last scan and the last cache measure say about the rule. */
+	state: RuleState,
+	/**  Why the rule is in `state`, in words. */
+	state_reason: string,
 };
 
 export type RulesConfig = {

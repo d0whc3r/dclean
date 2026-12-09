@@ -468,7 +468,7 @@ fn overview(m: &Model) -> Text<'static> {
         lines.push(Line::from(format!(
             "Found:       {} so far, {} (partial), {} unreadable",
             plural(m.previews.len(), "candidate"),
-            format_size(m.previews.iter().map(|c| c.size).sum()),
+            format_size(m.previews.iter().map(Candidate::cleanable_bytes).sum()),
             p.map_or(0, |p| p.unreadable)
         )));
         let mut largest: Vec<&Candidate> = m.previews.iter().collect();
@@ -518,7 +518,7 @@ fn overview(m: &Model) -> Text<'static> {
     match &m.caches {
         Some(c) => lines.push(Line::from(format!(
             "Tool caches: {} in {} caches",
-            format_size(c.iter().map(|c| c.size).sum()),
+            format_size(c.iter().map(Candidate::cleanable_bytes).sum()),
             c.len()
         ))),
         None => lines.push(Line::from("Tool caches: press 4 to measure them").dim()),
@@ -2015,7 +2015,8 @@ mod tests {
         npm.paths = vec!["~/.npm/_cacache".into()];
         npm.docs_url = Some("https://docs.npmjs.com/cli/cache".into());
         npm.min_age_days = 30;
-        npm.not_evaluated = Some("the rule is off".into());
+        npm.state = dclean_app::RuleState::Off;
+        npm.state_reason = "you switched it off".into();
         m.update(Action::Loaded(Loaded::Rules(vec![npm.clone()])));
         // Below 100 columns, Enter opens the details over the whole width and reads them.
         let effects = m.update(Action::Enter);
@@ -2047,7 +2048,7 @@ mod tests {
             "limits: Only matches older than 30 days.",
             "docs: https://docs.npmjs.com/cli/cache",
             "source: Built into dclean.",
-            "last scan: not evaluated: the rule is off",
+            "state: off: you switched it off",
         ] {
             assert!(screen.contains(text), "{text} missing in\n{screen}");
         }

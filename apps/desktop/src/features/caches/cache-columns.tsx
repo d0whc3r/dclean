@@ -9,6 +9,14 @@ import { sortBySafety } from '@/lib/safety'
 import { CacheAction } from './CacheAction'
 import { CacheDetails, CacheSize } from './ContainerEngines'
 
+/** How a cache without a clean command is cleaned: nothing for a report-only match or an engine. */
+function cleanWith(cache: Candidate): string {
+  if (cache.report_only) {
+    return 'Nothing: report only'
+  }
+  return cache.guard?.kind === 'container_engine' ? 'Nothing' : 'Move to Trash'
+}
+
 export interface CacheActions {
   busy: boolean
   onTrash: (path: string) => void
@@ -80,9 +88,7 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       enableGlobalFilter: true,
       cell: ({ row }) =>
         row.original.clean_cmd === null ? (
-          <span className="text-muted-foreground">
-            {row.original.guard?.kind === 'container_engine' ? 'Nothing' : 'Move to Trash'}
-          </span>
+          <span className="text-muted-foreground">{cleanWith(row.original)}</span>
         ) : (
           <span className="measured wrap-anywhere">{row.original.clean_cmd}</span>
         ),

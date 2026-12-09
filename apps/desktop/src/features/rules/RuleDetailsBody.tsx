@@ -44,21 +44,25 @@ function Matches({ details }: { details: RuleDetails }) {
   )
 }
 
-/** What the last scan found, apart from a rule that it did not evaluate. */
+/** The state of the rule with its reason, and what the last scan found for it. */
 function LastScan({ details }: { details: RuleDetails }) {
   const { rule, largest } = details
-  if (rule.not_evaluated !== null) {
-    return <p className="m-0 text-muted-foreground">Not evaluated: {rule.not_evaluated}.</p>
+  if (rule.state === 'off') {
+    return <p className="m-0 text-muted-foreground">Off: {rule.state_reason}.</p>
   }
-  if (rule.found_count === 0) {
-    return <p className="m-0 text-muted-foreground">No match in the last scan.</p>
+  if (rule.state === 'not_evaluated') {
+    return <p className="m-0 text-muted-foreground">Not evaluated: {rule.state_reason}.</p>
+  }
+  if (rule.state === 'no_match') {
+    return <p className="m-0 text-muted-foreground">No match: {rule.state_reason}.</p>
   }
   return (
     <>
       <p className="m-0">
         <span className="measured">{formatCount(rule.found_count)}</span>{' '}
         {rule.found_count === 1 ? 'match' : 'matches'},{' '}
-        <span className="measured">{formatBytes(rule.found_bytes)}</span>. The largest:
+        <span className="measured">{formatBytes(rule.found_bytes)}</span>
+        {rule.state === 'report_only' && ', report only: not in the cleanable total'}. The largest:
       </p>
       <ul className="m-0 grid list-none gap-1 p-0">
         {largest.map((match) => (
@@ -77,6 +81,42 @@ function LastScan({ details }: { details: RuleDetails }) {
           Show its caches in Tool caches
         </Link>
       )}
+    </>
+  )
+}
+
+/** What dclean checked for a rule: its source, its platform, the path, and what a cleanup may do. */
+function Disposition({
+  disposition,
+  reportOnly,
+}: {
+  disposition: NonNullable<RuleDetails['rule']['disposition']>
+  reportOnly: boolean
+}) {
+  const rows = [
+    ['Source', disposition.source],
+    ['Platform', disposition.platform],
+    ['Checked', disposition.checked],
+    ['Cleanup', disposition.clean],
+    ['Off because', disposition.off_reason],
+  ] as const
+  return (
+    <>
+      {reportOnly && (
+        <Badge variant="outline" className="justify-self-start">
+          report only
+        </Badge>
+      )}
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {rows.map(([label, text]) =>
+          text ? (
+            <div key={label} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="m-0 wrap-anywhere">{text}</dd>
+            </div>
+          ) : null,
+        )}
+      </dl>
     </>
   )
 }
@@ -108,6 +148,11 @@ export function RuleDetailsBody({ details }: { details: RuleDetails }) {
           </>
         )}
       </Section>
+      {rule.disposition && (
+        <Section title="Check against the documentation">
+          <Disposition disposition={rule.disposition} reportOnly={rule.report_only} />
+        </Section>
+      )}
       <Section title="Last scan">
         <LastScan details={details} />
       </Section>

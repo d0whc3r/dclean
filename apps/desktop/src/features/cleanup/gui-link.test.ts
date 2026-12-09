@@ -23,6 +23,7 @@ function candidate(path: string, size: number, extra: Partial<Candidate> = {}): 
     clean_cmd: null,
     docs_url: null,
     restore: 'npm install',
+    report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
     guard: null,
     ...extra,

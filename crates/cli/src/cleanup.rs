@@ -303,6 +303,7 @@ mod tests {
             clean_cmd: None,
             docs_url: None,
             restore: "rebuild".into(),
+            report_only: false,
             project: Path::new(path)
                 .parent()
                 .and_then(|p| p.to_str())

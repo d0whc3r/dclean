@@ -26,8 +26,11 @@ export const GUARDED_TITLE = 'dclean does not select it: open the details to see
  * an Xcode DeviceSupport version or archive.
  */
 export function bulkSelectable(candidate: Candidate): boolean {
-  return candidate.guard === null || candidate.guard.kind === 'clear'
+  return !candidate.report_only && (candidate.guard === null || candidate.guard.kind === 'clear')
 }
+
+/** Why dclean offers no cleanup of a match that its rule only reports. */
+export const REPORT_ONLY = 'Report only: dclean shows this folder and its size but never cleans it'
 
 /** Why dclean refuses to clean an Xcode archive or a kept DeviceSupport version; null otherwise. */
 export function xcodeRefusal(candidate: Candidate): string | null {

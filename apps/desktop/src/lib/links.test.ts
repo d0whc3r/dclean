@@ -73,6 +73,7 @@ function cache(rule_id: string, path: string): Candidate {
     clean_cmd: null,
     docs_url: null,
     restore: '',
+    report_only: false,
     project: null,
     guard: null,
   }

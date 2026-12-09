@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
-import { sumSizes } from '@/lib/format'
+import { sumCleanable } from '@/lib/format'
 
 import { AlertBanner } from './AlertBanner'
 import { EcosystemPanel } from './EcosystemPanel'
@@ -21,8 +21,8 @@ export function Overview() {
   if (candidates === undefined || caches === undefined) {
     return <SectionPending label="Measuring the results of the last scan" />
   }
-  const artifactBytes = sumSizes(candidates)
-  const cacheBytes = sumSizes(caches)
+  const artifactBytes = sumCleanable(candidates)
+  const cacheBytes = sumCleanable(caches)
   const { activeJobs, reclaimingBytes, freedBytes, trashedBytes } = session
 
   return (

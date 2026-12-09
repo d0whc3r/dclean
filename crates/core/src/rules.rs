@@ -66,6 +66,34 @@ pub struct Rule {
     /// Without `clean_cmd`, the rule only reports the folder.
     #[serde(default, skip_serializing_if = "is_false")]
     pub command_only: bool,
+    /// The check of the rule against the official documentation of its tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disposition: Option<Disposition>,
+}
+
+/// What dclean checked for a rule: the official page that names its path or marker, the
+/// platforms of that page, what was checked, what a cleanup may do, and why the rule ships off. A
+/// built-in rule that is on has `source`, `platform`, `checked`, and `clean`; a built-in rule that
+/// is off has `off_reason`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(deny_unknown_fields)]
+pub struct Disposition {
+    /// The official page of the tool that names the path or the marker of the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The platforms that the source names the path for, for example "macOS and Linux".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    /// The path or marker checked, and what the source says about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<String>,
+    /// What a cleanup may do, checked apart from the detection: the clean command and its page,
+    /// the move of a regenerable folder to the trash, or why dclean only reports the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clean: Option<String>,
+    /// Why the rule ships off, for example "not verified: no official page names the path".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_reason: Option<String>,
 }
 
 fn enabled_default() -> bool {
@@ -153,6 +181,12 @@ impl Rule {
         !self.markers.is_empty()
     }
 
+    /// True when dclean only reports the matches of the rule: it cleans only with its command,
+    /// and it has none. The matches stay out of the cleanable totals.
+    pub fn reports_only(&self) -> bool {
+        self.command_only && self.clean_cmd.is_none()
+    }
+
     /// Checks a rule from a person or an AI client before it is written to `rules.d`.
     pub fn validate(&self) -> Result<(), Error> {
         let fail = |why: String| Err(Error::Other(format!("rule {:?}: {why}", self.id)));
@@ -216,6 +250,14 @@ impl Rule {
             .is_some_and(|u| !u.starts_with("https://"))
         {
             return fail("the docs_url is not an https:// link".into());
+        }
+        if self
+            .disposition
+            .as_ref()
+            .and_then(|d| d.source.as_ref())
+            .is_some_and(|u| !u.starts_with("https://"))
+        {
+            return fail("the disposition source is not an https:// link".into());
         }
         Ok(())
     }
@@ -1289,44 +1331,136 @@ mod tests {
         }));
     }
 
+    /// The built-in rules that shipped off before their check against the official pages of
+    /// their tools (GitHub issue #61). Each one keeps a disposition.
+    #[rustfmt::skip]
+    const CHECKED_RULES: &[&str] = &[
+        "torch-hub", "ollama-models", "lmstudio-models", "continue-index",
+        "claude-code-downloads", "claude-code-versions", "claude-desktop-cache",
+        "claude-desktop-vm", "codex-logs", "codex-temp", "cursor-agent-versions",
+        "cursor-state-backup", "codeium-language-servers", "amp-cache", "opencode-cache",
+        "opencode-snapshots", "agent-extension-checkpoints", "aider-tags-cache", "npx-cache",
+        "android-sdk", "android-avd", "fvm", "carthage-cache", "carthage", "simulator-devices",
+        "simulator-runtimes", "xcode-extra-caches", "gcloud-logs", "azure-cli-logs",
+        "kubectl-cache", "helm-cache", "pulumi-plugins", "packer-plugins", "packer-cache",
+        "podman-machine", "lima-instances", "rancher-desktop", "multipass", "utm", "tart-cache",
+        "tart-vms", "virtualbox-vms", "vmware-fusion-vms", "parallels-vms", "libvirt-images",
+        "incus-data", "lxd-data", "finch-vm", "vscode-cache", "zed-cache", "neovim-plugins",
+        "emacs-eln-cache", "emacs-packages", "bun-cache", "yarn-berry-cache", "turborepo-cache",
+        "nx", "electron-cache", "electron-builder-cache", "node-gyp-cache", "cypress-cache",
+        "puppeteer-cache", "node-versions", "gradle-wrapper", "konan", "coursier",
+        "clojure-cpcache", "clojure", "pants-cache", "pants", "pipx-cache", "pyenv-cache",
+        "pyenv-versions", "hatch-cache", "pdm-cache", "ruby-versions", "rvm-archives", "gem",
+        "rustup-downloads", "rustup-toolchains", "sccache", "bazelisk", "buck2", "asdf", "opam",
+        "julia-compiled", "julia-packages", "r-cache", "macos-crash-reports", "linux-coredumps",
+        "apt-cache", "dnf-cache", "pacman-cache", "flatpak-unused", "snap-revisions",
+    ];
+
+    /// Why a built-in rule fails its disposition: off without a reason, or on and checked
+    /// without a source, a platform, what was checked, and what a cleanup may do.
+    fn disposition_gap(rule: &Rule) -> Option<&'static str> {
+        let d = rule.disposition.as_ref();
+        let has = |f: fn(&Disposition) -> &Option<String>| {
+            d.and_then(|d| f(d).as_deref())
+                .is_some_and(|t| !t.trim().is_empty())
+        };
+        if !rule.enabled {
+            return (!has(|d| &d.off_reason)).then_some("off with no reason");
+        }
+        d?;
+        if !d
+            .and_then(|d| d.source.as_deref())
+            .is_some_and(|u| u.starts_with("https://"))
+        {
+            return Some("on with no https source");
+        }
+        if !has(|d| &d.platform) || !has(|d| &d.checked) || !has(|d| &d.clean) {
+            return Some("on with no platform, checked path, or clean scope");
+        }
+        if d.and_then(|d| d.off_reason.as_ref()).is_some() {
+            return Some("on with an off reason");
+        }
+        None
+    }
+
     #[test]
-    fn research_rules_from_unconfirmed_rows_are_off() {
+    fn rules_disposition_every_checked_rule_has_one_and_off_rules_give_a_reason() {
         let rules = builtin_rules();
         let mut ids: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), rules.len(), "rule ids are unique");
-
-        // Each rule after a "# unconfirmed:" comment ships switched off.
-        let mut unconfirmed = 0;
-        for (n, line, text) in BUILTIN_FILES
-            .iter()
-            .flat_map(|(_, text)| text.lines().enumerate().map(move |(n, l)| (n, l, *text)))
-        {
-            if !line.starts_with("# unconfirmed: https://") {
-                continue;
-            }
-            let id = text
-                .lines()
-                .skip(n)
-                .find_map(|l| l.strip_prefix("id = \""))
-                .and_then(|l| l.strip_suffix('"'))
-                .unwrap();
-            let rule = rules.iter().find(|r| r.id == id).unwrap();
-            assert!(!rule.enabled, "{id} comes from an unconfirmed row");
-            unconfirmed += 1;
+        for id in CHECKED_RULES {
+            let rule = rules.iter().find(|r| r.id == *id).unwrap();
+            assert!(rule.disposition.is_some(), "{id} has no disposition");
         }
-        assert!(unconfirmed >= 60, "found {unconfirmed} unconfirmed rules");
-        // Rules from confirmed rows stay on.
-        for id in [
-            "deno-cache",
-            "ccache",
-            "conda-pkgs",
-            "pre-commit",
-            "ghcup-cache",
-            "nix-store",
-        ] {
-            assert!(rules.iter().any(|r| r.id == id && r.enabled), "{id}");
+        for rule in &rules {
+            assert_eq!(disposition_gap(rule), None, "{}", rule.id);
+        }
+        // The comment that marked a rule to check is gone: the disposition replaces it.
+        for (file, text) in BUILTIN_FILES {
+            assert!(!text.contains("# unconfirmed:"), "{file}");
+        }
+        let on = CHECKED_RULES
+            .iter()
+            .filter(|id| rules.iter().any(|r| r.id == **id && r.enabled))
+            .count();
+        assert!(on >= 60, "only {on} checked rules are on");
+    }
+
+    #[test]
+    fn rules_disposition_check_fails_off_without_reason_and_on_without_source() {
+        let checked = Disposition {
+            source: Some("https://example.com/cache".into()),
+            platform: Some("macOS and Linux".into()),
+            checked: Some("~/.cache/x is the default cache".into()),
+            clean: Some("dclean moves the folder to the trash".into()),
+            off_reason: None,
+        };
+        let rule = Rule {
+            disposition: Some(checked.clone()),
+            ..builtin_rules()
+                .into_iter()
+                .find(|r| r.id == "bun-cache")
+                .unwrap()
+        };
+        assert_eq!(disposition_gap(&rule), None);
+        let off = Rule {
+            enabled: false,
+            ..rule.clone()
+        };
+        assert_eq!(disposition_gap(&off), Some("off with no reason"));
+        let no_source = Rule {
+            disposition: Some(Disposition {
+                source: None,
+                ..checked.clone()
+            }),
+            ..rule.clone()
+        };
+        assert_eq!(disposition_gap(&no_source), Some("on with no https source"));
+        let no_clean = Rule {
+            disposition: Some(Disposition {
+                clean: None,
+                ..checked
+            }),
+            ..rule
+        };
+        assert!(disposition_gap(&no_clean).is_some());
+    }
+
+    #[test]
+    fn rules_disposition_keeps_a_clean_command_documented_apart_from_detection() {
+        for rule in builtin_rules() {
+            if let (Some(cmd), Some(d)) = (&rule.clean_cmd, &rule.disposition) {
+                assert!(
+                    rule.docs_url.is_some(),
+                    "{}: {cmd} has no docs_url",
+                    rule.id
+                );
+                if rule.enabled {
+                    assert!(d.clean.is_some(), "{}: {cmd} is not checked", rule.id);
+                }
+            }
         }
     }
 
@@ -1574,6 +1708,29 @@ enabled = false
                 );
             }
         }
+    }
+
+    #[test]
+    fn rules_disposition_validate_refuses_a_source_without_https() {
+        let cargo = builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "cargo")
+            .unwrap();
+        let with_source = |source: &str| Rule {
+            disposition: Some(Disposition {
+                source: Some(source.into()),
+                ..Default::default()
+            }),
+            ..cargo.clone()
+        };
+        assert!(
+            with_source("http://example.com/cache")
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("the disposition source is not an https:// link")
+        );
+        with_source("https://example.com/cache").validate().unwrap();
     }
 
     #[test]

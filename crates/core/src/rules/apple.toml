@@ -117,18 +117,20 @@ clean_cmd = "dart pub cache clean"
 docs_url = "https://dart.dev/tools/pub/cmd/pub-cache"
 restore = "pub downloads packages again on the next get."
 
-# unconfirmed: https://developer.android.com/tools/sdkmanager
 [[rule]]
 id = "android-sdk"
 name = "Android SDK"
 ecosystem = "apple"
 safety = "caution"
-paths = ["~/Library/Android/sdk", "~/Android/Sdk"]
+paths = ["~/Library/Android/sdk"]
 command_only = true
-enabled = false
 restore = "Remove one package with sdkmanager --uninstall <package>; dclean only reports the folder."
+[rule.disposition]
+source = "https://developer.android.com/tools/variables"
+platform = "macOS"
+checked = "~/Library/Android/sdk: the page sets ANDROID_HOME, the SDK installation directory, to this path in its macOS example. No official page names ~/Android/Sdk on Linux, so that path is removed."
+clean = "Report only: the folder holds installed SDK packages. Remove one with `sdkmanager --uninstall`, which https://developer.android.com/tools/sdkmanager documents."
 
-# unconfirmed: https://developer.android.com/tools/avdmanager
 [[rule]]
 id = "android-avd"
 name = "Android virtual devices"
@@ -136,10 +138,13 @@ ecosystem = "apple"
 safety = "dangerous"
 paths = ["~/.android/avd"]
 command_only = true
-enabled = false
 restore = "Device data is lost. Remove one device with avdmanager delete avd -n <name>; dclean only reports the folder."
+[rule.disposition]
+source = "https://developer.android.com/tools/variables"
+platform = "macOS and Linux"
+checked = "~/.android/avd: the page says the emulator stores AVD data under $HOME/.android/avd/ by default. The avdmanager page also creates AVDs in ~/.android/avd/."
+clean = "Report only: the folder holds virtual device disks and their data. Remove one device with `avdmanager delete avd -n <name>`, which https://developer.android.com/tools/avdmanager documents."
 
-# unconfirmed: https://fvm.app/
 [[rule]]
 id = "fvm"
 name = "FVM Flutter versions"
@@ -147,20 +152,26 @@ ecosystem = "apple"
 safety = "caution"
 paths = ["~/fvm/versions"]
 command_only = true
-enabled = false
 restore = "Remove one version with fvm remove <version>; dclean only reports the folder."
+[rule.disposition]
+source = "https://github.com/leoafarias/fvm/blob/main/lib/src/utils/context.dart"
+platform = "macOS and Linux"
+checked = "~/fvm/versions: the FVM source sets the versions cache to join(fvmDir, 'versions'), and fvmDir defaults to the home folder joined with 'fvm' (constants.dart)."
+clean = "Report only: the folder holds installed Flutter SDKs. Remove one with `fvm remove <version>`, which https://fvm.app/documentation/guides/basic-commands documents."
 
-# unconfirmed: https://github.com/Carthage/Carthage
 [[rule]]
 id = "carthage-cache"
 name = "Carthage cache"
 ecosystem = "apple"
 safety = "safe"
 paths = ["~/Library/Caches/org.carthage.CarthageKit"]
-enabled = false
 restore = "Carthage downloads the dependencies again."
+[rule.disposition]
+source = "https://github.com/Carthage/Carthage/blob/master/Source/CarthageKit/Constants.swift"
+platform = "macOS"
+checked = "~/Library/Caches/org.carthage.CarthageKit: the Carthage source puts its user caches there, with the subfolders dependencies (cloned repositories), binaries (downloaded release binaries), and DerivedData."
+clean = "dclean moves the folder to the trash: it holds clones, downloads, and build data that Carthage fetches or builds again."
 
-# unconfirmed: https://github.com/Carthage/Carthage
 [[rule]]
 id = "carthage"
 name = "Carthage"
@@ -168,10 +179,13 @@ ecosystem = "apple"
 safety = "caution"
 markers = ["Cartfile"]
 dirs = ["Carthage"]
-enabled = false
 restore = "carthage bootstrap checks out and builds the dependencies again."
+[rule.disposition]
+source = "https://github.com/Carthage/Carthage/blob/master/README.md"
+platform = "macOS"
+checked = "Carthage next to Cartfile: the README says the Cartfile goes next to the Xcode project and that Carthage fetches dependencies into Carthage/Checkouts and builds them into Carthage/Build."
+clean = "dclean moves the folder to the trash: it holds checkouts and builds that `carthage bootstrap` makes again from Cartfile.resolved."
 
-# unconfirmed: https://developer.apple.com/forums/thread/837906
 [[rule]]
 id = "simulator-devices"
 name = "Unavailable simulator devices"
@@ -183,8 +197,9 @@ docs_url = "https://developer.apple.com/documentation/xcode/running-your-app-in-
 command_only = true
 enabled = false
 restore = "xcrun simctl delete unavailable removes only devices whose runtime is gone."
+[rule.disposition]
+off_reason = "not verified: no official Apple documentation page names ~/Library/Developer/CoreSimulator/Devices or documents `xcrun simctl delete unavailable`; only forum threads do."
 
-# unconfirmed: https://developer.apple.com/forums/thread/837906
 [[rule]]
 id = "simulator-runtimes"
 name = "Simulator runtimes"
@@ -194,8 +209,9 @@ paths = ["/Library/Developer/CoreSimulator/Volumes", "~/Library/Developer/CoreSi
 command_only = true
 enabled = false
 restore = "Remove one runtime with xcrun simctl runtime delete <id>; dclean only reports the folder. The download is large."
+[rule.disposition]
+off_reason = "not verified: no official Apple documentation page names /Library/Developer/CoreSimulator/Volumes or ~/Library/Developer/CoreSimulator/Caches; only forum threads do."
 
-# unconfirmed: https://developer.apple.com/documentation/xcode
 [[rule]]
 id = "xcode-extra-caches"
 name = "Xcode extra caches"
@@ -208,3 +224,5 @@ paths = [
 ]
 enabled = false
 restore = "Xcode writes these again when it needs them."
+[rule.disposition]
+off_reason = "not verified: no official Apple documentation page names DocumentationCache, UserData/Previews, or ~/Library/Caches/com.apple.dt.Xcode."

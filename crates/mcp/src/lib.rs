@@ -276,6 +276,7 @@ impl Server {
             keep_newest: 0,
             command_only: false,
             description: None,
+            disposition: None,
         };
         rule.validate().map_err(|e| e.to_string())?;
         let rules_dir = self.dir.join("rules.d");

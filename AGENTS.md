@@ -57,7 +57,7 @@ The app supports macOS and Linux. Windows is out of scope: the scanner uses `std
 - The scanner does not follow symlinks and does not cross mount points. It counts a hardlinked file once, by `(dev, ino)`.
 - Deletion is the dangerous path. Move to the trash by default. Check `dev` and `ino` again before you delete. Never follow symlinks. Prefer the official clean command of a tool (for example `cargo clean`) when a rule has one.
 - `dclean web` listens on 127.0.0.1 only and needs its session token. Keep the Host check.
-- In `src/rules/`, the global paths and clean commands are not yet checked against the documentation of each tool. Check a rule before you enable deletion for it.
+- In `src/rules/`, a rule with a `[rule.disposition]` table is checked against the official documentation of its tool; the paths and clean commands of the other rules are not yet. Check a rule, and record its disposition, before you switch it on or enable deletion for it. A rule for persistent data, such as a VM disk, only reports: `command_only = true` with no `clean_cmd`.
 - Use the `ratatui-tui` skill for a terminal UI and `rust-best-practices` for Rust.
 - Mark a deliberate shortcut with a `ponytail:` comment that names its limit and the upgrade path.
 

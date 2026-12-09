@@ -2,6 +2,7 @@ import type { Candidate } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { SquareTerminal, Trash2 } from 'lucide-react'
 
+import { REPORT_ONLY } from '@/features/cleanup/grouping'
 import { usePathJob } from '@/lib/job-queries'
 
 import type { CacheActions } from './cache-columns'
@@ -18,6 +19,13 @@ export function CacheAction({
   // A container engine is no folder: without its command, nothing cleans it.
   if (cache.clean_cmd === null && cache.guard?.kind === 'container_engine') {
     return null
+  }
+  if (cache.report_only) {
+    return (
+      <span className="text-muted-foreground" title={REPORT_ONLY}>
+        Report only
+      </span>
+    )
   }
   if (cache.clean_cmd === null) {
     return (

@@ -103,47 +103,63 @@ paths = ["~/Library/Logs/JetBrains/*/*.log*", "~/.cache/JetBrains/*/log/*.log*"]
 docs_url = "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html"
 restore = "The IDE writes new logs as it runs. Old diagnostics and their contents cannot be restored. Local History stays."
 
-# unconfirmed: https://docs.gradle.org/current/userguide/directory_layout.html
 [[rule]]
 id = "gradle-wrapper"
 name = "Gradle wrapper and daemon"
 ecosystem = "jvm"
 safety = "caution"
 paths = ["~/.gradle/wrapper/dists", "~/.gradle/daemon"]
-enabled = false
 restore = "Run gradle --stop first. The wrapper downloads Gradle again on the next build."
 
-# unconfirmed: https://kotlinlang.org/docs/native-overview.html
+[rule.disposition]
+source = "https://docs.gradle.org/current/userguide/directory_layout.html"
+platform = "macOS and Linux"
+checked = "The page names ~/.gradle/wrapper/dists as the distributions that the Gradle Wrapper downloads and ~/.gradle/daemon as the registry and logs of the Gradle Daemon."
+clean = "dclean moves the folders to the trash: the wrapper downloads a distribution again, and the daemon writes a new registry and logs. Stop the daemon first with `gradle --stop`."
+
 [[rule]]
 id = "konan"
 name = "Kotlin/Native"
 ecosystem = "jvm"
 safety = "caution"
 paths = ["~/.konan"]
-enabled = false
-restore = "Kotlin/Native downloads its compiler and dependencies again on the next build."
+command_only = true
+restore = "dclean only reports the folder. If you remove it, Kotlin/Native downloads its compiler and dependencies again on the next build."
 
-# unconfirmed: https://get-coursier.io/
+[rule.disposition]
+source = "https://github.com/JetBrains/kotlin/blob/master/kotlin-native/HACKING.md"
+platform = "macOS and Linux"
+checked = "The Kotlin/Native HACKING.md says KONAN_DATA_DIR moves the .konan local data directory, which is $HOME/.konan by default."
+clean = "Report only: the folder holds the Kotlin/Native compiler and its toolchains, and the source calls it a data directory, not a cache."
+
 [[rule]]
 id = "coursier"
 name = "Coursier cache"
 ecosystem = "jvm"
 safety = "safe"
 paths = ["~/Library/Caches/Coursier", "~/.cache/coursier"]
-enabled = false
 restore = "Coursier downloads dependencies again on the next resolve."
 
-# unconfirmed: https://clojure.org/reference/deps_edn
+[rule.disposition]
+source = "https://get-coursier.io/docs/cache"
+platform = "macOS and Linux"
+checked = "The page names the cache ~/Library/Caches/Coursier/v1 on macOS and ~/.cache/coursier/v1 on Linux. The rule paths are the parent folders of these caches."
+clean = "dclean moves the folder to the trash: it is the Coursier download cache, and Coursier downloads the dependencies again."
+
 [[rule]]
 id = "clojure-cpcache"
 name = "Clojure global classpath cache"
 ecosystem = "jvm"
 safety = "safe"
 paths = ["~/.clojure/.cpcache"]
-enabled = false
 restore = "The Clojure CLI computes the classpath again."
 
-# unconfirmed: https://clojure.org/reference/deps_edn
+[rule.disposition]
+source = "https://clojure.org/reference/clojure_cli"
+platform = "macOS and Linux"
+checked = "The page says that without a project deps.edn the CLI uses the .cpcache directory in the config directory, which is $HOME/.clojure by default."
+clean = "dclean moves the folder to the trash: the page says you can simply rm the cache directory, and the CLI computes the classpath again."
+
 [[rule]]
 id = "clojure"
 name = "Clojure classpath cache"
@@ -151,5 +167,10 @@ ecosystem = "jvm"
 safety = "safe"
 markers = ["deps.edn"]
 dirs = [".cpcache"]
-enabled = false
 restore = "The Clojure CLI computes the classpath again."
+
+[rule.disposition]
+source = "https://clojure.org/reference/clojure_cli"
+platform = "macOS and Linux"
+checked = "The page says the CLI uses ./.cpcache when the current directory has a project deps.edn."
+clean = "dclean moves the folder to the trash: the page says you can simply rm the cache directory, and the CLI computes the classpath again."

@@ -2,7 +2,7 @@
 
 use dclean_core::{Rule, RuleOrigin, Safety, format_size};
 
-use crate::{App, AppError, RuleDetails, RuleKind, RuleMatch, RulePath, RuleView};
+use crate::{App, AppError, RuleDetails, RuleKind, RuleMatch, RulePath, RuleState, RuleView};
 
 /// The largest matches that [`RuleDetails`] lists.
 const DETAILS_PATHS_SHOWN: usize = 5;
@@ -197,21 +197,33 @@ impl RuleView {
             lines.push(("docs", url.clone()));
         }
         lines.push(("source", self.source()));
-        let found = match &self.not_evaluated {
-            Some(why) => format!("not evaluated: {why}"),
-            None if self.found_count == 0 => "no match".to_owned(),
-            None => format!(
-                "{} {}, {}",
+        let d = self.disposition.clone().unwrap_or_default();
+        for (label, text) in [
+            ("verified by", d.source),
+            ("platform", d.platform),
+            ("checked", d.checked),
+        ] {
+            if let Some(text) = text {
+                lines.push((label, text));
+            }
+        }
+        let found = match self.state {
+            RuleState::Found | RuleState::ReportOnly => format!(
+                "{} {}, {}: {}",
                 self.found_count,
                 if self.found_count == 1 {
                     "match"
                 } else {
                     "matches"
                 },
-                format_size(self.found_bytes)
+                format_size(self.found_bytes),
+                self.state_reason
             ),
+            RuleState::Off => format!("off: {}", self.state_reason),
+            RuleState::NotEvaluated => format!("not evaluated: {}", self.state_reason),
+            RuleState::NoMatch => self.state_reason.clone(),
         };
-        lines.push(("last scan", found));
+        lines.push(("state", found));
         lines
     }
 }
@@ -351,13 +363,20 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    fn state(app: &App, id: &str) -> (RuleState, String) {
+        let d = app.rule_details(id).unwrap();
+        (d.rule.state, d.rule.state_reason)
+    }
+
     #[test]
-    fn rule_details_matches_count_the_last_scan_apart_from_not_evaluated() {
+    fn rule_state_counts_the_last_scan_apart_from_not_evaluated() {
         let (dir, app) = fixture("details-matches");
-        let before = app.rule_details("zig").unwrap();
         assert_eq!(
-            before.rule.not_evaluated.as_deref(),
-            Some("no scan of this machine yet")
+            state(&app, "zig"),
+            (
+                RuleState::NotEvaluated,
+                "no scan of this machine yet".to_owned()
+            )
         );
         let cache_id = app
             .list_rules()
@@ -366,34 +385,107 @@ mod tests {
             .find(|r| r.kind == RuleKind::Cache && r.enabled)
             .unwrap()
             .id;
-        let unmeasured = app.rule_details(&cache_id).unwrap();
         assert_eq!(
-            unmeasured.rule.not_evaluated.as_deref(),
-            Some("the tool caches are not measured since the last change")
+            state(&app, &cache_id).1,
+            "the tool caches are not measured since the last change"
         );
 
         app.scan(Some(dir.join("projects").display().to_string()))
             .unwrap();
         app.list_caches().unwrap();
-        let measured = app.rule_details(&cache_id).unwrap();
-        assert_eq!(measured.rule.not_evaluated, None, "a measured cache rule");
+        assert_ne!(state(&app, &cache_id).0, RuleState::NotEvaluated);
 
         let after = app.rule_details("zig").unwrap();
-        assert_eq!(after.rule.not_evaluated, None);
+        assert_eq!(after.rule.state, RuleState::Found);
         assert_eq!(after.rule.found_count, 1);
         assert!(after.rule.found_bytes >= 8 << 10);
         assert!(after.largest[0].path.ends_with("web/zig-out"));
-
-        let none = app.rule_details("cargo").unwrap();
         assert_eq!(
-            none.rule.not_evaluated, None,
+            state(&app, "cargo"),
+            (
+                RuleState::NoMatch,
+                "the last scan found no match".to_owned()
+            ),
             "a scanned rule with no match"
         );
-        assert_eq!(none.rule.found_count, 0);
 
         app.set_rule_enabled("zig", false).unwrap();
-        let off = app.rule_details("zig").unwrap();
-        assert_eq!(off.rule.not_evaluated.as_deref(), Some("the rule is off"));
+        assert_eq!(
+            state(&app, "zig"),
+            (RuleState::Off, "you switched it off".to_owned())
+        );
+        app.set_rule_enabled("zig", true).unwrap();
+        assert_eq!(
+            state(&app, "zig"),
+            (
+                RuleState::NotEvaluated,
+                "the rule changed after the last scan".to_owned()
+            ),
+            "a rule switched on after the scan is not evaluated by it"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_state_of_a_cancelled_scan_is_never_current() {
+        let (dir, app) = fixture("details-cancelled");
+        app.scan(Some(dir.join("projects").display().to_string()))
+            .unwrap();
+        assert_eq!(state(&app, "zig").0, RuleState::Found);
+
+        let job = app.prepare_scan(Some(dir.join("projects").display().to_string()));
+        let job = job.unwrap();
+        assert_eq!(
+            state(&app, "zig"),
+            (RuleState::NotEvaluated, "a scan is running".to_owned())
+        );
+        app.cancel_scan();
+        app.run_scan(job);
+        assert_eq!(
+            state(&app, "zig"),
+            (
+                RuleState::NotEvaluated,
+                "the last scan was cancelled".to_owned()
+            ),
+            "the matches of the scan before stay hidden"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rule_state_off_gives_the_reason_of_its_source() {
+        let (dir, app) = fixture("details-off");
+        // Written before the first read of the rules, so the app reads it.
+        fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        fs::write(
+            dir.join("config/rules.d").join(proposed_file("myzig")),
+            rule_toml(&Rule {
+                enabled: false,
+                ..zig()
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        let off = app
+            .list_rules()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.origin == RuleOrigin::Builtin && !r.enabled)
+            .unwrap();
+        assert_eq!(off.state, RuleState::Off);
+        assert_eq!(
+            Some(off.state_reason.as_str()),
+            off.disposition
+                .as_ref()
+                .and_then(|d| d.off_reason.as_deref())
+        );
+        assert_eq!(
+            state(&app, "myzig"),
+            (
+                RuleState::Off,
+                "proposed by an AI client: approve it to switch it on".to_owned()
+            )
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

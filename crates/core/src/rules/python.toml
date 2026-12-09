@@ -72,17 +72,20 @@ safety = "caution"
 paths = ["~/.cache/huggingface"]
 restore = "Models download again on next use. Some are many GB."
 
-# unconfirmed: https://www.pantsbuild.org/
 [[rule]]
 id = "pants-cache"
 name = "Pants global cache"
 ecosystem = "python"
 safety = "safe"
-paths = ["~/Library/Caches/pants", "~/.cache/pants"]
-enabled = false
+paths = ["~/.cache/pants"]
 restore = "Pants fills the cache again on the next run."
 
-# unconfirmed: https://www.pantsbuild.org/
+[rule.disposition]
+source = "https://www.pantsbuild.org/stable/reference/global-options"
+platform = "macOS and Linux"
+checked = "The page gives $XDG_CACHE_HOME/pants/lmdb_store and $XDG_CACHE_HOME/pants/named_caches as defaults, and the Pants source (default_cache_path in src/rust/fs/src/lib.rs) uses ~/.cache/pants when XDG_CACHE_HOME is unset, on every platform. The path ~/Library/Caches/pants was removed: Pants does not use it."
+clean = "dclean moves the folder to the trash: it holds the local store of process results and the named caches, which Pants fills again."
+
 [[rule]]
 id = "pants"
 name = "Pants"
@@ -90,8 +93,13 @@ ecosystem = "python"
 safety = "safe"
 markers = ["pants.toml"]
 dirs = [".pants.d"]
-enabled = false
 restore = "Pants writes it again on the next run."
+
+[rule.disposition]
+source = "https://www.pantsbuild.org/stable/reference/global-options"
+platform = "macOS and Linux"
+checked = "The page gives <buildroot>/.pants.d/workdir as the default of pants_workdir, and pants.toml is the config file at the build root."
+clean = "dclean moves the folder to the trash: it holds the work directory of Pants, which Pants writes again on the next run."
 
 [[rule]]
 id = "conda-pkgs"
@@ -117,31 +125,34 @@ paths = [
 ]
 restore = "Poetry downloads packages again on the next install. Its virtualenvs stay."
 
-# unconfirmed: https://pipx.pypa.io/
 [[rule]]
 id = "pipx-cache"
 name = "pipx cache"
 ecosystem = "python"
 safety = "caution"
-paths = [
-  "~/.local/pipx/.cache",
-  "~/.local/share/pipx/.cache",
-  "~/Library/Application Support/pipx/.cache",
-]
-enabled = false
+paths = ["~/.local/pipx/.cache"]
 restore = "pipx creates the temporary environments again when it runs a tool."
 
-# unconfirmed: https://github.com/pyenv/pyenv
+[rule.disposition]
+source = "https://github.com/pypa/pipx/blob/main/docs/how-to/configure-paths.rst"
+platform = "macOS and Linux"
+checked = "The pipx docs name ~/.local/pipx/.cache as the old cache path, which pipx keeps while ~/.local/pipx exists. The paths ~/.local/share/pipx/.cache and ~/Library/Application Support/pipx/.cache were removed: the docs put the new cache in the platform cache folder, not in PIPX_HOME."
+clean = "dclean moves the folder to the trash: it holds the temporary environments of pipx run, which expire after 14 days and which pipx builds again."
+
 [[rule]]
 id = "pyenv-cache"
 name = "pyenv download cache"
 ecosystem = "python"
 safety = "safe"
 paths = ["~/.pyenv/cache"]
-enabled = false
 restore = "pyenv downloads the sources again when it installs a version."
 
-# unconfirmed: https://github.com/pyenv/pyenv
+[rule.disposition]
+source = "https://github.com/pyenv/pyenv/blob/master/plugins/python-build/README.md"
+platform = "macOS and Linux"
+checked = "The python-build README says it keeps a cache of downloaded package files in $PYTHON_BUILD_CACHE_PATH, which is ~/.pyenv/cache by default."
+clean = "dclean moves the folder to the trash: it holds downloaded source archives that pyenv downloads again."
+
 [[rule]]
 id = "pyenv-versions"
 name = "pyenv Python versions"
@@ -149,22 +160,28 @@ ecosystem = "python"
 safety = "caution"
 paths = ["~/.pyenv/versions"]
 command_only = true
-enabled = false
 restore = "Remove one version with pyenv uninstall -f <version>; dclean only reports the folder."
 
-# unconfirmed: https://hatch.pypa.io/
+[rule.disposition]
+source = "https://github.com/pyenv/pyenv/blob/master/README.md"
+platform = "macOS and Linux"
+checked = "The pyenv README says the Python versions are installed under $(pyenv root)/versions/, and the pyenv root is ~/.pyenv by default."
+clean = "Report only: the folder holds installed Python versions. Remove one with `pyenv uninstall <version>`."
+
 [[rule]]
 id = "hatch-cache"
-name = "Hatch environments"
+name = "Hatch cache"
 ecosystem = "python"
 safety = "caution"
 paths = ["~/Library/Caches/hatch", "~/.cache/hatch"]
-clean_cmd = "hatch env prune"
-docs_url = "https://hatch.pypa.io/latest/cli/reference/"
-enabled = false
-restore = "Hatch creates the environments again on the next run."
+restore = "Hatch fills the cache again when it needs it. The environments are not in this folder."
 
-# unconfirmed: https://pdm-project.org/
+[rule.disposition]
+source = "https://hatch.pypa.io/latest/config/hatch/"
+platform = "macOS and Linux"
+checked = "The page names the cache directory ~/Library/Caches/hatch on macOS and $XDG_CACHE_HOME/hatch, or ~/.cache/hatch, on Linux. The environments are in the data directory, not in the cache."
+clean = "dclean moves the folder to the trash: the page calls it the cache directory. The clean command was removed: `hatch env prune` removes the environments of a project, not this cache."
+
 [[rule]]
 id = "pdm-cache"
 name = "PDM cache"
@@ -173,8 +190,13 @@ safety = "safe"
 paths = ["~/Library/Caches/pdm", "~/.cache/pdm"]
 clean_cmd = "pdm cache clear"
 docs_url = "https://pdm-project.org/latest/reference/cli/"
-enabled = false
 restore = "PDM downloads packages again on the next install."
+
+[rule.disposition]
+source = "https://github.com/pdm-project/pdm/blob/main/src/pdm/project/config.py"
+platform = "macOS and Linux"
+checked = "PDM sets cache_dir to platformdirs.user_cache_dir(\"pdm\"), which is ~/Library/Caches/pdm on macOS and ~/.cache/pdm on Linux. The configuration page (https://pdm-project.org/latest/reference/configuration/) lists ~/.cache/pdm as the default."
+clean = "`pdm cache clear` is documented on the docs_url page: it cleans all the files under the cache directory. PDM downloads the packages again."
 
 [[rule]]
 id = "pre-commit"

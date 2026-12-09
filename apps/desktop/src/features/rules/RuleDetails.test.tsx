@@ -62,7 +62,10 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
     file: null,
     found_bytes: 0,
     found_count: 0,
-    not_evaluated: null,
+    report_only: false,
+    disposition: null,
+    state: 'no_match',
+    state_reason: 'the last scan found no match',
     ...patch,
   }
 }
@@ -82,6 +85,7 @@ const GRADLE: Details = {
     docs_url: 'https://docs.gradle.org/current/userguide/directory_layout.html',
     restore: 'The next build downloads them again.',
     found_count: 2,
+    state: 'found',
     found_bytes: 3 * 1024 ** 3,
   }),
   paths: [
@@ -178,7 +182,7 @@ describe('RuleDetails', () => {
   })
 
   it('links the matches of a project rule to Cleanup', async () => {
-    const cargo = view('cargo', { found_count: 1, found_bytes: 1024 })
+    const cargo = view('cargo', { found_count: 1, found_bytes: 1024, state: 'found' })
     api.ruleDetails.mockResolvedValue({ ...GRADLE, rule: cargo, paths: [], largest: [] })
     await render(<RuleDetails id="cargo" onClose={() => {}} />)
     await vi.waitFor(() => expect(document.body.textContent).toContain('Last scan'))
@@ -190,25 +194,29 @@ describe('RuleDetails', () => {
   })
 
   it('tells a rule that was not evaluated apart from a rule with no match', async () => {
-    const off = view('off', { enabled: false, not_evaluated: 'the rule is off' })
+    const off = view('off', {
+      enabled: false,
+      state: 'off',
+      state_reason: 'you switched it off',
+    })
     api.ruleDetails.mockResolvedValue({ ...GRADLE, rule: off, paths: [], largest: [] })
     await render(<RuleDetails id="off" onClose={() => {}} />)
     await vi.waitFor(() => expect(document.body.textContent).toContain('Last scan'))
-    expect(document.body.textContent).toContain('Not evaluated: the rule is off.')
-    expect(document.body.textContent).not.toContain('No match in the last scan.')
+    expect(document.body.textContent).toContain('Off: you switched it off.')
+    expect(document.body.textContent).not.toContain('No match')
     document.body.innerHTML = ''
 
     api.ruleDetails.mockResolvedValue({ ...GRADLE, rule: view('none'), paths: [], largest: [] })
     await render(<RuleDetails id="none" onClose={() => {}} />)
     await vi.waitFor(() => expect(document.body.textContent).toContain('Last scan'))
-    expect(document.body.textContent).toContain('No match in the last scan.')
+    expect(document.body.textContent).toContain('No match: the last scan found no match.')
   })
 })
 
 describe('the rules table', () => {
   const rules = [
-    view('cargo', { found_count: 3, found_bytes: 1024 ** 2 }),
-    view('pip', { enabled: false, not_evaluated: 'the rule is off' }),
+    view('cargo', { found_count: 3, found_bytes: 1024 ** 2, state: 'found' }),
+    view('pip', { enabled: false, state: 'off', state_reason: 'you switched it off' }),
   ]
 
   it('shows a match-count badge, and an info hint on hover and focus that opens the details', async () => {
@@ -234,12 +242,16 @@ describe('the rules table', () => {
   })
 
   it('shows the reason of a rule that was not evaluated on focus', async () => {
-    await render(<Found rule={view('pip', { not_evaluated: 'the rule is off' })} />)
+    await render(
+      <Found
+        rule={view('pip', { state: 'not_evaluated', state_reason: 'no scan of this machine yet' })}
+      />,
+    )
     const trigger = document.querySelector('button')
     expect(trigger?.textContent).toBe('not evaluated')
     act(() => trigger?.focus())
     await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('Not evaluated: the rule is off.'),
+      expect(document.body.textContent).toContain('Not evaluated: no scan of this machine yet.'),
     )
   })
 })

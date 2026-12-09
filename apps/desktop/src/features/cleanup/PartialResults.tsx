@@ -12,7 +12,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 
 import { PathText, RuleCell } from '@/components/data'
-import { formatBytes, formatCount, sumSizes } from '@/lib/format'
+import { formatBytes, formatCount, sumCleanable } from '@/lib/format'
 import { scanProgressQuery } from '@/lib/scan-events'
 
 const SHOWN = 20
@@ -30,7 +30,7 @@ export function PartialResults({ candidates }: { candidates: Candidate[] }) {
       <CardHeader>
         <CardTitle>
           <span className="measured">{formatCount(candidates.length)}</span> candidates so far,{' '}
-          <span className="measured">{formatBytes(sumSizes(candidates))}</span> (partial),{' '}
+          <span className="measured">{formatBytes(sumCleanable(candidates))}</span> (partial),{' '}
           <span className="measured">{formatCount(unreadable)}</span> unreadable
         </CardTitle>
       </CardHeader>

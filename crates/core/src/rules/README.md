@@ -12,10 +12,11 @@ Each `<ecosystem>.toml` file in this folder holds the built-in rules of one ecos
 - `restore`: how the content comes back after a cleanup. The UI shows it.
 - `clean_cmd`: the official clean command of the tool. A project rule runs it in the project folder (the parent of the artifact), and a global rule runs it in the home folder.
 - `docs_url`: the official page of the tool that documents `clean_cmd`. Every built-in rule with a `clean_cmd` has one.
-- `command_only = true`: dclean cleans only with `clean_cmd` and never moves or deletes the folder by path. Without `clean_cmd`, the rule only reports the folder.
+- `command_only = true`: dclean cleans only with `clean_cmd` and never moves or deletes the folder by path. Without `clean_cmd`, the rule only reports the folder: the scan shows its path and size, its bytes stay out of the cleanable totals, and no cleanup is offered. Use it for persistent data, such as VM disks and installed toolchains.
 - `min_age_days`: skip a candidate modified fewer than this many days ago (the newest mtime of the folder and of its marker). The default is 0.
 - `min_size`: skip a candidate smaller than this many bytes. The default is 0.
 - `enabled = false`: the rule ships switched off.
+- `[rule.disposition]`: the check of the rule against the official documentation of its tool. `source` is the official page (or the source file of the official repository) that names the path or the marker, `platform` the platforms that it names the path for, `checked` the path or marker checked, and `clean` what a cleanup may do, checked apart from the detection. A rule that ships off has `off_reason`. A test fails when a built-in rule is off with no `off_reason`, or has a disposition and is on without `source`, `platform`, `checked`, and `clean`.
 
 The rule `cachedir-tag` has no dirs and no paths. It matches a folder that holds a regular `CACHEDIR.TAG` file with the signature of https://bford.info/cachedir/ when no other rule matches the folder.
 
@@ -23,4 +24,4 @@ The rule `cachedir-tag` has no dirs and no paths. It matches a folder that holds
 
 Add or override rules in `~/.config/dclean/rules.d/*.toml` with the same format. A rule with the same id replaces the built-in one.
 
-The project rules come from kondo (MIT, https://github.com/tbillington/kondo, `kondo-lib/src/lib.rs`). Many global rules come from `docs/research/cleanup-targets.md`. A rule from a row marked "unconfirmed" there ships with `enabled = false`, with the official page to check in its `# unconfirmed:` comment. Check the page before you switch the rule on.
+The project rules come from kondo (MIT, https://github.com/tbillington/kondo, `kondo-lib/src/lib.rs`). A new global rule ships with `enabled = false` and an `off_reason` until an official page confirms its paths; then it gets its disposition and is switched on.

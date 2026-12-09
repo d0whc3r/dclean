@@ -57,6 +57,7 @@ export function candidate(path: string, extra: Partial<Candidate> = {}): Candida
     clean_cmd: null,
     docs_url: null,
     restore: 'npm install',
+    report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
     guard: { kind: 'clear' },
     ...extra,

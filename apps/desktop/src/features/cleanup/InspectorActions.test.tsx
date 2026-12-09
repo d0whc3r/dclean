@@ -24,6 +24,7 @@ const CANDIDATE: Candidate = {
   clean_cmd: null,
   docs_url: null,
   restore: 'npm install',
+  report_only: false,
   project: '/p/web',
   guard: null,
 }

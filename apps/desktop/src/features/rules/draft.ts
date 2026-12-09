@@ -121,5 +121,6 @@ export function ruleFromDraft(draft: Draft): Required<Rule> {
     min_size: draft.min_size,
     keep_newest: project ? 0 : draft.keep_newest,
     command_only: draft.command_only,
+    disposition: null,
   }
 }

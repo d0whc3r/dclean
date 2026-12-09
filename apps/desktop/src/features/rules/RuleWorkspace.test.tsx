@@ -50,7 +50,10 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
     file: null,
     found_bytes: 0,
     found_count: 0,
-    not_evaluated: null,
+    report_only: false,
+    disposition: null,
+    state: 'no_match',
+    state_reason: 'the last scan found no match',
     ...patch,
   }
 }

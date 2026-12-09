@@ -14,8 +14,8 @@ mod xcode;
 use std::path::{Path, PathBuf};
 
 pub use clean::{
-    Candidate, Steps, cache_candidates, candidate_at, clean, clean_cmd_command, match_candidates,
-    measure_candidates, move_to_trash, project_candidates, run_clean_cmd,
+    Candidate, Steps, cache_candidates, candidate_at, clean, clean_cmd_command, cleanable_bytes,
+    match_candidates, measure_candidates, move_to_trash, project_candidates, run_clean_cmd,
 };
 pub use config::{
     AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,
@@ -35,7 +35,8 @@ pub use measure::{
 };
 use rules::load_rules;
 pub use rules::{
-    GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules, sourced_rules,
+    Disposition, GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules,
+    sourced_rules,
 };
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{

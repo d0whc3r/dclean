@@ -25,27 +25,32 @@ export function Matches({ rule }: { rule: RuleView }) {
   )
 }
 
-/** What a rule found on this machine now: a badge with the match count and the size. */
+const STATE_LABEL = { off: 'off', not_evaluated: 'not evaluated' } as const
+
+/** What a rule found on this machine now: its state, or a badge with the match count and the size. */
 export function Found({ rule }: { rule: RuleView }) {
-  if (rule.not_evaluated !== null) {
+  if (rule.state === 'off' || rule.state === 'not_evaluated') {
+    const label = STATE_LABEL[rule.state]
     return (
       <Tooltip>
         <TooltipTrigger
           render={
             <button
               type="button"
-              aria-label={`Not evaluated: ${rule.not_evaluated}`}
+              aria-label={`${label}: ${rule.state_reason}`}
               className="cursor-default rounded-sm text-muted-foreground focus-visible:outline-2"
             />
           }
         >
-          not evaluated
+          {label}
         </TooltipTrigger>
-        <TooltipContent>Not evaluated: {rule.not_evaluated}.</TooltipContent>
+        <TooltipContent>
+          {label[0].toUpperCase() + label.slice(1)}: {rule.state_reason}.
+        </TooltipContent>
       </Tooltip>
     )
   }
-  if (rule.found_count === 0) {
+  if (rule.state === 'no_match') {
     return <span className="text-muted-foreground">none</span>
   }
   return (
@@ -55,6 +60,7 @@ export function Found({ rule }: { rule: RuleView }) {
         <span className="sr-only">{rule.found_count === 1 ? ' match' : ' matches'}</span>
       </Badge>
       {formatBytes(rule.found_bytes)}
+      {rule.state === 'report_only' && <Badge variant="outline">report only</Badge>}
     </span>
   )
 }

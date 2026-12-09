@@ -24,6 +24,7 @@ const CARGO: Candidate = {
   clean_cmd: 'cargo clean',
   docs_url: 'https://doc.rust-lang.org/cargo/commands/cargo-clean.html',
   restore: 'cargo build',
+  report_only: false,
   project: '/p/app',
   guard: null,
 }

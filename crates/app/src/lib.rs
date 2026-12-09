@@ -15,6 +15,8 @@ mod jobs;
 mod mcp;
 mod mcp_clients;
 mod rule_details;
+#[cfg(test)]
+mod rule_state_tests;
 mod rules;
 mod scan_file;
 mod scan_roots;
@@ -139,6 +141,9 @@ struct State {
     summary: Option<ScanSummary>,
     /// Project candidates of the last scan, largest first.
     found: Vec<Found>,
+    /// The ids of the project rules that the last finished scan of this machine matched, without
+    /// a rule that changed since: the Rules page shows the others as not evaluated.
+    evaluated: Vec<String>,
     /// The previews of the running scan, in the order found. Never cleaned: `cleanable` refuses
     /// every path while a scan runs.
     pending: Vec<Found>,
@@ -302,7 +307,7 @@ impl State {
             {
                 summary.total_bytes = root.size;
             }
-            summary.cleanable_bytes = self.found.iter().map(|c| c.size).sum();
+            summary.cleanable_bytes = self.found.iter().map(Found::cleanable_bytes).sum();
             summary.candidates = self.found.len() as u64;
         }
     }
@@ -362,7 +367,10 @@ impl State {
             size: n.size,
             is_dir: n.is_dir,
             descendants: n.descendants,
-            cleanable_bytes: marked[from..to].iter().map(|m| found(m).size).sum(),
+            cleanable_bytes: marked[from..to]
+                .iter()
+                .map(|m| found(m).cleanable_bytes())
+                .sum(),
             ecosystem,
         }
     }
@@ -438,6 +446,7 @@ impl App {
                 imported: None,
                 summary: None,
                 found: Vec::new(),
+                evaluated: Vec::new(),
                 pending: Vec::new(),
                 marked: Vec::new(),
                 gone: Vec::new(),
@@ -583,6 +592,7 @@ impl App {
         st.imported = None;
         st.summary = None;
         st.found.clear();
+        st.evaluated.clear();
         st.marked.clear();
         st.worktrees.clear();
         st.cache_epoch += 1;
@@ -641,7 +651,7 @@ impl App {
                     current: current.display().to_string(),
                     unreadable,
                     candidates: st.pending.len() as u64,
-                    cleanable_bytes: st.pending.iter().map(|c| c.size).sum(),
+                    cleanable_bytes: st.pending.iter().map(Found::cleanable_bytes).sum(),
                     done,
                     total,
                 }));
@@ -769,6 +779,7 @@ impl App {
                     st.scanned_at = rfc3339(SystemTime::now());
                     st.found = found;
                     st.worktrees = worktrees;
+                    st.evaluated = rules.iter().map(|r| r.id.clone()).collect();
                     st.outcome = Some(ScanOutcome::Finished);
                     st.update_summary();
                     snapshot = Some(snapshot_of(&st, &rules, &config, &root, projects));
@@ -830,6 +841,7 @@ impl App {
             st.outcome = Some(ScanOutcome::Finished);
             st.pending.clear();
             st.found.clear();
+            st.evaluated.clear();
             st.summary = Some(ScanSummary {
                 total_bytes: tree.nodes[0].size,
                 entries: tree.nodes.len() as u64,
@@ -1323,6 +1335,7 @@ impl App {
                 st.found.retain(|c| c.rule_id != id);
                 st.caches.retain(|c| c.rule_id != id);
             }
+            st.evaluated.retain(|e| e != id);
             st.config = config;
             st.rules = Some(rules);
             st.cache_epoch += 1;
@@ -1564,6 +1577,7 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
         clean_cmd: c.clean_cmd(rule),
         docs_url: rule.and_then(|r| r.docs_url.clone()),
         restore: rule.map(|r| r.restore.clone()).unwrap_or_default(),
+        report_only: c.report_only,
         project: c
             .marker
             .as_ref()

@@ -143,6 +143,7 @@ function candidate(
     clean_cmd: null,
     docs_url: null,
     restore: '',
+    report_only: false,
     project: path.startsWith('/src/') ? path.split('/').slice(0, 3).join('/') : null,
     guard: null,
   }

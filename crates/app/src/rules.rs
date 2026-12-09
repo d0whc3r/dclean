@@ -4,14 +4,14 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{
-    Config, Rule, Safety, Steps, all_rules, approve_rule, cache_candidates, check_save,
+    Config, Rule, RuleOrigin, Safety, Steps, all_rules, approve_rule, cache_candidates, check_save,
     delete_rule, expand_home, portable_home, project_candidates, read_rules, rules_toml, save_rule,
     save_rules, sourced_rules,
 };
 
 use crate::{
-    App, AppError, HomePath, RuleImportCheck, RuleImportStatus, RuleKind, RuleMatch, RuleTest,
-    RuleView,
+    App, AppError, HomePath, RuleImportCheck, RuleImportStatus, RuleKind, RuleMatch, RuleState,
+    RuleTest, RuleView, ScanOutcome,
 };
 
 /// The most matching paths that a [`RuleTest`] lists; the count and the bytes cover all of them.
@@ -27,29 +27,18 @@ impl App {
     pub fn list_rules(&self) -> Result<Vec<RuleView>, AppError> {
         let mut st = self.lock();
         let rules = st.rule_book(&self.0.dir)?.to_vec();
-        let scanned = st.local_tree().is_some();
-        let measured = st.caches_measured == Some(st.cache_epoch);
         Ok(rules
             .into_iter()
             .map(|s| {
                 let r = s.rule;
-                let found = st
+                let (found_count, found_bytes) = st
                     .found
                     .iter()
                     .chain(&st.caches)
-                    .filter(|c| c.rule_id == r.id);
-                let (found_count, found_bytes) =
-                    found.fold((0, 0), |(n, b), c| (n + 1, b + c.size));
+                    .filter(|c| c.rule_id == r.id)
+                    .fold((0, 0), |(n, b), c| (n + 1, b + c.size));
                 let enabled = r.is_on(&st.config.rules.disabled);
-                let not_evaluated = if !enabled {
-                    Some("the rule is off".to_owned())
-                } else if r.is_project_rule() && !scanned {
-                    Some("no scan of this machine yet".to_owned())
-                } else if !r.is_project_rule() && !measured {
-                    Some("the tool caches are not measured since the last change".to_owned())
-                } else {
-                    None
-                };
+                let (state, state_reason) = rule_state(&st, &r, s.origin, found_count);
                 RuleView {
                     enabled,
                     kind: if r.is_project_rule() {
@@ -59,6 +48,7 @@ impl App {
                     },
                     summary: crate::rule_details::summary(&r),
                     safety_note: crate::rule_details::safety_note(r.safety).to_owned(),
+                    report_only: r.reports_only(),
                     description: r.description,
                     origin: s.origin,
                     file: s.file,
@@ -76,9 +66,11 @@ impl App {
                     min_size: r.min_size,
                     keep_newest: r.keep_newest,
                     command_only: r.command_only,
+                    disposition: r.disposition,
                     found_bytes,
                     found_count,
-                    not_evaluated,
+                    state,
+                    state_reason,
                 }
             })
             .collect())
@@ -185,6 +177,7 @@ impl App {
             min_size: 0,
             keep_newest: 0,
             command_only: false,
+            disposition: None,
             description: None,
         };
         rule.validate()?;
@@ -345,6 +338,7 @@ impl App {
             let mut st = self.lock();
             st.found.retain(|c| !ids.contains(&c.rule_id.as_str()));
             st.caches.retain(|c| !ids.contains(&c.rule_id.as_str()));
+            st.evaluated.retain(|e| !ids.contains(&e.as_str()));
             st.rules = Some(rules);
             st.cache_epoch += 1;
             st.update_summary();
@@ -352,6 +346,74 @@ impl App {
         };
         (self.0.emit)(crate::Event::StateUpdated(state));
         Ok(())
+    }
+}
+
+/// The state of `rule` from `origin` and the last scan and cache measure in `st`, with its
+/// reason. A running, cancelled, or failed scan, and a rule changed since the last scan, leave
+/// the rule not evaluated: their results are never shown as current.
+fn rule_state(
+    st: &crate::State,
+    rule: &Rule,
+    origin: RuleOrigin,
+    found_count: u64,
+) -> (RuleState, String) {
+    let not_evaluated = |why: &str| (RuleState::NotEvaluated, why.to_owned());
+    if st.config.rules.disabled.contains(&rule.id) {
+        return (RuleState::Off, "you switched it off".to_owned());
+    }
+    if !rule.enabled {
+        let why = match origin {
+            RuleOrigin::Proposed => {
+                "proposed by an AI client: approve it to switch it on".to_owned()
+            }
+            RuleOrigin::Package | RuleOrigin::External
+                if !st.config.rules.approved.contains(&rule.id) =>
+            {
+                "not approved: approve it to switch it on".to_owned()
+            }
+            _ => rule
+                .disposition
+                .as_ref()
+                .and_then(|d| d.off_reason.clone())
+                .unwrap_or_else(|| "its rule file switches it off".to_owned()),
+        };
+        return (RuleState::Off, why);
+    }
+    if st.scanning {
+        return not_evaluated("a scan is running");
+    }
+    if rule.is_project_rule() {
+        if !st.evaluated.contains(&rule.id) {
+            return not_evaluated(match (st.outcome, st.local_tree()) {
+                (Some(ScanOutcome::Cancelled), _) => "the last scan was cancelled",
+                (Some(ScanOutcome::Failed), _) => "the last scan failed",
+                (_, None) => "no scan of this machine yet",
+                (_, Some(_)) => "the rule changed after the last scan",
+            });
+        }
+    } else if st.caches_measured != Some(st.cache_epoch) {
+        return not_evaluated("the tool caches are not measured since the last change");
+    }
+    let measure = if rule.is_project_rule() {
+        "the last scan"
+    } else {
+        "the last cache measure"
+    };
+    if found_count == 0 {
+        (RuleState::NoMatch, format!("{measure} found no match"))
+    } else if rule.reports_only() {
+        (
+            RuleState::ReportOnly,
+            format!(
+                "{measure} found matches that dclean only reports: they stay out of the cleanable total"
+            ),
+        )
+    } else {
+        (
+            RuleState::Found,
+            format!("{measure} found matches that a cleanup can free"),
+        )
     }
 }
 
@@ -439,6 +501,7 @@ pub(crate) mod tests {
             min_size: 0,
             keep_newest: 0,
             command_only: false,
+            disposition: None,
             description: None,
         }
     }

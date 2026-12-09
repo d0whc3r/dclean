@@ -1,6 +1,8 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
-use dclean_core::{AlertScope, Config, Guard, McpConfig, RuleOrigin, Safety, SizeNote};
+use dclean_core::{
+    AlertScope, Config, Disposition, Guard, McpConfig, RuleOrigin, Safety, SizeNote,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -150,6 +152,9 @@ pub struct Candidate {
     /// The official page of the tool that documents `clean_cmd`.
     pub docs_url: Option<String>,
     pub restore: String,
+    /// The rule only reports this match: it offers no cleanup, and its bytes stay out of the
+    /// cleanable totals.
+    pub report_only: bool,
     /// The project folder of a project candidate; null for a global cache.
     pub project: Option<String>,
     /// Project artifact: Git-tracked files in it, a build or install that uses it, or why the
@@ -159,10 +164,16 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// False when Git tracks files in it, a tool uses it, the check could not run, or it is an
-    /// Xcode DeviceSupport version or archive: a bulk selection skips it.
+    /// False when the rule only reports it, Git tracks files in it, a tool uses it, the check
+    /// could not run, or it is an Xcode DeviceSupport version or archive: a bulk selection skips
+    /// it.
     pub fn bulk_selectable(&self) -> bool {
-        self.guard.as_ref().is_none_or(|g| *g == Guard::Clear)
+        !self.report_only && self.guard.as_ref().is_none_or(|g| *g == Guard::Clear)
+    }
+
+    /// The bytes that a cleanup of this candidate can free: [`dclean_core::cleanable_bytes`].
+    pub fn cleanable_bytes(&self) -> u64 {
+        dclean_core::cleanable_bytes(self.size, self.report_only)
     }
 }
 
@@ -213,11 +224,33 @@ pub struct RuleView {
     pub origin: RuleOrigin,
     /// The file in `rules.d` that defines the rule; `None` for a built-in rule.
     pub file: Option<String>,
+    /// True when dclean only reports the matches: the rule cleans only with its command, and it
+    /// has none. The matches stay out of the cleanable totals.
+    pub report_only: bool,
+    /// The check of the rule against the official documentation of its tool.
+    pub disposition: Option<Disposition>,
     pub found_bytes: u64,
     pub found_count: u64,
-    /// Why the last scan or cache measure did not evaluate the rule, apart from a rule that it
-    /// evaluated and that found nothing.
-    pub not_evaluated: Option<String>,
+    /// What the last scan and the last cache measure say about the rule.
+    pub state: RuleState,
+    /// Why the rule is in `state`, in words.
+    pub state_reason: String,
+}
+
+/// What the last scan and the last cache measure say about a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleState {
+    /// The rule is off.
+    Off,
+    /// No finished scan or cache measure evaluated the rule since its last change.
+    NotEvaluated,
+    /// The last scan or cache measure evaluated the rule and found nothing.
+    NoMatch,
+    /// The rule found matches that dclean only reports.
+    ReportOnly,
+    /// The rule found matches that a cleanup can free.
+    Found,
 }
 
 /// The details of a rule, built from its fields, and what the last scan found for it.

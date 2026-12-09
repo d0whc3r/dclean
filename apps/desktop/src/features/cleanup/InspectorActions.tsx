@@ -8,7 +8,7 @@ import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 import { splitPath } from '@/lib/format'
 import { usePathJob } from '@/lib/job-queries'
 
-import { xcodeRefusal } from './grouping'
+import { REPORT_ONLY, xcodeRefusal } from './grouping'
 
 export interface InspectorActionsProps {
   candidate: Candidate
@@ -29,7 +29,7 @@ export function InspectorActions(props: InspectorActionsProps) {
   const project = candidate.project === null ? null : splitPath(candidate.project).name
   const { job, active } = usePathJob(candidate.path)
   const busy = props.busy || active
-  const refusal = xcodeRefusal(candidate)
+  const refusal = candidate.report_only ? REPORT_ONLY : xcodeRefusal(candidate)
   // Revealing only opens the file manager: it changes no selection and starts no job.
   const reveal = useMutation({ mutationFn: () => api.revealPath(candidate.path) })
   return (

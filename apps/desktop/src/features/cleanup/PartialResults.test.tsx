@@ -29,6 +29,7 @@ function candidate(path: string, size: number): Candidate {
     clean_cmd: null,
     docs_url: null,
     restore: 'npm install',
+    report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
     guard: null,
   }

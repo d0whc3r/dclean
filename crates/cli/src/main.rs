@@ -358,9 +358,28 @@ struct Skipped {
     reason: String,
 }
 
+/// The text that marks a match that its rule only reports.
+const REPORT_ONLY: &str = "report only: dclean never cleans it";
+
+/// Why a cleanup skips `c`: its rule only reports it, or, for a candidate of a scanned folder
+/// (`scanned`), it is not bulk-selectable. An explicit artifact path is a direct cleanup.
+fn skip_reason(c: &dclean_app::Candidate, scanned: bool) -> Option<String> {
+    if c.report_only {
+        Some(REPORT_ONLY.to_owned())
+    } else if scanned && !c.bulk_selectable() {
+        Some(
+            c.guard
+                .as_ref()
+                .and_then(|g| g.describe())
+                .unwrap_or_default(),
+        )
+    } else {
+        None
+    }
+}
+
 /// Resolves explicit artifact paths or workspace directories into deduplicated candidates. A
-/// candidate of a scanned folder that is not bulk-selectable goes into the skipped list instead;
-/// an explicit artifact path is a direct cleanup and stays.
+/// candidate that [`skip_reason`] skips goes into the skipped list instead.
 fn collect_clean_candidates(
     app: &App,
     paths: &[PathBuf],
@@ -372,8 +391,15 @@ fn collect_clean_candidates(
         let abs = absolute(p)?;
         match app.add_candidate(&abs) {
             Ok(c) => {
-                if seen.insert(c.path.clone()) {
-                    candidates.push(c);
+                if !seen.insert(c.path.clone()) {
+                    continue;
+                }
+                match skip_reason(&c, false) {
+                    Some(reason) => skipped.push(Skipped {
+                        path: c.path,
+                        reason,
+                    }),
+                    None => candidates.push(c),
                 }
             }
             Err(add_err) if PathBuf::from(&abs).is_dir() => {
@@ -386,14 +412,12 @@ fn collect_clean_candidates(
                     if !seen.insert(c.path.clone()) {
                         continue;
                     }
-                    if c.bulk_selectable() {
-                        candidates.push(c);
-                    } else {
-                        let reason = c.guard.as_ref().and_then(|g| g.describe());
-                        skipped.push(Skipped {
+                    match skip_reason(&c, true) {
+                        Some(reason) => skipped.push(Skipped {
                             path: c.path,
-                            reason: reason.unwrap_or_default(),
-                        });
+                            reason,
+                        }),
+                        None => candidates.push(c),
                     }
                 }
             }
@@ -602,11 +626,16 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 for c in candidates {
                     println_clean!(
-                        "{}  {:<9} {:<14} {}",
+                        "{}  {:<9} {:<14} {}{}",
                         size_columns(&c),
                         safety(c.safety),
                         c.rule_id,
-                        dclean_app::clean_line(&c.path)
+                        dclean_app::clean_line(&c.path),
+                        if c.report_only {
+                            format!("  ({REPORT_ONLY})")
+                        } else {
+                            String::new()
+                        }
                     );
                 }
             }
@@ -824,7 +853,7 @@ fn run(cli: Cli) -> Result<()> {
                 .list_candidates()
                 .map_err(err)?
                 .iter()
-                .map(|c| c.size)
+                .map(dclean_app::Candidate::cleanable_bytes)
                 .sum();
             let freed_bytes: u64 = results.iter().map(|r| r.freed_bytes).sum();
             let trashed_bytes: u64 = results.iter().map(|r| r.trashed_bytes).sum();
@@ -1185,6 +1214,25 @@ fn format_df_report(report: &DfReport) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_report_only_cli_skips_a_report_only_match_with_the_reason() {
+        let json = serde_json::json!({
+            "path": "/home/u/VirtualBox VMs", "size": 4096, "logical_bytes": 4096,
+            "reclaimable_bytes": 4096, "estimated": false, "size_notes": [],
+            "rule_id": "virtualbox-vms", "rule_name": "VirtualBox", "ecosystem": "containers",
+            "safety": "dangerous", "marker": null, "clean_cmd": null, "docs_url": null,
+            "restore": "", "report_only": true, "project": null, "guard": null,
+        });
+        let mut c: dclean_app::Candidate = serde_json::from_value(json).unwrap();
+        for scanned in [false, true] {
+            assert_eq!(skip_reason(&c, scanned).as_deref(), Some(REPORT_ONLY));
+        }
+        assert_eq!(c.cleanable_bytes(), 0);
+        c.report_only = false;
+        assert_eq!(skip_reason(&c, false), None);
+        assert_eq!(c.cleanable_bytes(), 4096);
+    }
 
     #[test]
     fn parse_age_reads_units_and_refuses_bad_text() {

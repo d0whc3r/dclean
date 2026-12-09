@@ -23,18 +23,19 @@ docs_url = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html
 command_only = true
 restore = "podman system prune removes stopped containers, unused networks, dangling images, and build cache. Volumes stay."
 
-# Off by default: the command deletes every Podman machine and its data.
 [[rule]]
 id = "podman-machine"
 name = "Podman machines"
 ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/.local/share/containers/podman/machine"]
-clean_cmd = "podman machine reset --force"
-docs_url = "https://docs.podman.io/en/latest/markdown/podman-machine-reset.1.html"
 command_only = true
-enabled = false
-restore = "Every Podman machine, with its images, containers, and volumes, is lost. You must run podman machine init again."
+restore = "Each machine holds a VM disk with its images, containers, and volumes. Remove one with podman machine rm <name>; dclean only reports the folder."
+[rule.disposition]
+source = "https://github.com/containers/podman/blob/main/pkg/machine/env/dir.go"
+platform = "macOS and Linux"
+checked = "The Podman source puts the machine data in containers/podman/machine under the XDG data home, which is ~/.local/share when XDG_DATA_HOME is unset. The folder holds the VM images of each machine."
+clean = "Report only: the folder holds the disks of the Podman machines. The command podman machine reset deletes every machine, so the rule does not run it."
 
 [[rule]]
 id = "lima-cache"
@@ -46,7 +47,6 @@ clean_cmd = "limactl prune"
 docs_url = "https://lima-vm.io/docs/reference/limactl_prune/"
 restore = "Lima downloads the VM images again when it creates an instance."
 
-# unconfirmed: https://lima-vm.io/docs/
 [[rule]]
 id = "lima-instances"
 name = "Lima instances"
@@ -54,10 +54,13 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/.lima"]
 command_only = true
-enabled = false
 restore = "Each instance holds a VM disk. Remove one with limactl delete <instance>; dclean only reports the folder."
+[rule.disposition]
+source = "https://lima-vm.io/docs/config/environment-variables/"
+platform = "macOS and Linux"
+checked = "The page names LIMA_HOME as the Lima home directory, with the default ~/.lima."
+clean = "Report only: the folder holds the VM disks of the Lima instances; remove one with limactl delete."
 
-# unconfirmed: https://docs.rancherdesktop.io/faq/
 [[rule]]
 id = "rancher-desktop"
 name = "Rancher Desktop VM data"
@@ -66,8 +69,12 @@ safety = "dangerous"
 paths = ["~/Library/Application Support/rancher-desktop", "~/.local/share/rancher-desktop"]
 docs_url = "https://docs.rancherdesktop.io/faq/"
 command_only = true
-enabled = false
 restore = "The folder holds Rancher Desktop state and VM data for either Moby or containerd. dclean only reports the folder. Manage images and volumes through Rancher Desktop."
+[rule.disposition]
+source = "https://github.com/rancher-sandbox/rancher-desktop/blob/main/src/go/rdctl/pkg/paths/paths_darwin.go"
+platform = "macOS and Linux"
+checked = "The Rancher Desktop source sets the app home to ~/Library/Application Support/rancher-desktop on macOS (paths_darwin.go) and to rancher-desktop under the XDG data home on Linux (paths_linux.go). The Lima VM data is in its lima subfolder."
+clean = "Report only: the folder holds the Rancher Desktop VM and its images and volumes."
 
 [[rule]]
 id = "minikube"
@@ -91,7 +98,6 @@ docs_url = "https://developer.hashicorp.com/vagrant/docs/cli/box"
 command_only = true
 restore = "vagrant box prune removes old versions of each box. Vagrant downloads a box again when a Vagrantfile needs it."
 
-# unconfirmed: https://canonical.com/multipass
 [[rule]]
 id = "multipass"
 name = "Multipass instances"
@@ -102,10 +108,13 @@ paths = [
   "/private/var/root/Library/Application Support/multipassd",
 ]
 command_only = true
-enabled = false
 restore = "Each instance holds a VM disk. Remove one with multipass delete <name> and multipass purge; dclean only reports the folder."
+[rule.disposition]
+source = "https://canonical.com/multipass/docs/latest/how-to-guides/customise-multipass/configure-where-multipass-stores-external-data/"
+platform = "macOS and Linux"
+checked = "The page names /var/snap/multipass/common/data/multipassd on Linux and /var/root/Library/Application Support/multipassd on macOS as the data locations. The data holds the instance vault."
+clean = "Report only: the folders hold the instance disks; remove an instance with multipass delete and multipass purge."
 
-# unconfirmed: https://docs.getutm.app/
 [[rule]]
 id = "utm"
 name = "UTM virtual machines"
@@ -113,10 +122,13 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/Library/Containers/com.utmapp.UTM/Data/Documents"]
 command_only = true
-enabled = false
 restore = "Each .utm file is a VM with its disk. Delete a VM in the UTM app; dclean only reports the folder."
+[rule.disposition]
+source = "https://github.com/utmapp/UTM/blob/main/Platform/UTMData.swift"
+platform = "macOS"
+checked = "The UTM source stores VMs in the documents directory of the sandboxed app, and the UTM repository names the bundles ~/Library/Containers/com.utmapp.UTM/Data/Documents/<name>.utm."
+clean = "Report only: each .utm bundle holds a VM and its disk; delete a VM in the UTM app."
 
-# unconfirmed: https://tart.run/
 [[rule]]
 id = "tart-cache"
 name = "Tart image cache"
@@ -126,10 +138,13 @@ paths = ["~/.tart/cache/OCIs"]
 clean_cmd = "tart prune --older-than=30"
 docs_url = "https://github.com/cirruslabs/tart/blob/main/Sources/tart/Commands/Prune.swift"
 command_only = true
-enabled = false
 restore = "Tart downloads the images again when you clone a VM from them."
+[rule.disposition]
+source = "https://tart.run/faq/"
+platform = "macOS"
+checked = "The page says that Tart pulls remote images into ~/.tart/cache/OCIs/."
+clean = "`tart prune --older-than=30` is documented in the Prune.swift source on the docs_url page. With the default entries it removes only the OCI and IPSW caches, not local VMs."
 
-# unconfirmed: https://tart.run/
 [[rule]]
 id = "tart-vms"
 name = "Tart virtual machines"
@@ -137,8 +152,12 @@ ecosystem = "containers"
 safety = "dangerous"
 paths = ["~/.tart/vms"]
 command_only = true
-enabled = false
 restore = "Each folder is a VM with its disk. Remove one with tart delete <name>; dclean only reports the folder."
+[rule.disposition]
+source = "https://tart.run/faq/"
+platform = "macOS"
+checked = "The page says that Tart stores the local images that you can run in ~/.tart/vms/."
+clean = "Report only: each folder holds a VM and its disk; remove one with tart delete."
 
 [[rule]]
 id = "virtualbox-vms"
@@ -148,8 +167,12 @@ safety = "dangerous"
 paths = ["~/VirtualBox VMs"]
 docs_url = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
 command_only = true
-enabled = false
 restore = "The default machine folder holds VM settings, disks, and snapshots. dclean only reports the folder. Manage individual VMs in VirtualBox."
+[rule.disposition]
+source = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
+platform = "macOS and Linux"
+checked = "The page names $HOME/VirtualBox VMs as the common folder for all virtual machines on Linux and macOS. Each machine folder holds the settings file, the disk images, logs, and snapshots."
+clean = "Report only: the folder holds VM disks and snapshots; manage each VM in VirtualBox."
 
 [[rule]]
 id = "vmware-fusion-vms"
@@ -162,8 +185,12 @@ paths = [
 ]
 docs_url = "https://knowledge.broadcom.com/external/article/344570"
 command_only = true
-enabled = false
 restore = "Each bundle holds a VM's settings and disks. dclean only reports the bundle. Manage the VM in VMware Fusion."
+[rule.disposition]
+source = "https://knowledge.broadcom.com/external/article/344570"
+platform = "macOS"
+checked = "The Broadcom article names ~/Documents/Virtual Machines, or Virtual Machines.localized, as the folder of the .vmwarevm bundles."
+clean = "Report only: each bundle holds a VM and its disks; manage the VM in VMware Fusion."
 
 [[rule]]
 id = "parallels-vms"
@@ -173,8 +200,12 @@ safety = "dangerous"
 paths = ["~/Parallels/*.pvm"]
 docs_url = "https://kb.parallels.com/en/10109"
 command_only = true
-enabled = false
 restore = "Each bundle holds a Parallels VM and its disks. dclean only reports the bundle. Manage the VM in Parallels Desktop."
+[rule.disposition]
+source = "https://kb.parallels.com/en/10109"
+platform = "macOS"
+checked = "The article says that the default location of virtual machines is ~/Parallels since Parallels Desktop 12."
+clean = "Report only: each .pvm bundle holds a VM and its disks; manage the VM in Parallels Desktop."
 
 [[rule]]
 id = "libvirt-images"
@@ -184,8 +215,12 @@ safety = "dangerous"
 paths = ["/var/lib/libvirt/images", "~/.local/share/libvirt/images"]
 docs_url = "https://ubuntu.com/server/docs/how-to/virtualisation/libvirt/"
 command_only = true
-enabled = false
 restore = "These are the default storage pools for the system and user libvirt sessions. dclean only reports the folders. Manage disks through libvirt."
+[rule.disposition]
+source = "https://ubuntu.com/server/docs/how-to/virtualisation/libvirt/"
+platform = "Linux"
+checked = "The page names /var/lib/libvirt/images/ as the default storage pool of qemu:///system and ~/.local/share/libvirt/images/ as the one of qemu:///session."
+clean = "Report only: the folders hold VM disk images; manage them through libvirt."
 
 [[rule]]
 id = "incus-data"
@@ -195,8 +230,12 @@ safety = "dangerous"
 paths = ["/var/lib/incus"]
 docs_url = "https://linuxcontainers.org/incus/docs/main/backup/"
 command_only = true
-enabled = false
 restore = "The folder holds the Incus database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+[rule.disposition]
+source = "https://linuxcontainers.org/incus/docs/main/backup/"
+platform = "Linux"
+checked = "The page says that /var/lib/incus holds the local storage, the Incus database, and the configuration."
+clean = "Report only: the folder holds the Incus database and instance data; manage instances with Incus."
 
 [[rule]]
 id = "lxd-data"
@@ -206,8 +245,12 @@ safety = "dangerous"
 paths = ["/var/snap/lxd/common/lxd", "/var/lib/lxd"]
 docs_url = "https://canonical.com/lxd/docs/latest/backup/"
 command_only = true
-enabled = false
 restore = "The folder holds the LXD database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+[rule.disposition]
+source = "https://canonical.com/lxd/docs/latest/backup/"
+platform = "Linux"
+checked = "The page names /var/snap/lxd/common/lxd for snap users and /var/lib/lxd otherwise. Each holds the local storage, the LXD database, and the configuration."
+clean = "Report only: the folder holds the LXD database and instance data; manage instances with LXD."
 
 [[rule]]
 id = "finch-vm"
@@ -217,5 +260,9 @@ safety = "dangerous"
 paths = ["/Applications/Finch/lima/data"]
 docs_url = "https://github.com/runfinch/finch#how-to-shell-into-the-vm"
 command_only = true
-enabled = false
 restore = "The folder holds Lima state and disks for the Finch VM on macOS. dclean only reports the folder. Manage containers and images through Finch."
+[rule.disposition]
+source = "https://github.com/runfinch/finch#how-to-shell-into-the-vm"
+platform = "macOS"
+checked = "The README sets LIMA_HOME=/Applications/Finch/lima/data to reach the Finch VM on macOS, so the folder is the Lima home of the Finch VM."
+clean = "Report only: the folder holds the Finch VM disk; manage containers and images through Finch."

@@ -4,17 +4,20 @@
 # docs/research/cleanup-targets.md. They name cache subfolders only. Never add a rule
 # for sessions, transcripts, memory, settings, credentials, or a state database.
 
-# unconfirmed: https://pytorch.org/docs/stable/hub.html
 [[rule]]
 id = "torch-hub"
 name = "PyTorch hub cache"
 ecosystem = "ai"
 safety = "caution"
 paths = ["~/.cache/torch"]
-enabled = false
 restore = "Models download again on next use. Some are many GB."
 
-# unconfirmed: https://ollama.com/
+[rule.disposition]
+source = "https://docs.pytorch.org/docs/stable/hub.html"
+platform = "macOS and Linux"
+checked = "~/.cache/torch: the page says the hub folder is $TORCH_HOME/hub, and $TORCH_HOME defaults to $XDG_CACHE_HOME/torch, which is ~/.cache/torch. Downloaded weights go to its checkpoints subfolder."
+clean = "dclean moves the folder to the trash: the page calls it the cache of downloaded models, which download again on the next load."
+
 [[rule]]
 id = "ollama-models"
 name = "Ollama models"
@@ -22,10 +25,14 @@ ecosystem = "ai"
 safety = "caution"
 paths = ["~/.ollama/models", "/usr/share/ollama/.ollama/models"]
 command_only = true
-enabled = false
 restore = "Remove one model with ollama rm <model>; models share blobs, so dclean only reports the folder."
 
-# unconfirmed: https://lmstudio.ai/docs
+[rule.disposition]
+source = "https://docs.ollama.com/faq"
+platform = "macOS and Linux"
+checked = "The FAQ names ~/.ollama/models on macOS and /usr/share/ollama/.ollama/models on Linux as the folders where Ollama stores models."
+clean = "Report only: the folder holds installed models that share blobs; remove one model with `ollama rm`."
+
 [[rule]]
 id = "lmstudio-models"
 name = "LM Studio models"
@@ -33,18 +40,27 @@ ecosystem = "ai"
 safety = "caution"
 paths = ["~/.lmstudio/models"]
 command_only = true
-enabled = false
 restore = "Delete models in the LM Studio app; dclean only reports the folder."
 
-# unconfirmed: https://docs.continue.dev/
+[rule.disposition]
+source = "https://lmstudio.ai/docs/app/advanced/import-model"
+platform = "macOS and Linux"
+checked = "The page shows ~/.lmstudio/models as the expected models folder, with one subfolder for each publisher and model."
+clean = "Report only: the folder holds downloaded and imported models; delete a model in the LM Studio app."
+
 [[rule]]
 id = "continue-index"
 name = "Continue index and logs"
 ecosystem = "ai"
 safety = "safe"
-paths = ["~/.continue/index", "~/.continue/logs", "~/.continue/dev_data"]
-enabled = false
+paths = ["~/.continue/index", "~/.continue/logs"]
 restore = "Continue indexes the code again. Sessions and config stay."
+
+[rule.disposition]
+source = "https://docs.continue.dev/reference/deprecated-codebase"
+platform = "macOS and Linux"
+checked = "The page says Continue stores the codebase embeddings in ~/.continue/index, and https://docs.continue.dev/troubleshooting names ~/.continue/logs/core.log as the plugin log. dclean dropped ~/.continue/dev_data: the docs call it collected development data, not a cache."
+clean = "dclean moves the folders to the trash: the index is rebuilt when the editor window reloads, and the logs are written again."
 
 # confirmed: https://code.claude.com/docs/en/claude-directory
 [[rule]]
@@ -63,17 +79,20 @@ paths = [
 ]
 restore = "Claude Code writes these again. Transcripts, memory, plugins, and settings stay."
 
-# unconfirmed: https://code.claude.com/docs/en/troubleshoot-install
 [[rule]]
 id = "claude-code-downloads"
 name = "Claude Code staged downloads"
 ecosystem = "ai"
 safety = "safe"
 paths = ["~/.cache/claude"]
-enabled = false
 restore = "The next update downloads the new version again."
 
-# unconfirmed: https://github.com/anthropics/claude-code/issues/25753
+[rule.disposition]
+source = "https://code.claude.com/docs/en/troubleshoot-install"
+platform = "macOS and Linux"
+checked = "The page lists ~/.cache/claude as the folder of staged downloads of the native installer."
+clean = "dclean moves the folder to the trash: it holds staged downloads that the next update downloads again."
+
 [[rule]]
 id = "claude-code-versions"
 name = "Claude Code old versions"
@@ -81,26 +100,29 @@ ecosystem = "ai"
 safety = "caution"
 paths = ["~/.local/share/claude/versions/*"]
 keep_newest = 1
-enabled = false
-restore = "dclean keeps the newest version. If you pinned an older version, install it again with claude install <version>."
+command_only = true
+restore = "dclean only reports the older versions. Remove one that no launcher or running session uses by hand; install a version again with claude install <version>."
 
-# unconfirmed: https://github.com/anthropics/claude-code/issues/47039
+[rule.disposition]
+source = "https://code.claude.com/docs/en/troubleshoot-install"
+platform = "macOS and Linux"
+checked = "The page says ~/.local/share/claude holds each version that the native installer downloads, and that ~/.local/bin/claude is a symlink into ~/.local/share/claude/versions/."
+clean = "Report only: keep_newest keeps the newest folder by mtime, but the ~/.local/bin/claude symlink or a running session can use an older version, so a cleanup could move a binary in use to the trash."
+
 [[rule]]
 id = "claude-desktop-cache"
-name = "Claude Desktop caches and logs"
+name = "Claude Desktop logs"
 ecosystem = "ai"
 safety = "safe"
-paths = [
-  "~/Library/Application Support/Claude/Cache",
-  "~/Library/Application Support/Claude/Code Cache",
-  "~/Library/Application Support/Claude/GPUCache",
-  "~/Library/Logs/Claude",
-  "~/Library/Caches/com.anthropic.claudefordesktop.ShipIt",
-]
-enabled = false
-restore = "Quit Claude Desktop first. It writes the caches again on the next start."
+paths = ["~/Library/Logs/Claude"]
+restore = "Quit Claude Desktop first. It writes new logs on the next start."
 
-# unconfirmed: https://github.com/anthropics/claude-code/issues/65577
+[rule.disposition]
+source = "https://modelcontextprotocol.io/docs/tools/debugging"
+platform = "macOS"
+checked = "The page names ~/Library/Logs/Claude as the Claude Desktop log folder on macOS. No official page names the Cache, Code Cache, GPUCache, or ShipIt folders, so dclean dropped them."
+clean = "dclean moves the folder to the trash: it holds logs of server connections, errors, and messages, which Claude Desktop writes again."
+
 [[rule]]
 id = "claude-desktop-vm"
 name = "Claude Desktop agent VM"
@@ -110,7 +132,9 @@ paths = ["~/Library/Application Support/Claude/vm_bundles"]
 enabled = false
 restore = "Quit Claude Desktop first. It downloads the VM again (about 10 GB) and loses the local data of Cowork sessions."
 
-# unconfirmed: https://github.com/openai/codex/issues/28224
+[rule.disposition]
+off_reason = "not verified: no official page names ~/Library/Application Support/Claude/vm_bundles; only GitHub issues and third-party posts do. The folder also holds Cowork session data."
+
 [[rule]]
 id = "codex-logs"
 name = "Codex log database"
@@ -120,7 +144,9 @@ paths = ["~/.codex/logs_*.sqlite*"]
 enabled = false
 restore = "Quit Codex first. Codex creates a new log database. It holds diagnostics, not conversations."
 
-# unconfirmed: https://github.com/openai/codex/issues/34061
+[rule.disposition]
+off_reason = "not verified: no official page names ~/.codex/logs_*.sqlite. The Codex source names the file logs_2.sqlite, but its folder depends on sqlite_home and a separate logs home, so the default path is not confirmed."
+
 [[rule]]
 id = "codex-temp"
 name = "Codex temporary folders and runtime"
@@ -130,7 +156,9 @@ paths = ["~/.codex/.tmp/git-*", "~/.cache/codex-primary-runtime"]
 enabled = false
 restore = "Codex creates the temporary folders again and downloads its runtime on the next start."
 
-# unconfirmed: https://forum.cursor.com/t/workaround-for-100-cpu-bug-in-cursor-cli/142971
+[rule.disposition]
+off_reason = "not verified: no official page names ~/.codex/.tmp/git-* or ~/.cache/codex-primary-runtime."
+
 [[rule]]
 id = "cursor-agent-versions"
 name = "Cursor CLI old versions"
@@ -138,10 +166,15 @@ ecosystem = "ai"
 safety = "caution"
 paths = ["~/.local/share/cursor-agent/versions/*"]
 keep_newest = 1
-enabled = false
-restore = "dclean keeps the newest version. The Cursor CLI downloads a version again on update."
+command_only = true
+restore = "dclean only reports the older versions. Remove one that no launcher or running session uses by hand; the Cursor CLI downloads a version again on update."
 
-# unconfirmed: https://forum.cursor.com/t/cursor-storage-has-grown-to-125gb-on-my-mac-how-can-i-safely-reduce-it-without-losing-history-context/172127
+[rule.disposition]
+source = "https://cursor.com/install"
+platform = "macOS and Linux"
+checked = "The official install script for Linux and macOS extracts each CLI version into ~/.local/share/cursor-agent/versions/<version> and links ~/.local/bin/agent and ~/.local/bin/cursor-agent to it."
+clean = "Report only: keep_newest keeps the newest folder by mtime, but the ~/.local/bin/agent symlink or a running session can use an older version, so a cleanup could move a binary in use to the trash."
+
 [[rule]]
 id = "cursor-state-backup"
 name = "Cursor state backup"
@@ -154,7 +187,9 @@ paths = [
 enabled = false
 restore = "Quit Cursor first. Cursor writes a new backup. To shrink the main database, run GC Agent KV Blobs or Delete Old Chats in Cursor."
 
-# unconfirmed: https://docs.windsurf.com/troubleshooting/windsurf-common-issues
+[rule.disposition]
+off_reason = "not verified: no official Cursor page names state.vscdb.backup; only a forum post does."
+
 [[rule]]
 id = "codeium-language-servers"
 name = "Windsurf and Codeium old language servers"
@@ -164,6 +199,9 @@ paths = ["~/.codeium/bin/*"]
 keep_newest = 1
 enabled = false
 restore = "dclean keeps the newest language server. The editor downloads it again when needed."
+
+[rule.disposition]
+off_reason = "not verified: the Windsurf troubleshooting page names only ~/.codeium/windsurf/cascade, not ~/.codeium/bin."
 
 # confirmed: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference
 [[rule]]
@@ -183,7 +221,6 @@ safety = "caution"
 paths = ["~/.gemini/tmp/*/checkpoints"]
 restore = "Checkpoints do not come back: /restore cannot undo old file changes. Chats stay."
 
-# unconfirmed: https://ampcode.com/docs/cli/settings
 [[rule]]
 id = "amp-cache"
 name = "Amp cache and logs"
@@ -193,27 +230,38 @@ paths = ["~/.cache/amp"]
 enabled = false
 restore = "Amp writes the cache and the log again. Threads and settings stay."
 
-# unconfirmed: https://docs.opencode.ai/docs/troubleshooting
+[rule.disposition]
+off_reason = "not verified: the Amp manual and settings pages do not name ~/.cache/amp; only third-party pages do."
+
 [[rule]]
 id = "opencode-cache"
 name = "OpenCode cache and logs"
 ecosystem = "ai"
 safety = "safe"
 paths = ["~/.cache/opencode", "~/.local/share/opencode/log"]
-enabled = false
 restore = "OpenCode installs its packages again and writes new logs. Sessions stay."
 
-# unconfirmed: https://github.com/anomalyco/opencode/issues/22110
+[rule.disposition]
+source = "https://opencode.ai/v1/docs/troubleshooting/"
+platform = "macOS and Linux"
+checked = "The page names ~/.local/share/opencode/log as the folder of CLI and server logs on macOS and Linux, and ~/.cache/opencode as the cache of provider packages that OpenCode installs as needed."
+clean = "dclean moves the folders to the trash: the page says to clear the cache so OpenCode can rebuild it, and the logs are written again."
+
 [[rule]]
 id = "opencode-snapshots"
 name = "OpenCode undo snapshots"
 ecosystem = "ai"
 safety = "caution"
 paths = ["~/.local/share/opencode/snapshot"]
-enabled = false
-restore = "Quit OpenCode first. Undo and revert of old sessions stop working. Sessions stay."
+command_only = true
+restore = "dclean only reports the folder. If you delete it, quit OpenCode first; undo and revert of old sessions stop working. Sessions stay."
 
-# unconfirmed: https://docs.cline.bot/features/checkpoints
+[rule.disposition]
+source = "https://opencode.ai/v1/docs/troubleshooting/"
+platform = "macOS and Linux"
+checked = "The page lists snapshot/ in ~/.local/share/opencode as the project snapshots used for undo."
+clean = "Report only: the folder holds undo state of sessions, not a cache, and no official page documents a clean."
+
 [[rule]]
 id = "agent-extension-checkpoints"
 name = "Cline, Roo Code, and Kilo Code checkpoints"
@@ -230,7 +278,9 @@ paths = [
 enabled = false
 restore = "Quit the editor first. Restore of old checkpoints stops working. Task history stays."
 
-# unconfirmed: https://aider.chat/docs/repomap.html
+[rule.disposition]
+off_reason = "not verified: the Cline checkpoints page names a shadow Git repository but no folder, and no official page names the Roo Code or Kilo Code paths. The checkpoints are also restore state, not a cache."
+
 [[rule]]
 id = "aider-tags-cache"
 name = "Aider repo map cache"
@@ -238,8 +288,13 @@ ecosystem = "ai"
 safety = "safe"
 markers = [".git"]
 dirs = [".aider.tags.cache.v3", ".aider.tags.cache.v4"]
-enabled = false
 restore = "Aider builds the repo map again on the next start. Chat history stays."
+
+[rule.disposition]
+source = "https://github.com/Aider-AI/aider/blob/main/aider/repomap.py"
+platform = "macOS and Linux"
+checked = "The Aider source names the tags cache folder .aider.tags.cache.v3, or .aider.tags.cache.v4 with the tree-sitter language pack, in the root of the repo."
+clean = "dclean moves the folder to the trash: the source deletes and rebuilds the same folder itself when the cache fails."
 
 # confirmed: https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/troubleshooting-q-logs.html
 [[rule]]
@@ -250,12 +305,16 @@ safety = "safe"
 paths = ["/private/var/folders/*/*/T/qlog", "/private/tmp/qlog", "/tmp/qlog"]
 restore = "The CLI writes new logs."
 
-# unconfirmed: https://docs.npmjs.com/cli/commands/npx
 [[rule]]
 id = "npx-cache"
 name = "npx packages (MCP servers)"
 ecosystem = "ai"
 safety = "safe"
 paths = ["~/.npm/_npx"]
-enabled = false
 restore = "npx downloads a package again the next time an MCP server or a command starts it."
+
+[rule.disposition]
+source = "https://github.com/npm/cli/blob/latest/workspaces/config/lib/definitions/definitions.js"
+platform = "macOS and Linux"
+checked = "The npm config source sets the cache default to ~/.npm on POSIX and the npx cache to the _npx folder in it. The npx docs say npx installs packages to a folder in the npm cache."
+clean = "dclean moves the folder to the trash: it holds packages that npx downloads again; `npm cache npx rm` removes the same entries."

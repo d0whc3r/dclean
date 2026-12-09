@@ -89,6 +89,10 @@ pub struct Candidate {
     /// The rule cleans only with its command: [`clean`] refuses this candidate.
     #[serde(default)]
     pub command_only: bool,
+    /// The rule only reports this match ([`Rule::reports_only`]): it stays out of the cleanable
+    /// totals, and [`clean`] and [`run_clean_cmd`] refuse it.
+    #[serde(default)]
+    pub report_only: bool,
     /// Project artifact: Git-tracked files in it, or a build or install that uses it. Xcode entry:
     /// its version or archive identity, and whether dclean keeps it.
     #[serde(default)]
@@ -128,6 +132,7 @@ impl Candidate {
             marker: None,
             node: None,
             command_only: rule.command_only,
+            report_only: rule.reports_only(),
             guard: None,
         })
     }
@@ -140,6 +145,11 @@ impl Candidate {
             _ if self.rule_id == PRUNABLE_RULE => Some(worktree::prune_text(&self.path)),
             _ => rule?.clean_cmd.clone(),
         }
+    }
+
+    /// The bytes that a cleanup of this candidate can free: [`cleanable_bytes`].
+    pub fn cleanable_bytes(&self) -> u64 {
+        cleanable_bytes(self.size, self.report_only)
     }
 
     pub fn set_measure(&mut self, m: Measure) {
@@ -304,6 +314,12 @@ fn verify(candidate: &Candidate) -> Result<(), Error> {
     Ok(())
 }
 
+/// The bytes that a cleanup of a candidate of `size` can free: 0 for a match that its rule only
+/// reports ([`Rule::reports_only`]).
+pub fn cleanable_bytes(size: u64, report_only: bool) -> u64 {
+    if report_only { 0 } else { size }
+}
+
 /// Moves `path` to the Trash, one move at a time: on macOS two Finder moves at the
 /// same time can fail with error -47 ("in use").
 pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
@@ -317,6 +333,13 @@ pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
 /// Removes the candidate folder or file. Never follows symlinks. Refuses a candidate of a
 /// command-only rule.
 pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
+    if candidate.report_only {
+        return Err(Error::Other(format!(
+            "{}: the rule {} only reports this folder",
+            candidate.path.display(),
+            candidate.rule_id
+        )));
+    }
     if candidate.command_only {
         return Err(Error::Other(format!(
             "{}: the rule {} cleans only with its command",
@@ -564,18 +587,23 @@ mod tests {
     }
 
     #[test]
-    fn virtualization_data_is_report_only() {
+    fn rules_report_only_virtualization_data_and_cli_versions_are_never_cleaned() {
         let dir = std::env::temp_dir().join(format!("dclean-vm-report-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        for id in VIRTUALIZATION_RULE_IDS {
+        // The old versions of a CLI: its launcher symlink or a running session can use one.
+        let versions = ["claude-code-versions", "cursor-agent-versions"];
+        for id in VIRTUALIZATION_RULE_IDS.into_iter().chain(versions) {
             let rule = rule(id);
-            assert!(!rule.enabled, "{id}");
-            assert_eq!(rule.safety, Safety::Dangerous, "{id}");
-            assert!(rule.clean_cmd.is_none(), "{id}");
-            let candidate = Candidate::new(dir.clone(), 0, &rule, None).unwrap();
+            if !versions.contains(&id) {
+                assert_eq!(rule.safety, Safety::Dangerous, "{id}");
+            }
+            assert!(rule.reports_only(), "{id}");
+            let candidate = Candidate::new(dir.clone(), 4096, &rule, None).unwrap();
+            assert!(candidate.report_only, "{id}");
+            assert_eq!(candidate.cleanable_bytes(), 0, "{id}");
             for method in [Method::Trash, Method::Delete] {
                 let error = clean(&candidate, method).unwrap_err();
-                assert!(error.to_string().contains("cleans only with its command"));
+                assert!(error.to_string().contains("only reports"), "{error}");
             }
             assert!(dir.is_dir(), "{id}");
         }

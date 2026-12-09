@@ -625,29 +625,32 @@ impl Model {
         self.selected[self.tab.index()] = sel.min(n.saturating_sub(1));
     }
 
-    /// The marked candidates of the current tab, or the selected one when none is marked. For a
-    /// group, the items that a bulk selection takes.
+    /// The candidates that a cleanup acts on: the marked candidates of the current tab, or the
+    /// selected one when none is marked, and for a group the items that a bulk selection takes.
+    /// A match that its rule only reports is never a target.
     pub fn targets(&self) -> Vec<&Candidate> {
         let list = self.list();
-        let marked: Vec<&Candidate> = list
+        let mut targets: Vec<&Candidate> = list
             .iter()
             .filter(|c| self.marked.contains(&c.path))
             .collect();
-        if !marked.is_empty() {
-            return marked;
-        }
-        if self.is_grouped_cleanup() {
-            return match self.current_cleanup_row() {
-                Some(CleanupRow::Group { indices, .. }) => indices
-                    .into_iter()
-                    .map(|i| &list[i])
-                    .filter(|c| c.bulk_selectable())
-                    .collect(),
-                Some(CleanupRow::Item(i)) => vec![&list[i]],
-                None => Vec::new(),
+        if targets.is_empty() {
+            targets = if self.is_grouped_cleanup() {
+                match self.current_cleanup_row() {
+                    Some(CleanupRow::Group { indices, .. }) => indices
+                        .into_iter()
+                        .map(|i| &list[i])
+                        .filter(|c| c.bulk_selectable())
+                        .collect(),
+                    Some(CleanupRow::Item(i)) => vec![&list[i]],
+                    None => Vec::new(),
+                }
+            } else {
+                self.current().map(|i| &list[i]).into_iter().collect()
             };
         }
-        self.current().map(|i| &list[i]).into_iter().collect()
+        targets.retain(|c| !c.report_only);
+        targets
     }
 
     fn is_stale(&self, candidate: &Candidate) -> bool {
@@ -684,7 +687,7 @@ impl Model {
             .as_deref()
             .unwrap_or_default()
             .iter()
-            .map(|c| c.size)
+            .map(Candidate::cleanable_bytes)
             .sum();
         artifacts.saturating_add(caches).saturating_add(trash)
     }
@@ -1225,6 +1228,14 @@ impl Model {
             return;
         }
         let mut targets = self.targets();
+        let report_only = self
+            .current()
+            .and_then(|i| self.list().get(i))
+            .is_some_and(|c| c.report_only);
+        if targets.is_empty() && report_only {
+            self.message = Some("report only: dclean never cleans this folder".into());
+            return;
+        }
         if action == JobAction::Command {
             targets.retain(|c| c.clean_cmd.is_some());
             if targets.is_empty() {
@@ -1546,7 +1557,8 @@ impl Model {
             Loaded::Candidates(c) => {
                 self.candidates = c;
                 if let Some(summary) = &mut self.summary {
-                    summary.cleanable_bytes = self.candidates.iter().map(|c| c.size).sum();
+                    summary.cleanable_bytes =
+                        self.candidates.iter().map(Candidate::cleanable_bytes).sum();
                     summary.candidates = self.candidates.len() as u64;
                 }
             }
@@ -1629,6 +1641,7 @@ pub(crate) mod tests {
             clean_cmd: cmd.map(Into::into),
             docs_url: None,
             restore: "npm install".into(),
+            report_only: false,
             project: None,
             guard: None,
         }
@@ -1685,9 +1698,12 @@ pub(crate) mod tests {
             command_only: false,
             origin: RuleOrigin::Builtin,
             file: None,
+            report_only: false,
+            disposition: None,
             found_bytes: 0,
             found_count: 0,
-            not_evaluated: None,
+            state: dclean_app::RuleState::NoMatch,
+            state_reason: "the last scan found no match".into(),
         }
     }
 
@@ -2304,6 +2320,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rules_report_only_tui_offers_no_cleanup_and_counts_no_cleanable_bytes() {
+        let mut m = scanned();
+        let mut vm = candidate("/home/u/VirtualBox VMs", "VirtualBox", 40 << 30, None);
+        vm.report_only = true;
+        m.update(Action::Loaded(Loaded::Caches(vec![vm])));
+        assert_eq!(
+            m.reclaimable_bytes(),
+            10 << 30,
+            "the VM disk is not cleanable"
+        );
+        m.update(Action::Tab(Tab::Caches));
+        press(&mut m, " ");
+        assert!(m.targets().is_empty());
+        assert!(press(&mut m, "d").is_empty());
+        assert!(m.confirm.is_none());
+        assert_eq!(
+            m.message.as_deref(),
+            Some("report only: dclean never cleans this folder")
+        );
+    }
+
+    #[test]
     fn state_updated_refreshes_overview_totals_without_resetting_caches_or_selection() {
         let mut m = scanned();
         m.update(Action::Loaded(Loaded::Caches(vec![candidate(
@@ -2393,6 +2431,7 @@ pub(crate) mod tests {
             clean_cmd: None,
             docs_url: None,
             restore: "next build".into(),
+            report_only: false,
             project: Some("/home/u/code/dclean".into()),
             guard: None,
         });
