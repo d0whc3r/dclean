@@ -3,6 +3,7 @@ mod config;
 mod containers;
 mod duplicates;
 mod guard;
+mod items;
 mod measure;
 mod project;
 mod rules;
@@ -30,6 +31,10 @@ pub use duplicates::{
     DuplicatesReport, HardLinkSet, HashCache, find_duplicates, verify_duplicate,
 };
 pub use guard::{Guard, XcodeArchive, artifact_guard, set_guards};
+pub use items::{
+    ItemField, ItemFormat, ItemRemoval, ItemRow, ItemTable, item_removal, item_removal_all,
+    item_table, list_rows,
+};
 pub use measure::{
     Measure, MeasureFn, RunError, SizeNote, local_snapshots, measure, measure_paths, measure_with,
     mount_point, run_with_timeout,

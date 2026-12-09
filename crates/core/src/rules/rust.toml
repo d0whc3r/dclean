@@ -50,12 +50,20 @@ safety = "caution"
 paths = ["~/.rustup/toolchains"]
 command_only = true
 restore = "Remove one toolchain with rustup toolchain uninstall <name>; dclean only reports the folder."
+manual_cmd = "rustup toolchain uninstall <toolchain>"
 
 [rule.disposition]
 source = "https://github.com/rust-lang/rustup/blob/main/src/config.rs"
 platform = "macOS and Linux"
 checked = "The rustup source sets toolchains_dir to $RUSTUP_HOME/toolchains, and the rustup book (https://rust-lang.github.io/rustup/environment-variables.html) gives ~/.rustup as the default RUSTUP_HOME, where rustup stores the installed toolchains."
 clean = "Report only: the folder holds installed toolchains. Remove one with `rustup toolchain uninstall <name>`."
+manual = "https://rust-lang.github.io/rustup/examples.html"
+
+[[rule.items]]
+name = "toolchain"
+list = "rustup toolchain list --quiet"
+remove = "rustup toolchain uninstall <toolchain>"
+source = "https://github.com/rust-lang/rustup/blob/main/src/cli/common.rs"
 
 [[rule]]
 id = "sccache"

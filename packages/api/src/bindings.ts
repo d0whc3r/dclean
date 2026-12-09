@@ -10,6 +10,7 @@ export const commands = {
 	startScan: (root: string | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("start_scan", { root }, options)),
 	cancelScan: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_scan", undefined, options)),
 	listChildren: (node: number, options?: InvokeOptions) => typedError<TreeEntry[], AppError>(__TAURI_INVOKE("list_children", { node }, options)),
+	listFolder: (path: string, options?: InvokeOptions) => typedError<FolderEntry[], AppError>(__TAURI_INVOKE("list_folder", { path }, options)),
 	nodePath: (node: number, options?: InvokeOptions) => typedError<PathCrumb[], AppError>(__TAURI_INVOKE("node_path", { node }, options)),
 	entryAt: (path: string, options?: InvokeOptions) => typedError<TreeEntry, AppError>(__TAURI_INVOKE("entry_at", { path }, options)),
 	listCandidates: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_candidates", undefined, options)),
@@ -22,6 +23,9 @@ export const commands = {
 	checkWorktreePrs: (options?: InvokeOptions) => typedError<Worktree[], AppError>(__TAURI_INVOKE("check_worktree_prs", undefined, options)),
 	cleanWorktrees: (paths: string[], deleteBranch: boolean, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean_worktrees", { paths, deleteBranch }, options)),
 	startJobs: (items: JobRequest[], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("start_jobs", { items }, options)),
+	listItems: (path: string, options?: InvokeOptions) => typedError<ItemList[], AppError>(__TAURI_INVOKE("list_items", { path }, options)),
+	removeItems: (path: string, table: string, rows: string[][], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("remove_items", { path, table, rows }, options)),
+	removeAllItems: (path: string, table: string, options?: InvokeOptions) => typedError<Job, AppError>(__TAURI_INVOKE("remove_all_items", { path, table }, options)),
 	listJobs: (options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("list_jobs", undefined, options)),
 	cancelJob: (id: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("cancel_job", { id }, options)),
 	listApps: (options?: InvokeOptions) => typedError<InstalledApp[], AppError>(__TAURI_INVOKE("list_apps", undefined, options)),
@@ -289,6 +293,13 @@ export type Candidate = {
 	clean_cmd?: string | null,
 	/**  The official page of the tool that documents `clean_cmd`. */
 	docs_url?: string | null,
+	/**  The command of the tool that removes one item, such as `limactl delete <instance>`. */
+	manual_cmd?: string | null,
+	/**
+	 *  The `[[rule.items]]` tables of the rule: `list_items` gives their rows, and `remove_item`
+	 *  removes one row.
+	 */
+	items: ItemTable[],
 	restore: string,
 	/**
 	 *  The rule only reports this match: it offers no cleanup, and its bytes stay out of the
@@ -425,6 +436,8 @@ export type Disposition = {
 	 *  the move of a regenerable folder to the trash, or why dclean only reports the folder.
 	 */
 	clean?: string | null,
+	/**  The official page of the tool that documents `manual_cmd`. */
+	manual?: string | null,
 	/**  Why the rule ships off, for example "not verified: no official page names the path". */
 	off_reason?: string | null,
 };
@@ -598,6 +611,15 @@ export type Folder = {
 	readable: boolean,
 };
 
+/**  A child of a folder that `list_folder` read from disk. */
+export type FolderEntry = {
+	name: string,
+	path: string,
+	/**  Disk usage in bytes, each hard-linked file once. */
+	size: number,
+	is_dir: boolean,
+};
+
 /**  The sub-folders of `path`, sorted by name. */
 export type FolderList = {
 	path: string,
@@ -739,6 +761,76 @@ export type InstalledApp = {
 	scope: Scope,
 };
 
+/**
+ *  One row of an [`ItemList`]: the values of the placeholders (for subfolders, the path below
+ *  the cache), an optional label, and the size of a subfolder.
+ */
+export type ItemEntry = {
+	values: string[],
+	label?: string | null,
+	size?: number | null,
+};
+
+/**  Where a value comes from: a 1-based column of a `table` row, or a JSON pointer in a `json` row. */
+export type ItemField = number | string;
+
+/**  How the output of `list` gives the rows, or that the rows are entries of the rule path. */
+export type ItemFormat = 
+/**  One row per line: the trimmed line is the value of the one placeholder. */
+"lines" | 
+/**  One row per line, in columns split by `separator` (default: runs of spaces and tabs). */
+"table" | 
+/**  A JSON document: the array at `rows` holds one object per row. */
+"json" | 
+/**  The entries of the rule path at `depth`; a removal moves the entry to the Trash. */
+"subfolders";
+
+/**  The rows of one `[[rule.items]]` table of a cache, from `list_items`. */
+export type ItemList = {
+	/**  The kind of item, such as `machine`; `remove_item` takes it as `table`. */
+	name: string,
+	format: ItemFormat,
+	/**  The placeholders of `remove`, in the order of the `values` of each row. */
+	fields: string[],
+	/**  The command that removes one row; null for subfolders, which go to the Trash. */
+	remove?: string | null,
+	rows: ItemEntry[],
+	/**  Why the list failed; the table then has no rows. */
+	error?: string | null,
+};
+
+/**  One `[[rule.items]]` table: the items of one kind, and how to list and remove one. */
+export type ItemTable = {
+	/**  The kind of item, in the singular, such as `machine`: "Remove one machine…". */
+	name: string,
+	format?: ItemFormat,
+	/**  The `sh` command that prints the items, run in the home folder. */
+	list?: string | null,
+	/**  The `sh` command that removes one item, with a `<placeholder>` for each field. */
+	remove?: string | null,
+	/**
+	 *  The official `sh` command that removes every item of this kind at once, without
+	 *  placeholders, such as `{engine} image prune --all --force`.
+	 */
+	remove_all?: string | null,
+	/**  The source of the value of each placeholder of `remove`. */
+	fields?: { [key in string]: ItemField },
+	/**  The source of a text shown next to the values, such as the name of a simulator. */
+	label?: ItemField | null,
+	/**  `table`: the header lines to skip. */
+	skip?: number,
+	/**  `table`: the column separator, such as `,`. */
+	separator?: string | null,
+	/**  `json`: the JSON pointer of the array of rows; the root when unset. */
+	rows?: string | null,
+	/**  `subfolders`: the depth of the entries below the rule path, 1 by default. */
+	depth?: number | null,
+	/**  `subfolders`: the entry names that are never offered. */
+	exclude?: string[],
+	/**  The official page that documents the list and the removal, or the layout of the folder. */
+	source?: string | null,
+};
+
 export type Job = {
 	id: number,
 	path: string,
@@ -759,7 +851,9 @@ export type JobAction = "trash" | "delete" |
 /**  Empties the Trash of the user. The path of the request is ignored. */
 "empty_trash" | 
 /**  Moves a member of a group of the last `find_duplicates` result to the Trash. */
-"duplicate";
+"duplicate" | 
+/**  Moves an entry that the Explorer listed (`list_children` or `list_folder`) to the Trash. */
+"entry";
 
 /**  One item of `start_jobs`. */
 export type JobRequest = {
@@ -1072,6 +1166,16 @@ export type Rule = {
 	clean_cmd?: string | null,
 	/**  The official page of the tool that documents `clean_cmd`. */
 	docs_url?: string | null,
+	/**
+	 *  The command of the tool that removes one item by hand, such as `limactl delete <instance>`.
+	 *  dclean shows it to copy and never runs it.
+	 */
+	manual_cmd?: string | null,
+	/**
+	 *  What "Remove one" offers: each table lists the items of one kind, such as the images of an
+	 *  engine, and says how to remove one. dclean lists them only when the user asks.
+	 */
+	items?: ItemTable[],
 	/**  How the content comes back after a cleanup, shown to the user. */
 	restore?: string,
 	/**  A rule file can ship a rule switched off, for example a rule proposed by an AI client. */
@@ -1206,6 +1310,13 @@ export type RuleView = {
 	paths: string[],
 	clean_cmd?: string | null,
 	docs_url?: string | null,
+	/**  The command of the tool that removes one item, such as `limactl delete <instance>`. */
+	manual_cmd?: string | null,
+	/**
+	 *  The `[[rule.items]]` tables of the rule: `list_items` gives their rows, and `remove_item`
+	 *  removes one row.
+	 */
+	items: ItemTable[],
 	restore: string,
 	enabled: boolean,
 	min_age_days: number,

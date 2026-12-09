@@ -362,6 +362,19 @@ struct RuleEnabledArgs {
 }
 
 #[derive(Deserialize)]
+struct ItemArgs {
+    path: String,
+    table: String,
+    rows: Vec<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct ItemTableArgs {
+    path: String,
+    table: String,
+}
+
+#[derive(Deserialize)]
 struct JobsArgs {
     items: Vec<JobRequest>,
 }
@@ -409,6 +422,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             reply(())
         }
         "list_children" => reply(app.list_children(args::<NodeArgs>(value)?.node)?),
+        "list_folder" => reply(app.list_folder(&args::<PathArgs>(value)?.path)?),
         "node_path" => reply(app.node_path(args::<NodeArgs>(value)?.node)?),
         "entry_at" => reply(app.entry_at(&args::<PathArgs>(value)?.path)?),
         "reveal_path" => reply(app.reveal_path(&args::<PathArgs>(value)?.path)?),
@@ -428,6 +442,15 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
             reply(app.clean_worktrees(&a.paths, a.delete_branch))
         }
         "start_jobs" => reply(app.start_jobs(args::<JobsArgs>(value)?.items)),
+        "list_items" => reply(app.list_items(&args::<PathArgs>(value)?.path)?),
+        "remove_items" => {
+            let a: ItemArgs = args(value)?;
+            reply(app.remove_items(&a.path, &a.table, a.rows))
+        }
+        "remove_all_items" => {
+            let a: ItemTableArgs = args(value)?;
+            reply(app.remove_all_items(&a.path, &a.table))
+        }
         "list_jobs" => reply(app.list_jobs()),
         "cancel_job" => reply(app.cancel_job(args::<JobIdArgs>(value)?.id)?),
         "list_apps" => reply(app.list_apps()),
@@ -625,6 +648,21 @@ mod tests {
         assert!(dir.join("rules.d/myzig.toml").is_file());
         assert!(!dir.join("rules.d/myhome.toml").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn list_folder_reads_a_folder_from_disk() {
+        let dir = std::env::temp_dir().join(format!("dclean-server-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cache/sub")).unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let path = dir.join("cache").display().to_string();
+        let listed = dispatch(&app, "list_folder", serde_json::json!({ "path": path }))
+            .ok()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(listed[0]["name"], "sub");
+        assert_eq!(listed[0]["is_dir"], true);
     }
 
     #[tokio::test]

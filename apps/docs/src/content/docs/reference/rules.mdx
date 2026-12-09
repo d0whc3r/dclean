@@ -24,6 +24,8 @@ A rule file is a TOML file with one or more `[[rule]]` tables. The built-in rule
 | `keep_newest` | integer | no | For each path, the N newest matches by modification time are not candidates, for example the installed version of a tool. A path can end in a bare `*` only with `keep_newest`. The default is `0`. |
 | `clean_cmd` | string | no | The official clean command of the tool, for example `cargo clean`. |
 | `docs_url` | string | no | The official page of the tool that documents `clean_cmd`. It must start with `https://`. The inspector opens it, and every built-in rule with a `clean_cmd` has one. |
+| `manual_cmd` | string | no | The command of the tool that removes one item, such as `limactl delete <instance>`. The Tool caches table offers it to copy. |
+| `items` | array of tables | no | What "Remove one…" in the Tool caches table offers: each `[[rule.items]]` table has `name`, `format` (`lines`, `table`, `json`, or `subfolders`), `list` and `remove` with `<placeholder>`s, an optional `remove_all` command that removes every item of the kind, `fields` (a column or a JSON pointer for each placeholder), an optional `label`, and `source`. A `subfolders` table lists the entries of the matched path and moves the chosen one to the Trash. The rule format in the repository describes each key. |
 | `restore` | string | no | How the content comes back. The UI shows it. |
 | `enabled` | boolean | no | `false` switches the rule off. The default is `true`. |
 

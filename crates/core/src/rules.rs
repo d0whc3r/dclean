@@ -46,6 +46,14 @@ pub struct Rule {
     /// The official page of the tool that documents `clean_cmd`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docs_url: Option<String>,
+    /// The command of the tool that removes one item by hand, such as `limactl delete <instance>`.
+    /// dclean shows it to copy and never runs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_cmd: Option<String>,
+    /// What "Remove one" offers: each table lists the items of one kind, such as the images of an
+    /// engine, and says how to remove one. dclean lists them only when the user asks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<crate::items::ItemTable>,
     /// How the content comes back after a cleanup, shown to the user.
     #[serde(default)]
     pub restore: String,
@@ -91,9 +99,26 @@ pub struct Disposition {
     /// the move of a regenerable folder to the trash, or why dclean only reports the folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clean: Option<String>,
+    /// The official page of the tool that documents `manual_cmd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual: Option<String>,
     /// Why the rule ships off, for example "not verified: no official page names the path".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off_reason: Option<String>,
+}
+
+/// The `<placeholder>` spans of a command, such as `<instance>` in `limactl delete <instance>`:
+/// a `<`, then letters, digits, `_`, or `-`, then `>`.
+pub(crate) fn placeholders(cmd: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    cmd.match_indices('<').filter_map(|(start, _)| {
+        let len = cmd[start + 1..].find('>')?;
+        let name = &cmd[start + 1..start + 1 + len];
+        let ok = !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        ok.then(|| start..start + len + 2)
+    })
 }
 
 fn enabled_default() -> bool {
@@ -245,19 +270,27 @@ impl Rule {
             return fail("the clean command is empty".into());
         }
         if self
-            .docs_url
+            .manual_cmd
             .as_ref()
-            .is_some_and(|u| !u.starts_with("https://"))
+            .is_some_and(|c| c.trim().is_empty())
         {
+            return fail("the manual command is empty".into());
+        }
+        for table in &self.items {
+            table
+                .validate()
+                .or_else(|why| fail(format!("items {:?}: {why}", table.name)))?;
+        }
+        let not_https = |url: Option<&String>| url.is_some_and(|u| !u.starts_with("https://"));
+        if not_https(self.docs_url.as_ref()) {
             return fail("the docs_url is not an https:// link".into());
         }
-        if self
-            .disposition
-            .as_ref()
-            .and_then(|d| d.source.as_ref())
-            .is_some_and(|u| !u.starts_with("https://"))
-        {
+        let disposition = self.disposition.as_ref();
+        if not_https(disposition.and_then(|d| d.source.as_ref())) {
             return fail("the disposition source is not an https:// link".into());
+        }
+        if not_https(disposition.and_then(|d| d.manual.as_ref())) {
+            return fail("the disposition manual page is not an https:// link".into());
         }
         Ok(())
     }
@@ -1415,6 +1448,7 @@ mod tests {
             platform: Some("macOS and Linux".into()),
             checked: Some("~/.cache/x is the default cache".into()),
             clean: Some("dclean moves the folder to the trash".into()),
+            manual: None,
             off_reason: None,
         };
         let rule = Rule {
@@ -1706,6 +1740,171 @@ enabled = false
                     "{} has a clean_cmd without docs_url",
                     rule.id
                 );
+            }
+        }
+    }
+
+    /// The rules whose tool documents a command that removes one item. dclean shows the command
+    /// and never runs it.
+    const MANUAL_CMD_RULES: [&str; 22] = [
+        "ollama-models",
+        "android-sdk",
+        "android-avd",
+        "fvm",
+        "docker-system-prune",
+        "podman",
+        "podman-machine",
+        "lima-instances",
+        "multipass",
+        "utm",
+        "virtualbox-vms",
+        "parallels-vms",
+        "incus-data",
+        "lxd-data",
+        "finch-vm",
+        "node-versions",
+        "pyenv-versions",
+        "ruby-versions",
+        "gem",
+        "rustup-toolchains",
+        "asdf",
+        "snap-revisions",
+    ];
+
+    #[test]
+    fn rules_manual_cmd_has_a_documented_page() {
+        let rules = builtin_rules();
+        for id in MANUAL_CMD_RULES {
+            let rule = rules.iter().find(|r| r.id == id).expect(id);
+            assert!(rule.manual_cmd.is_some(), "{id} has no manual_cmd");
+        }
+        for rule in rules.iter().filter(|r| r.manual_cmd.is_some()) {
+            let page = rule.disposition.as_ref().and_then(|d| d.manual.as_ref());
+            assert!(
+                page.is_some_and(|u| u.starts_with("https://")),
+                "{} has a manual_cmd without its page in disposition.manual",
+                rule.id
+            );
+        }
+    }
+
+    #[test]
+    fn rules_manual_cmd_validate_refuses_an_empty_command_and_a_page_without_https() {
+        let mut rule = builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "lima-instances")
+            .expect("lima-instances");
+        rule.validate().unwrap();
+        rule.manual_cmd = Some(" ".into());
+        assert!(rule.validate().is_err());
+        rule.manual_cmd = Some("limactl delete <instance>".into());
+        if let Some(d) = rule.disposition.as_mut() {
+            d.manual = Some("http://lima-vm.io".into());
+        }
+        assert!(
+            rule.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("manual page is not an https:// link")
+        );
+    }
+
+    /// The rules whose items tables come from the research on the official pages of their tool.
+    const ITEMS_RULES: [&str; 37] = [
+        "docker-system-prune",
+        "podman",
+        "podman-machine",
+        "lima-instances",
+        "minikube",
+        "vagrant-boxes",
+        "multipass",
+        "utm",
+        "tart-vms",
+        "virtualbox-vms",
+        "incus-data",
+        "ruby-versions",
+        "gem",
+        "rvm-archives",
+        "rustup-toolchains",
+        "mise",
+        "asdf",
+        "opam",
+        "ghcup-cache",
+        "julia-compiled",
+        "flatpak-unused",
+        "snap-revisions",
+        "pulumi-plugins",
+        "packer-plugins",
+        "pyenv-versions",
+        "huggingface",
+        "poetry-cache",
+        "pyenv-cache",
+        "ollama-models",
+        "lmstudio-models",
+        "gemini-cli-checkpoints",
+        "emacs-packages",
+        "fvm",
+        "gradle-cache",
+        "gradle-wrapper",
+        "playwright",
+        "cypress-cache",
+    ];
+
+    #[test]
+    fn rules_items_have_a_source() {
+        let rules = builtin_rules();
+        for id in ITEMS_RULES {
+            let rule = rules.iter().find(|r| r.id == id).expect(id);
+            assert!(!rule.items.is_empty(), "{id} has no items");
+        }
+        for rule in &rules {
+            for table in &rule.items {
+                assert!(
+                    table
+                        .source
+                        .as_ref()
+                        .is_some_and(|u| u.starts_with("https://")),
+                    "{} items {:?} has no https source",
+                    rule.id,
+                    table.name
+                );
+            }
+        }
+    }
+
+    /// The rules with a `remove_all` command that the official page of their tool documents.
+    const REMOVE_ALL_RULES: [&str; 8] = [
+        "docker-system-prune",
+        "podman",
+        "podman-machine",
+        "minikube",
+        "multipass",
+        "flatpak-unused",
+        "pulumi-plugins",
+        "fvm",
+    ];
+
+    #[test]
+    fn rules_items_remove_all_have_a_source() {
+        let rules = builtin_rules();
+        let with_remove_all: Vec<&str> = rules
+            .iter()
+            .filter(|r| r.items.iter().any(|t| t.remove_all.is_some()))
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(
+            with_remove_all.len(),
+            REMOVE_ALL_RULES.len(),
+            "{with_remove_all:?}"
+        );
+        for id in REMOVE_ALL_RULES {
+            assert!(with_remove_all.contains(&id), "{id} has no remove_all");
+        }
+        let engines = ["docker-system-prune", "podman"];
+        for rule in rules.iter().filter(|r| engines.contains(&r.id.as_str())) {
+            for kind in ["image", "volume"] {
+                let table = rule.items.iter().find(|t| t.name == kind).expect(kind);
+                assert!(table.remove_all.is_some(), "{} {kind}", rule.id);
             }
         }
     }

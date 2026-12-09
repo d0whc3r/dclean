@@ -349,6 +349,8 @@ mod tests {
             marker: None,
             clean_cmd: None,
             docs_url: None,
+            manual_cmd: None,
+            items: Vec::new(),
             restore: "rebuild".into(),
             report_only: false,
             project: Path::new(path)

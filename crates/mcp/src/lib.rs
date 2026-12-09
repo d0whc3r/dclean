@@ -269,6 +269,8 @@ impl Server {
             paths: args.paths,
             clean_cmd: args.clean_cmd,
             docs_url: None,
+            manual_cmd: None,
+            items: Vec::new(),
             restore: args.restore,
             enabled: false,
             min_age_days: 0,
@@ -596,6 +598,22 @@ mod tests {
         assert!(reply.contains(r#""freed": 0"#));
         assert!(reply.contains(r#""schema_version": 1"#), "{reply}");
         assert!(still_there);
+    }
+
+    /// A clean command or the removal of an item deletes for good, so only the user starts one.
+    /// The test reads this file without its tests, where no command job may start.
+    #[test]
+    fn mcp_tools_never_run_a_command() {
+        let source = include_str!("lib.rs");
+        let code = &source[..source.find("#[cfg(test)]").unwrap()];
+        for call in [
+            concat!("JobAction::", "Command"),
+            concat!(".remove_", "items("),
+            concat!(".remove_all_", "items("),
+            concat!(".run_clean_", "command("),
+        ] {
+            assert!(!code.contains(call), "an MCP tool calls {call}");
+        }
     }
 
     /// Emptying the Trash deletes for good, so only the user starts it, from the UI, TUI, or CLI.

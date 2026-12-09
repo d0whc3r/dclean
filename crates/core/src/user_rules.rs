@@ -293,6 +293,8 @@ mod tests {
             paths: vec![],
             clean_cmd: None,
             docs_url: None,
+            manual_cmd: None,
+            items: Vec::new(),
             restore: "zig build".into(),
             enabled: true,
             min_age_days: 0,

@@ -13,9 +13,9 @@ use std::sync::{MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use dclean_core::{DuplicateGroup, Method, clean_cmd_command, expand_home};
+use dclean_core::{DuplicateGroup, ItemRemoval, Method, clean_cmd_command, expand_home};
 
-use crate::{App, AppError, Event, Job, JobAction, JobRequest, JobState};
+use crate::{App, AppError, Event, Found, HistoryMethod, Job, JobAction, JobRequest, JobState};
 
 const MAX_RUNNING: usize = 4;
 // ponytail: a job keeps the last 200 lines of its command, and each event sends all of them.
@@ -51,6 +51,18 @@ struct Entry {
     cancelled: bool,
     /// A clean command that ended and measures what it left: it holds its path, not a slot.
     measuring: bool,
+    /// What a job from [`App::remove_items`] or [`App::remove_all_items`] removes instead of
+    /// cleaning the cache.
+    item: Option<ItemJob>,
+}
+
+/// The part of a cache that an item job removes.
+#[derive(Clone)]
+enum ItemJob {
+    /// The row with these values of the items table.
+    Row(String, Vec<String>),
+    /// Every item of the items table, with its `remove_all` command.
+    All(String),
 }
 
 impl Jobs {
@@ -68,10 +80,13 @@ impl Jobs {
 
     /// Why `path` cannot start: a queued or running job holds it, a path inside it, or a path
     /// around it.
-    fn overlap(&self, path: &Path) -> Option<String> {
+    /// Why a new job on `path` cannot start now: an active job overlaps it. An item job waits
+    /// for the item jobs of the same cache instead, so a batch runs one row after another.
+    fn overlap(&self, path: &Path, item: bool) -> Option<String> {
         self.list
             .iter()
             .filter(|e| e.job.state.is_active())
+            .filter(|e| !(item && e.item.is_some() && expand_home(&e.job.path) == path))
             .find_map(|e| {
                 let other = expand_home(&e.job.path);
                 (path.starts_with(&other) || other.starts_with(path)).then(|| {
@@ -137,12 +152,56 @@ impl App {
     /// [`JobAction::Uninstall`]), becomes a failed job with the reason in `error`. Returns the
     /// jobs as they were queued.
     pub fn start_jobs(&self, items: Vec<JobRequest>) -> Vec<Job> {
-        let jobs = items.into_iter().map(|item| self.add_job(item)).collect();
+        let jobs = items
+            .into_iter()
+            .map(|item| self.add_job(item, None))
+            .collect();
         self.pump();
         jobs
     }
 
-    fn add_job(&self, item: JobRequest) -> Job {
+    /// Starts one job for each row in `rows` (its values) of the items table `table` of the
+    /// cache at `path`, from [`App::list_items`]: a `trash` job for a subfolder, a `command` job
+    /// otherwise. The jobs of one cache run one after another, and a failed row does not stop
+    /// the next. Each job lists the table again and fails when its row is not in it.
+    pub fn remove_items(&self, path: &str, table: &str, rows: Vec<Vec<String>>) -> Vec<Job> {
+        let subfolder = self
+            .command_target(&expand_home(path))
+            .ok()
+            .and_then(|(_, rule, _)| dclean_core::item_table(&rule, table).ok().map(|t| t.format))
+            == Some(dclean_core::ItemFormat::Subfolders);
+        let action = if subfolder {
+            JobAction::Trash
+        } else {
+            JobAction::Command
+        };
+        let jobs = rows
+            .into_iter()
+            .map(|values| {
+                let request = JobRequest {
+                    path: path.to_owned(),
+                    action,
+                };
+                self.add_job(request, Some(ItemJob::Row(table.to_owned(), values)))
+            })
+            .collect();
+        self.pump();
+        jobs
+    }
+
+    /// Starts a `command` job that runs the `remove_all` command of the items table `table` of
+    /// the cache at `path`. The job fails when the table has none.
+    pub fn remove_all_items(&self, path: &str, table: &str) -> Job {
+        let request = JobRequest {
+            path: path.to_owned(),
+            action: JobAction::Command,
+        };
+        let job = self.add_job(request, Some(ItemJob::All(table.to_owned())));
+        self.pump();
+        job
+    }
+
+    fn add_job(&self, item: JobRequest, removed: Option<ItemJob>) -> Job {
         let path = expand_home(&item.path);
         let mut group = None;
         let item = if item.action == JobAction::EmptyTrash {
@@ -158,6 +217,8 @@ impl App {
         } else if item.action == JobAction::Uninstall {
             let in_plan = self.plan_holding(&path).is_some();
             (!in_plan).then(|| "not an item of an uninstall plan: call plan_uninstall first".into())
+        } else if item.action == JobAction::Entry {
+            self.entry_refusal(&path)
         } else if item.action == JobAction::Duplicate {
             group = self.duplicate_group(&path);
             match &group {
@@ -168,11 +229,14 @@ impl App {
             self.lock().cleanable(&path).err().map(|e| e.message)
         };
         let mut jobs = self.jobs();
-        let error = jobs.overlap(&path).or(missing).or_else(|| {
-            group
-                .filter(|g| jobs.keeps_no_copy(g))
-                .map(|_| format!("{} would keep no copy of the group", path.display()))
-        });
+        let error = jobs
+            .overlap(&path, removed.is_some())
+            .or(missing)
+            .or_else(|| {
+                group
+                    .filter(|g| jobs.keeps_no_copy(g))
+                    .map(|_| format!("{} would keep no copy of the group", path.display()))
+            });
         jobs.next_id += 1;
         let job = Job {
             id: jobs.next_id,
@@ -193,6 +257,7 @@ impl App {
             group: None,
             cancelled: false,
             measuring: false,
+            item: removed,
         });
         jobs.prune();
         job
@@ -295,11 +360,15 @@ impl App {
     fn pump(&self) {
         let mut jobs = self.jobs();
         while jobs.running() < jobs.limit {
-            let Some(entry) = jobs
+            let busy: Vec<String> = jobs
                 .list
-                .iter_mut()
-                .find(|e| e.job.state == JobState::Queued)
-            else {
+                .iter()
+                .filter(|e| e.item.is_some() && e.job.state == JobState::Running)
+                .map(|e| e.job.path.clone())
+                .collect();
+            let Some(entry) = jobs.list.iter_mut().find(|e| {
+                e.job.state == JobState::Queued && !(e.item.is_some() && busy.contains(&e.job.path))
+            }) else {
                 break;
             };
             let id = entry.job.id;
@@ -320,7 +389,11 @@ impl App {
     fn run_job(&self, id: u32) {
         let job = self.jobs().get(id).map(|e| e.job.clone());
         let Some(job) = job else { return };
+        let removes_an_item = self.jobs().get(id).is_some_and(|e| e.item.is_some());
         let (state, freed_bytes, error) = match job.action {
+            _ if removes_an_item => self
+                .command_job(id, &job.path)
+                .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
             JobAction::Trash => self.clean_job(&job.path, Method::Trash),
             JobAction::Delete => self.clean_job(&job.path, Method::Delete),
             JobAction::Command => self
@@ -329,6 +402,7 @@ impl App {
             JobAction::Uninstall => self.uninstall_job(&job.path),
             JobAction::EmptyTrash => self.empty_trash_job(),
             JobAction::Duplicate => self.duplicate_job(&job.path),
+            JobAction::Entry => self.entry_job(&job.path),
         };
         if matches!(job.action, JobAction::Uninstall | JobAction::Duplicate) {
             self.forget_trash();
@@ -356,10 +430,23 @@ impl App {
         (state, result.freed_bytes, result.error)
     }
 
-    /// Runs the clean command in its own process group and streams its output into the job.
+    /// Runs the clean command, or the removal of the item of the job, in its own process group
+    /// and streams its output into the job. A subfolder item goes to the Trash instead.
     fn command_job(&self, id: u32, path: &str) -> Result<Outcome, AppError> {
         let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
-        let (mut command, _) = clean_cmd_command(&candidate, &rule)?;
+        let item = self.jobs().get(id).and_then(|e| e.item.clone());
+        let (mut command, text) = match &item {
+            Some(ItemJob::Row(table, values)) => {
+                match dclean_core::item_removal(&candidate, &rule, table, values)? {
+                    ItemRemoval::Command(command, text) => (command, text),
+                    ItemRemoval::Trash(entry) => {
+                        return Ok(self.trash_entry(&candidate, generation, &entry));
+                    }
+                }
+            }
+            Some(ItemJob::All(table)) => dclean_core::item_removal_all(&candidate, &rule, table)?,
+            None => clean_cmd_command(&candidate, &rule)?,
+        };
         let (reader, writer) = std::io::pipe()?;
         command
             .stdin(Stdio::null())
@@ -405,7 +492,7 @@ impl App {
         } else {
             (!status.success()).then(|| format!("the clean command failed: {status}"))
         };
-        let freed_bytes = self.finish_command(&candidate, generation, error.as_deref());
+        let freed_bytes = self.finish_command(&candidate, generation, error.as_deref(), &text);
         Ok(if cancelled {
             (JobState::Cancelled, freed_bytes, None)
         } else if status.success() {
@@ -417,6 +504,31 @@ impl App {
                 Some(format!("the clean command failed: {status}")),
             )
         })
+    }
+}
+
+impl App {
+    /// Moves `entry`, a subfolder of the cache `candidate`, to the Trash, then measures what the
+    /// cache holds and records the history for the entry.
+    fn trash_entry(&self, candidate: &Found, generation: u64, entry: &Path) -> Outcome {
+        let error = dclean_core::move_to_trash(entry)
+            .err()
+            .map(|e| format!("{}: {e}", entry.display()));
+        let freed_bytes = self.settle(candidate, generation);
+        self.record_at(
+            candidate,
+            entry,
+            HistoryMethod::Trash,
+            freed_bytes,
+            error.as_deref(),
+            None,
+        );
+        let state = if error.is_none() {
+            JobState::Done
+        } else {
+            JobState::Failed
+        };
+        (state, freed_bytes, error)
     }
 }
 

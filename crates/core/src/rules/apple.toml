@@ -125,11 +125,13 @@ safety = "caution"
 paths = ["~/Library/Android/sdk"]
 command_only = true
 restore = "Remove one package with sdkmanager --uninstall <package>; dclean only reports the folder."
+manual_cmd = "sdkmanager --uninstall <package>"
 [rule.disposition]
 source = "https://developer.android.com/tools/variables"
 platform = "macOS"
 checked = "~/Library/Android/sdk: the page sets ANDROID_HOME, the SDK installation directory, to this path in its macOS example. No official page names ~/Android/Sdk on Linux, so that path is removed."
 clean = "Report only: the folder holds installed SDK packages. Remove one with `sdkmanager --uninstall`, which https://developer.android.com/tools/sdkmanager documents."
+manual = "https://developer.android.com/tools/sdkmanager"
 
 [[rule]]
 id = "android-avd"
@@ -139,11 +141,13 @@ safety = "dangerous"
 paths = ["~/.android/avd"]
 command_only = true
 restore = "Device data is lost. Remove one device with avdmanager delete avd -n <name>; dclean only reports the folder."
+manual_cmd = "avdmanager delete avd -n <name>"
 [rule.disposition]
 source = "https://developer.android.com/tools/variables"
 platform = "macOS and Linux"
 checked = "~/.android/avd: the page says the emulator stores AVD data under $HOME/.android/avd/ by default. The avdmanager page also creates AVDs in ~/.android/avd/."
 clean = "Report only: the folder holds virtual device disks and their data. Remove one device with `avdmanager delete avd -n <name>`, which https://developer.android.com/tools/avdmanager documents."
+manual = "https://developer.android.com/tools/avdmanager"
 
 [[rule]]
 id = "fvm"
@@ -153,11 +157,21 @@ safety = "caution"
 paths = ["~/fvm/versions"]
 command_only = true
 restore = "Remove one version with fvm remove <version>; dclean only reports the folder."
+manual_cmd = "fvm remove <version>"
 [rule.disposition]
 source = "https://github.com/leoafarias/fvm/blob/main/lib/src/utils/context.dart"
 platform = "macOS and Linux"
 checked = "~/fvm/versions: the FVM source sets the versions cache to join(fvmDir, 'versions'), and fvmDir defaults to the home folder joined with 'fvm' (constants.dart)."
 clean = "Report only: the folder holds installed Flutter SDKs. Remove one with `fvm remove <version>`, which https://fvm.app/documentation/guides/basic-commands documents."
+manual = "https://fvm.app/documentation/guides/basic-commands"
+
+[[rule.items]]
+name = "version"
+list = "ls -1 fvm/versions"
+remove = "fvm remove <version>"
+# remove_all: https://fvm.app/documentation/guides/basic-commands
+remove_all = "fvm destroy --force"
+source = "https://fvm.app/documentation/guides/basic-commands"
 
 [[rule]]
 id = "carthage-cache"

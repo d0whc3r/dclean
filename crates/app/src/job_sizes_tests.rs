@@ -289,3 +289,170 @@ fn job_sizes_after_a_new_scan_leave_the_new_tree_and_candidates_alone() {
     );
     assert_eq!(history[0].freed_bytes, job.freed_bytes);
 }
+
+/// A report-only cache whose items are its files: `ls` lists them and `rm -f` removes one; the
+/// second table offers the same files as subfolders, which go to the Trash.
+const ITEMS: &str = "[[rule]]\nid = \"cache\"\nname = \"Cache\"\nsafety = \"dangerous\"\n\
+                     paths = [\"{dir}/cache\"]\ncommand_only = true\n\
+                     [[rule.items]]\nname = \"file\"\nlist = \"ls {dir}/cache\"\n\
+                     remove = \"rm -f {dir}/cache/<file>\"\n\
+                     [[rule.items]]\nname = \"entry\"\nformat = \"subfolders\"\n";
+
+fn remove_item(app: &App, path: &Path, table: &str, value: &str) -> Job {
+    remove_rows(app, path, table, &[value]).remove(0)
+}
+
+fn remove_rows(app: &App, path: &Path, table: &str, values: &[&str]) -> Vec<Job> {
+    let rows = values.iter().map(|v| vec![(*v).to_owned()]).collect();
+    let ids: Vec<u32> = app
+        .remove_items(&path.display().to_string(), table, rows)
+        .iter()
+        .map(|j| j.id)
+        .collect();
+    app.wait_jobs(&ids, |_| {})
+}
+
+/// A cache whose removal logs its start and its end, and whose `remove_all` empties it.
+const LOGGED: &str = "[[rule]]\nid = \"cache\"\nname = \"Cache\"\nsafety = \"dangerous\"\n\
+                      paths = [\"{dir}/cache\"]\ncommand_only = true\n\
+                      [[rule.items]]\nname = \"file\"\nlist = \"ls {dir}/cache\"\n\
+                      remove = \"f=<file>; echo start $f >> {dir}/log; sleep 0.2; echo end $f >> {dir}/log; rm -f {dir}/cache/$f\"\n\
+                      remove_all = \"rm -f {dir}/cache/a {dir}/cache/b\"\n\
+                      [[rule.items]]\nname = \"entry\"\nformat = \"subfolders\"\n";
+
+#[test]
+fn remove_items_jobs_of_one_cache_run_in_order_and_go_on_after_a_failure() {
+    let (dir, app) = setup("items-order", LOGGED);
+    let cache = dir.join("cache");
+
+    let jobs = remove_rows(&app, &cache, "file", &["a", "zz", "b"]);
+    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    let history = app.history(&HistoryFilter::default()).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let states: Vec<_> = jobs.iter().map(|j| j.state).collect();
+    assert_eq!(
+        states,
+        [JobState::Done, JobState::Failed, JobState::Done],
+        "{jobs:?}"
+    );
+    assert_eq!(log, "start a\nend a\nstart b\nend b\n");
+    assert_eq!(
+        history.iter().filter(|h| h.error.is_none()).count(),
+        2,
+        "{history:?}"
+    );
+}
+
+#[test]
+fn remove_all_items_job_runs_the_remove_all_command() {
+    let (dir, app) = setup("items-all", LOGGED);
+    let cache = dir.join("cache");
+
+    let id = app
+        .remove_all_items(&cache.display().to_string(), "file")
+        .id;
+    let job = app.wait_jobs(&[id], |_| {}).remove(0);
+    let history = app.history(&HistoryFilter::default()).unwrap();
+    let left = (cache.join("a").exists(), cache.join("b").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+    assert_eq!(left, (false, false));
+    let recorded = format!("rm -f {0}/cache/a {0}/cache/b", dir.display());
+    assert_eq!(history[0].command.as_deref(), Some(recorded.as_str()));
+}
+
+#[test]
+fn remove_all_items_job_fails_without_remove_all() {
+    let (dir, app) = setup("items-all-none", LOGGED);
+    let cache = dir.join("cache");
+
+    let id = app
+        .remove_all_items(&cache.display().to_string(), "entry")
+        .id;
+    let job = app.wait_jobs(&[id], |_| {}).remove(0);
+    let left = cache.join("a").exists();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(job.state, JobState::Failed);
+    assert!(
+        job.error.as_deref().unwrap().contains("no remove_all"),
+        "{job:?}"
+    );
+    assert!(left);
+}
+
+#[test]
+fn remove_item_job_runs_the_filled_command_and_records_it() {
+    let (dir, app) = setup("item", ITEMS);
+    let cache = dir.join("cache");
+    let lists = app.list_items(&cache.display().to_string()).unwrap();
+
+    let job = remove_item(&app, &cache, "file", "b");
+    let left = cache_size(&app);
+    let history = app.history(&HistoryFilter::default()).unwrap();
+    let report_only = run(&app, &cache, JobAction::Command);
+    let b_exists = cache.join("b").exists();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let values = |n: usize| {
+        lists[n]
+            .rows
+            .iter()
+            .map(|r| r.values[0].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (lists[0].name.as_str(), values(0)),
+        ("file", vec!["a".into(), "b".into()])
+    );
+    assert_eq!(lists[0].fields, ["file"]);
+    assert_eq!(lists[1].rows[1].size, Some(16 * KIB as u64));
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+    assert_eq!(job.action, JobAction::Command);
+    assert!(!b_exists);
+    assert!(job.freed_bytes >= 16 * KIB as u64, "{job:?}");
+    assert!(left.is_some(), "the cache keeps the other item");
+    let recorded = format!("rm -f {}/cache/b", dir.display());
+    assert_eq!(history[0].command.as_deref(), Some(recorded.as_str()));
+    assert_eq!(report_only.state, JobState::Failed, "{report_only:?}");
+}
+
+#[test]
+fn remove_item_job_trashes_a_subfolder() {
+    let (dir, app) = setup("item-trash", ITEMS);
+    let cache = dir.join("cache");
+
+    let job = remove_item(&app, &cache, "entry", "a");
+    let history = app.history(&HistoryFilter::default()).unwrap();
+    let (a_exists, b_exists) = (cache.join("a").exists(), cache.join("b").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+    assert_eq!(job.action, JobAction::Trash);
+    assert!(!a_exists && b_exists);
+    assert_eq!(history[0].method, HistoryMethod::Trash);
+    assert_eq!(history[0].path, cache.join("a").display().to_string());
+    assert_eq!(history[0].command, None);
+}
+
+#[test]
+fn remove_item_job_refuses_a_row_not_in_the_list() {
+    let (dir, app) = setup("item-missing", ITEMS);
+    let cache = dir.join("cache");
+
+    let job = remove_item(&app, &cache, "file", "../proj");
+    let outside = remove_item(&app, &cache, "entry", "../proj");
+    let proj_exists = dir.join("proj").exists();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    for job in [job, outside] {
+        assert_eq!(job.state, JobState::Failed);
+        assert!(
+            job.error.as_deref().unwrap().contains("not an item"),
+            "{job:?}"
+        );
+    }
+    assert!(proj_exists);
+}

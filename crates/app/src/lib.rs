@@ -2,6 +2,7 @@
 //! The transports are thin wrappers: they call [`App`] and forward its [`Event`]s.
 
 mod apps;
+mod browse;
 mod duplicates;
 mod editor;
 mod exclusions;
@@ -193,6 +194,8 @@ struct State {
     /// The linked worktrees of the last scan, largest first, with the PR states of the last
     /// `check_worktree_prs`.
     worktrees: Vec<Worktree>,
+    /// The entries of the last folders that the Explorer listed: an entry job accepts only them.
+    listed: Vec<browse::Listed>,
 }
 
 impl State {
@@ -470,6 +473,7 @@ impl App {
                 app_sizes_epoch: 0,
                 duplicates: None,
                 worktrees: Vec::new(),
+                listed: Vec::new(),
             }),
             config_write: Mutex::new(()),
             ui_reported: Condvar::new(),
@@ -502,10 +506,31 @@ impl App {
         method: HistoryMethod,
         freed_bytes: u64,
         error: Option<&str>,
+        command: Option<&str>,
+    ) {
+        self.record_at(
+            candidate,
+            &candidate.path,
+            method,
+            freed_bytes,
+            error,
+            command,
+        );
+    }
+
+    /// [`App::record`] for `path`, a part of `candidate` such as one of its subfolders.
+    fn record_at(
+        &self,
+        candidate: &Found,
+        path: &Path,
+        method: HistoryMethod,
+        freed_bytes: u64,
+        error: Option<&str>,
+        command: Option<&str>,
     ) {
         let shown = view(candidate, &self.rule_book().unwrap_or_default());
         self.history_store().record(&history::Cleanup {
-            path: &candidate.path,
+            path,
             method,
             freed_bytes,
             error,
@@ -513,10 +538,7 @@ impl App {
             ecosystem: &shown.ecosystem,
             project: shown.project.as_deref(),
             safety: shown.safety,
-            command: shown
-                .clean_cmd
-                .as_deref()
-                .filter(|_| method == HistoryMethod::Command),
+            command,
         });
     }
 
@@ -879,6 +901,12 @@ impl App {
             .map(|i| st.entry(tree, &rules, i))
             .collect();
         entries.sort_by_key(|e| std::cmp::Reverse(e.size));
+        if st.local_tree().is_some() {
+            let folder = tree.path(node);
+            let listed = browse::listed_children(&folder, entries.iter().map(|e| e.name.as_str()));
+            drop(st);
+            self.lock().remember_listing(&folder, listed);
+        }
         Ok(entries)
     }
 
@@ -1130,7 +1158,13 @@ impl App {
             Method::Delete => HistoryMethod::Delete,
         };
         let error = result.err().map(|e| e.to_string());
-        self.record(&candidate, history_method, freed_bytes, error.as_deref());
+        self.record(
+            &candidate,
+            history_method,
+            freed_bytes,
+            error.as_deref(),
+            None,
+        );
         CleanResult {
             path: path.into(),
             ok: error.is_none(),
@@ -1146,13 +1180,47 @@ impl App {
         let output = cmd.output()?;
         let error =
             (!output.status.success()).then(|| format!("{command} failed: {}", output.status));
-        self.finish_command(&candidate, generation, error.as_deref());
+        self.finish_command(&candidate, generation, error.as_deref(), &command);
         Ok(CommandOutput {
             command,
             status: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
+    }
+
+    /// The rows of each `[[rule.items]]` table of the cache at `path`, listed now. A table whose
+    /// list fails has its error and no rows; a subfolder row has its size.
+    pub fn list_items(&self, path: &str) -> Result<Vec<ItemList>, AppError> {
+        let (candidate, rule, _) = self.command_target(&expand_home(path))?;
+        let measure = Arc::clone(&self.lock().measure);
+        let lists = rule.items.iter().map(|table| {
+            let (rows, error) = match dclean_core::list_rows(&candidate, table) {
+                Ok(rows) => (rows, None),
+                Err(e) => (Vec::new(), Some(e.to_string())),
+            };
+            let subfolders = table.format == dclean_core::ItemFormat::Subfolders;
+            let rows = rows
+                .into_iter()
+                .map(|row| ItemEntry {
+                    size: subfolders.then(|| {
+                        let entry = candidate.path.join(&row.values[0]);
+                        measure(&entry, &AtomicBool::new(false)).disk_bytes
+                    }),
+                    values: row.values,
+                    label: row.label,
+                })
+                .collect();
+            ItemList {
+                name: table.name.clone(),
+                format: table.format,
+                fields: table.placeholder_names(),
+                remove: table.remove.clone(),
+                rows,
+                error,
+            }
+        });
+        Ok(lists.collect())
     }
 
     /// The candidate at `path`, its rule, and its scan generation, for a clean command.
@@ -1166,13 +1234,26 @@ impl App {
         Ok((candidate, rule, generation))
     }
 
-    /// After a clean command: [`App::settle`] and the history. Returns the freed bytes.
-    fn finish_command(&self, candidate: &Found, generation: u64, error: Option<&str>) -> u64 {
+    /// After a clean command or the removal of an item, with the text of the command that ran:
+    /// [`App::settle`] and the history. Returns the freed bytes.
+    fn finish_command(
+        &self,
+        candidate: &Found,
+        generation: u64,
+        error: Option<&str>,
+        command: &str,
+    ) -> u64 {
         if matches!(candidate.guard, Some(Guard::ContainerEngine(_))) {
-            return self.finish_engine_prune(candidate, error);
+            return self.finish_engine_prune(candidate, error, command);
         }
         let freed_bytes = self.settle(candidate, generation);
-        self.record(candidate, HistoryMethod::Command, freed_bytes, error);
+        self.record(
+            candidate,
+            HistoryMethod::Command,
+            freed_bytes,
+            error,
+            Some(command),
+        );
         freed_bytes
     }
 
@@ -1216,7 +1297,7 @@ impl App {
 
     /// After the prune of a container engine, whose row is no file: a prune that worked makes the
     /// next cache list read the engines again; a failed or cancelled one frees nothing.
-    fn finish_engine_prune(&self, candidate: &Found, error: Option<&str>) -> u64 {
+    fn finish_engine_prune(&self, candidate: &Found, error: Option<&str>, command: &str) -> u64 {
         // ponytail: a prune frees the engine estimate; read its system df again if this must be exact.
         let freed_bytes = if error.is_none() {
             candidate.reclaimable_bytes
@@ -1231,7 +1312,13 @@ impl App {
             st.app_state()
         };
         (self.0.emit)(Event::StateUpdated(state));
-        self.record(candidate, HistoryMethod::Command, freed_bytes, error);
+        self.record(
+            candidate,
+            HistoryMethod::Command,
+            freed_bytes,
+            error,
+            Some(command),
+        );
         freed_bytes
     }
 
@@ -1583,6 +1670,8 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
         marker: c.marker.clone(),
         clean_cmd: c.clean_cmd(rule),
         docs_url: rule.and_then(|r| r.docs_url.clone()),
+        manual_cmd: rule.and_then(|r| r.manual_cmd.clone()),
+        items: rule.map(|r| r.items.clone()).unwrap_or_default(),
         restore: rule.map(|r| r.restore.clone()).unwrap_or_default(),
         report_only: c.report_only,
         project: c
@@ -3089,7 +3178,8 @@ mod tests {
         app.list_caches().unwrap();
         let ran = app.run_clean_command("docker:colima").unwrap();
         let colima = app.lock().find(Path::new("docker:colima"));
-        let cancelled = app.finish_command(colima.as_ref().unwrap(), 0, Some("cancelled"));
+        let cancelled =
+            app.finish_command(colima.as_ref().unwrap(), 0, Some("cancelled"), &ran.command);
         let listed = app.list_caches().unwrap();
         let history = app.history(&HistoryFilter::default()).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

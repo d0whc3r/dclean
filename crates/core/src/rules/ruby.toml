@@ -8,12 +8,20 @@ safety = "caution"
 paths = ["~/.rbenv/versions", "~/.rvm/rubies"]
 command_only = true
 restore = "Remove one version with rbenv uninstall <version>; dclean only reports the folder."
+manual_cmd = "rbenv uninstall -f <version>"
 
 [rule.disposition]
 source = "https://github.com/rbenv/rbenv/blob/master/README.md"
 platform = "macOS and Linux"
 checked = "The rbenv README says rbenv looks up Ruby versions installed under ~/.rbenv/versions/. The rvm source (scripts/initialize, https://github.com/rvm/rvm/blob/master/scripts/initialize) sets rvm_rubies_path to $rvm_path/rubies, and rvm_path is ~/.rvm for a user install."
 clean = "Report only: the folders hold installed Ruby versions. Remove one with `rbenv uninstall <version>` or `rvm remove <version>`."
+manual = "https://github.com/rbenv/ruby-build/blob/master/bin/rbenv-uninstall"
+
+[[rule.items]]
+name = "version"
+list = "rbenv versions --bare"
+remove = "rbenv uninstall -f <version>"
+source = "https://github.com/rbenv/rbenv/blob/master/libexec/rbenv-versions"
 
 [[rule]]
 id = "rvm-archives"
@@ -29,6 +37,11 @@ platform = "macOS and Linux"
 checked = "The rvm source sets rvm_archives_path to $rvm_path/archives, and the rvm CLI page (https://rvm.io/rvm/cli) names ~/.rvm as the rvm folder of a user install."
 clean = "dclean moves the folder to the trash: it holds downloaded archives that rvm downloads again. The clean command was removed: `rvm cleanup all` also removes repos, sources, logs, and gemsets, and the docs_url page does not document it."
 
+[[rule.items]]
+name = "archive"
+format = "subfolders"
+source = "https://github.com/rvm/rvm/blob/master/scripts/initialize"
+
 [[rule]]
 id = "gem"
 name = "RubyGems and Bundler cache"
@@ -37,9 +50,17 @@ safety = "caution"
 paths = ["~/.gem", "~/.bundle/cache"]
 command_only = true
 restore = "dclean only reports the folders. ~/.gem also holds your RubyGems credentials and signing keys. Run gem cleanup to remove old versions of installed gems."
+manual_cmd = "gem uninstall -a -x <gem>"
 
 [rule.disposition]
 source = "https://guides.rubygems.org/command-reference/"
 platform = "macOS and Linux"
 checked = "The RubyGems command reference names ~/.gem/credentials and the signing keys in ~/.gem. The bundle config page (https://guides.rubygems.org/command-reference/bundle-config/) sets BUNDLE_USER_CACHE to $BUNDLE_USER_HOME/cache, which is ~/.bundle/cache by default."
 clean = "Report only: ~/.gem holds credentials, signing keys, and user-installed gems. The clean command was removed: `gem cleanup` removes old gems from GEM_HOME, not from these folders."
+manual = "https://guides.rubygems.org/command-reference/"
+
+[[rule.items]]
+name = "gem"
+list = "gem list --no-versions"
+remove = "gem uninstall -a -x <gem>"
+source = "https://guides.rubygems.org/command-reference/"

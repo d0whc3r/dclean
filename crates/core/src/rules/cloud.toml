@@ -78,6 +78,16 @@ platform = "macOS and Linux"
 checked = "~/.pulumi/plugins: the page says all plugins that the user or the CLI installs are cached in ~/.pulumi/plugins."
 clean = "`pulumi plugin rm --all --yes` removes every plugin from the download cache. The docs_url page documents it as `pulumi plugin remove` with --all and --yes, and the Pulumi source lists rm as an alias. The CLI downloads a removed plugin again when a program needs it."
 
+[[rule.items]]
+name = "plugin"
+format = "table"
+list = "pulumi plugin ls --color never | awk 'NR>1 && $1!=\"TOTAL\" && $3 ~ /^[0-9]/ {print $2, $1, $3}'"
+fields = { kind = 1, name = 2, version = 3 }
+remove = "pulumi plugin remove --yes <kind> <name> <version>"
+# remove_all: https://www.pulumi.com/docs/iac/cli/commands/pulumi_plugin_rm/
+remove_all = "pulumi plugin rm --all --yes"
+source = "https://www.pulumi.com/docs/iac/cli/commands/pulumi_plugin_rm/"
+
 [[rule]]
 id = "packer-plugins"
 name = "Packer plugins"
@@ -90,6 +100,14 @@ source = "https://developer.hashicorp.com/packer/docs/configure"
 platform = "macOS and Linux"
 checked = "~/.packer.d/plugins: the page says Packer uses the legacy configuration directory $HOME/.packer.d/ when it exists, and that plugins go in the plugins subdirectory of the configuration directory. New installs use $HOME/.config/packer/plugins, which this rule does not list."
 clean = "dclean moves the folder to the trash: it holds downloaded plugins that `packer init` installs again."
+
+# The list prints every installed plugin binary by path, also the ones in
+# ~/.config/packer/plugins, outside this rule path.
+[[rule.items]]
+name = "plugin"
+list = "packer plugins installed"
+remove = "packer plugins remove <path>"
+source = "https://developer.hashicorp.com/packer/docs/commands/plugins/remove"
 
 [[rule]]
 id = "packer-cache"

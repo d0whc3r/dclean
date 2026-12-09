@@ -61,6 +61,14 @@ docs_url = "https://mise.jdx.dev/cli/prune.html"
 command_only = true
 restore = "mise prune removes tool versions that no config uses. mise installs a version again when a config needs it."
 
+[[rule.items]]
+name = "version"
+format = "table"
+list = "mise ls --installed --no-header --no-truncate"
+fields = { tool = 1, version = 2 }
+remove = "mise uninstall <tool>@<version>"
+source = "https://mise.jdx.dev/cli/uninstall.html"
+
 [[rule]]
 id = "asdf"
 name = "asdf tool versions"
@@ -69,11 +77,21 @@ safety = "caution"
 paths = ["~/.asdf/installs", "~/.asdf/downloads"]
 command_only = true
 restore = "Remove one version with asdf uninstall <tool> <version>; dclean only reports the folder."
+manual_cmd = "asdf uninstall <name> <version>"
 [rule.disposition]
 source = "https://asdf-vm.com/manage/configuration.html"
 platform = "macOS and Linux"
 checked = "The page names ASDF_DATA_DIR, default $HOME/.asdf, as the folder where asdf installs tool versions. The asdf source names its installs and downloads subfolders."
 clean = "Report only: the folder holds installed tool versions; remove one with asdf uninstall."
+manual = "https://asdf-vm.com/manage/versions.html"
+
+[[rule.items]]
+name = "version"
+format = "table"
+list = "asdf list | awk '/^[^ ]/{t=$0;next} /No versions installed/{next} {sub(/^ [ *]/,\"\"); print t, $1}'"
+fields = { name = 1, version = 2 }
+remove = "asdf uninstall <name> <version>"
+source = "https://asdf-vm.com/manage/commands.html"
 
 [[rule]]
 id = "opam"
@@ -91,6 +109,12 @@ platform = "macOS and Linux"
 checked = "The page names ~/.opam as the opam root and $OPAMROOT/download-cache as the download cache. The root also holds the switches."
 clean = "`opam clean --download-cache --logs --repo-cache` is documented on the docs_url page and clears only the download cache, the logs, and the repository cache."
 
+[[rule.items]]
+name = "switch"
+list = "opam switch list -s"
+remove = "opam switch remove -y <switch>"
+source = "https://opam.ocaml.org/doc/man/opam-switch.html"
+
 [[rule]]
 id = "ghcup-cache"
 name = "ghcup cache"
@@ -100,6 +124,11 @@ paths = ["~/.ghcup/cache"]
 clean_cmd = "ghcup gc --cache"
 docs_url = "https://www.haskell.org/ghcup/guide/"
 restore = "ghcup downloads the files again when it installs a tool."
+
+[[rule.items]]
+name = "download"
+format = "subfolders"
+source = "https://www.haskell.org/ghcup/guide/"
 
 [[rule]]
 id = "julia-compiled"
@@ -113,6 +142,11 @@ source = "https://docs.julialang.org/en/v1/base/constants/#Base.DEPOT_PATH"
 platform = "macOS and Linux"
 checked = "The page names ~/.julia as the default user depot, and its compiled folder contains precompiled files for packages that Julia maintains."
 clean = "dclean moves the folder to the trash: Julia precompiles the packages again."
+
+[[rule.items]]
+name = "Julia version"
+format = "subfolders"
+source = "https://docs.julialang.org/en/v1/base/constants/#Base.DEPOT_PATH"
 
 [[rule]]
 id = "julia-packages"
@@ -244,6 +278,15 @@ platform = "Linux"
 checked = "The page names /var/lib/flatpak as the system-wide data and $HOME/.local/share/flatpak as the per-user data. Both hold installed runtimes and applications."
 clean = "`flatpak uninstall --unused` is documented on the docs_url page and removes only unused refs. dclean never moves the installations by path."
 
+# The list prints every installed runtime, also the ones that an app uses.
+[[rule.items]]
+name = "runtime"
+list = "flatpak list --runtime --columns=ref"
+remove = "flatpak uninstall -y --noninteractive <ref>"
+# remove_all: https://docs.flatpak.org/en/latest/flatpak-command-reference.html
+remove_all = "flatpak uninstall --unused -y --noninteractive"
+source = "https://docs.flatpak.org/en/latest/flatpak-command-reference.html"
+
 [[rule]]
 id = "snap-revisions"
 name = "Old snap revisions"
@@ -251,9 +294,19 @@ ecosystem = "system"
 safety = "safe"
 paths = ["/var/lib/snapd/snaps"]
 command_only = true
-restore = "Remove one revision with sudo snap remove <name> --revision=<n>; dclean only reports the folder."
+restore = "Remove one revision with sudo snap remove <name> --revision=<n>; dclean only reports the folder. Remove one runs snap remove without sudo, so it fails when snapd asks for root."
+manual_cmd = "snap remove <snap> --revision=<revision>"
 [rule.disposition]
 source = "https://snapcraft.io/docs/reference/administration/data-locations/"
 platform = "Linux"
 checked = "The page says that /var/lib/snapd/snaps contains all the versions of snaps installed on the system."
 clean = "Report only: the folder holds the installed snaps, including the active revisions; remove an old revision with snap remove --revision."
+manual = "https://manpages.ubuntu.com/manpages/jammy/man8/snap.8.html"
+
+[[rule.items]]
+name = "revision"
+format = "table"
+list = "LC_ALL=C snap list --all | awk 'NR>1 && $6 ~ /(^|,)disabled(,|$)/ {print $1, $3}'"
+fields = { snap = 1, revision = 2 }
+remove = "snap remove <snap> --revision=<revision>"
+source = "https://github.com/canonical/snapd/blob/master/cmd/snap/cmd_list.go"

@@ -16,6 +16,9 @@ use crate::{Candidate, Config, Error, Guard, Rule, RunError, expand_home};
 /// The limit of each CLI call.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The words of the prune after the CLI and the engine arguments in [`ContainerEngine::clean_args`].
+const PRUNE_WORDS: [&str; 3] = ["system", "prune", "--force"];
+
 /// What dclean could read from an engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
@@ -99,6 +102,21 @@ impl ContainerEngine {
     /// is refused when its endpoint or its machine flag changed since the cache list. A Docker
     /// prune also names the endpoint of the list with `-H`.
     pub fn prune_command(&self) -> Result<Command, Error> {
+        let args = self.checked_clean_args()?;
+        let mut command = Command::new(&args[0]);
+        command.args(&args[1..]).current_dir(expand_home("~"));
+        Ok(command)
+    }
+
+    /// The CLI and the endpoint (`-H`) or connection (`--connection`) of this engine, as in the
+    /// prune: `{engine}` of an items table. Refused as the prune is.
+    pub fn cli_args(&self) -> Result<Vec<String>, Error> {
+        let args = self.checked_clean_args()?;
+        Ok(args[..args.len() - PRUNE_WORDS.len()].to_vec())
+    }
+
+    /// [`Self::clean_args`] after the CLI lists this engine again with the same endpoint.
+    fn checked_clean_args(&self) -> Result<&[String], Error> {
         let refuse = |why: &str| Error::Other(format!("{}: {why}", self.row_path()));
         let args = self
             .clean_args
@@ -118,9 +136,7 @@ impl ContainerEngine {
                 "the engine changed since the cache list; list the caches again",
             ));
         }
-        let mut command = Command::new(cli);
-        command.args(&args[1..]).current_dir(expand_home("~"));
-        Ok(command)
+        Ok(args)
     }
 
     /// The path of the cache row: `<cli>:<name>`, or the CLI alone. It is no file.
@@ -401,7 +417,7 @@ impl Source<'_> {
         let clean_args = (state == EngineState::Ok && self.rule.clean_cmd.is_some()).then(|| {
             let mut args = vec![self.cli.to_string_lossy().into_owned()];
             args.extend(self.pick(&target).into_iter().map(str::to_owned));
-            args.extend(["system", "prune", "--force"].map(str::to_owned));
+            args.extend(PRUNE_WORDS.map(str::to_owned));
             args
         });
         ContainerEngine {
@@ -1013,9 +1029,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn container_engine_pin_refuses_a_prune_when_the_endpoint_changed() {
-        let dir = temp("pin-changed");
+    /// Runs `check` on a Docker and a Podman engine before and after their endpoint moves, and
+    /// on the Podman engine after its connection is no longer a machine.
+    fn check_engines_that_change(name: &str, check: fn(&ContainerEngine) -> Result<(), Error>) {
+        let dir = temp(name);
         fs::write(dir.join("a.sock"), "").unwrap();
         fs::write(dir.join("b.sock"), "").unwrap();
         let unix = |s: &str| format!("unix://{}", dir.join(s).display());
@@ -1051,28 +1068,35 @@ mod tests {
             other => panic!("{other:?}"),
         })
         .collect();
-        let unchanged: Vec<_> = engines.iter().map(|e| e.prune_command().is_ok()).collect();
+        let unchanged: Vec<_> = engines.iter().map(|e| check(e).is_ok()).collect();
         fs::write(dir.join("contexts"), context("colima", &unix("b.sock"))).unwrap();
         fs::write(
             dir.join("connections"),
             connection("ssh://core@127.0.0.1:2/x.sock", true),
         )
         .unwrap();
-        let moved: Vec<_> = engines
-            .iter()
-            .map(|e| e.prune_command().map(|_| ()))
-            .collect();
+        let moved: Vec<_> = engines.iter().map(check).collect();
         fs::write(
             dir.join("connections"),
             connection("ssh://core@127.0.0.1:1/x.sock", false),
         )
         .unwrap();
-        let not_machine = engines[1].prune_command().map(|_| ());
+        let not_machine = check(&engines[1]);
         fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(unchanged, [true, true]);
         for refused in moved.into_iter().chain([not_machine]) {
             assert!(refused.unwrap_err().to_string().contains("changed"));
         }
+    }
+
+    #[test]
+    fn container_engine_pin_refuses_a_prune_when_the_endpoint_changed() {
+        check_engines_that_change("pin-changed", |e| e.prune_command().map(|_| ()));
+    }
+
+    #[test]
+    fn engine_items_refuse_a_changed_engine() {
+        check_engines_that_change("items-changed", |e| e.cli_args().map(|_| ()));
     }
 }

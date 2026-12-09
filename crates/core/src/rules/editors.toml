@@ -117,3 +117,9 @@ source = "https://www.gnu.org/software/emacs/manual/html_node/emacs/Package-File
 platform = "macOS and Linux"
 checked = "~/.emacs.d/elpa: the Emacs manual says installed packages go in subdirectories of ~/.emacs.d/elpa/. ~/.emacs.d/straight/build: the straight.el README (https://github.com/radian-software/straight.el) says built packages are kept there."
 clean = "Report only: elpa holds the installed packages, which Emacs does not install again by itself, and its gnupg keyring. Remove a package with M-x package-delete."
+
+[[rule.items]]
+name = "package"
+format = "subfolders"
+exclude = ["gnupg", "archives"]
+source = "https://www.gnu.org/software/emacs/manual/html_node/emacs/Package-Files.html"

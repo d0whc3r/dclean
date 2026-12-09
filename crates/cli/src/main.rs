@@ -305,7 +305,9 @@ fn print_clean_item(path: &str, is_trash: bool, bytes: u64, error: Option<&str>)
 
 fn job_method(action: JobAction) -> HistoryMethod {
     match action {
-        JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate => HistoryMethod::Trash,
+        JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate | JobAction::Entry => {
+            HistoryMethod::Trash
+        }
         JobAction::Delete | JobAction::EmptyTrash => HistoryMethod::Delete,
         JobAction::Command => HistoryMethod::Command,
     }
@@ -1221,7 +1223,7 @@ mod tests {
             "path": "/home/u/VirtualBox VMs", "size": 4096, "logical_bytes": 4096,
             "reclaimable_bytes": 4096, "estimated": false, "size_notes": [],
             "rule_id": "virtualbox-vms", "rule_name": "VirtualBox", "ecosystem": "containers",
-            "safety": "dangerous", "marker": null, "clean_cmd": null, "docs_url": null,
+            "safety": "dangerous", "marker": null, "clean_cmd": null, "docs_url": null, "items": [],
             "restore": "", "report_only": true, "project": null,
             "group": { "key": "/home/u", "name": "u", "source": "folder", "checkout": null, "reason": null },
             "guard": null,

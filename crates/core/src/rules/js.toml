@@ -47,6 +47,12 @@ safety = "safe"
 paths = ["~/Library/Caches/ms-playwright", "~/.cache/ms-playwright"]
 restore = "npx playwright install downloads the browsers again."
 
+[[rule.items]]
+name = "browser"
+format = "subfolders"
+exclude = [".links"]
+source = "https://playwright.dev/docs/browsers"
+
 [[rule]]
 id = "bun-cache"
 name = "bun cache"
@@ -175,6 +181,11 @@ platform = "macOS and Linux"
 checked = "The page names the binary cache ~/Library/Caches/Cypress on macOS and ~/.cache/Cypress on Linux."
 clean = "`cypress cache prune` is documented on the docs_url page: it deletes every cached Cypress version except the installed one. Cypress downloads a removed version again on install."
 
+[[rule.items]]
+name = "version"
+format = "subfolders"
+source = "https://docs.cypress.io/app/references/command-line"
+
 [[rule]]
 id = "puppeteer-cache"
 name = "Puppeteer browsers"
@@ -197,9 +208,11 @@ safety = "caution"
 paths = ["~/.nvm/versions/node", "~/.volta/tools/image"]
 command_only = true
 restore = "Remove one version with nvm uninstall <version>; dclean only reports the folder. A project pinned to a removed version breaks."
+manual_cmd = "nvm uninstall <version>"
 
 [rule.disposition]
 source = "https://github.com/nvm-sh/nvm/blob/master/README.md"
 platform = "macOS and Linux"
 checked = "The nvm README puts the installed Node.js versions in ~/.nvm/versions/node. The Volta layout in its source (https://github.com/volta-cli/volta/blob/main/crates/volta-layout/src/v4.rs) puts the installed tools in tools/image under the Volta home, ~/.volta by default."
 clean = "Report only: the folders hold installed Node.js versions. Remove one with `nvm uninstall <version>`."
+manual = "https://github.com/nvm-sh/nvm/blob/master/README.md"

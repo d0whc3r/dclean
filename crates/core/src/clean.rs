@@ -316,7 +316,7 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
 }
 
 /// Checks that `candidate` is still the same real folder or file that the scan saw.
-fn verify(candidate: &Candidate) -> Result<(), Error> {
+pub(crate) fn verify(candidate: &Candidate) -> Result<(), Error> {
     // A path that is gone or cannot be read is not the folder of the scan; only the removal
     // itself gives `Error::Io`.
     let meta = std::fs::symlink_metadata(&candidate.path)

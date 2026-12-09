@@ -12,6 +12,27 @@ clean_cmd = "docker system prune --force"
 docs_url = "https://docs.docker.com/reference/cli/docker/system/prune/"
 command_only = true
 restore = "docker system prune removes stopped containers, unused networks, dangling images, and unused build cache. Images download again when you pull them. Volumes stay. The Docker daemon must run."
+manual_cmd = "docker system prune"
+[rule.disposition]
+source = "https://docs.docker.com/reference/cli/docker/system/prune/"
+platform = "macOS and Linux"
+checked = "dclean reads each local Docker engine with docker system df and lists it as a row; the page documents docker system prune for the same engine."
+clean = "docker system prune --force removes stopped containers, unused networks, dangling images, and unused build cache, as the page says. Volumes stay."
+manual = "https://docs.docker.com/reference/cli/docker/system/prune/"
+[[rule.items]]
+name = "image"
+list = "{engine} image ls --format '{{.Repository}}:{{.Tag}}' | grep -v '<none>'"
+remove = "{engine} image rm <image>"
+# remove_all: https://docs.docker.com/reference/cli/docker/image/prune/
+remove_all = "{engine} image prune --all --force"
+source = "https://docs.docker.com/reference/cli/docker/image/ls/"
+[[rule.items]]
+name = "volume"
+list = "{engine} volume ls -q"
+remove = "{engine} volume rm <volume>"
+# remove_all: https://docs.docker.com/reference/cli/docker/volume/prune/
+remove_all = "{engine} volume prune --all --force"
+source = "https://docs.docker.com/reference/cli/docker/volume/ls/"
 
 [[rule]]
 id = "podman"
@@ -22,6 +43,27 @@ clean_cmd = "podman system prune --force"
 docs_url = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html"
 command_only = true
 restore = "podman system prune removes stopped containers, unused networks, dangling images, and build cache. Volumes stay."
+manual_cmd = "podman system prune"
+[rule.disposition]
+source = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html"
+platform = "macOS and Linux"
+checked = "dclean reads each local Podman engine with podman system df and lists it as a row; the page documents podman system prune for the same engine."
+clean = "podman system prune --force removes unused containers, build containers, pods, and networks, as the page says. Volumes stay without --volumes."
+manual = "https://docs.podman.io/en/latest/markdown/podman-system-prune.1.html"
+[[rule.items]]
+name = "image"
+list = "{engine} images --noheading --format '{{.Repository}}:{{.Tag}}' | grep -v '<none>'"
+remove = "{engine} image rm <image>"
+# remove_all: https://docs.podman.io/en/latest/markdown/podman-image-prune.1.html
+remove_all = "{engine} image prune --all --force"
+source = "https://docs.podman.io/en/latest/markdown/podman-images.1.html"
+[[rule.items]]
+name = "volume"
+list = "{engine} volume ls -q"
+remove = "{engine} volume rm <volume>"
+# remove_all: https://docs.podman.io/en/latest/markdown/podman-volume-prune.1.html
+remove_all = "{engine} volume prune --force"
+source = "https://docs.podman.io/en/latest/markdown/podman-volume-ls.1.html"
 
 [[rule]]
 id = "podman-machine"
@@ -31,11 +73,20 @@ safety = "dangerous"
 paths = ["~/.local/share/containers/podman/machine"]
 command_only = true
 restore = "Each machine holds a VM disk with its images, containers, and volumes. Remove one with podman machine rm <name>; dclean only reports the folder."
+manual_cmd = "podman machine rm --force <name>"
 [rule.disposition]
 source = "https://github.com/containers/podman/blob/main/pkg/machine/env/dir.go"
 platform = "macOS and Linux"
 checked = "The Podman source puts the machine data in containers/podman/machine under the XDG data home, which is ~/.local/share when XDG_DATA_HOME is unset. The folder holds the VM images of each machine."
 clean = "Report only: the folder holds the disks of the Podman machines. The command podman machine reset deletes every machine, so the rule does not run it."
+manual = "https://docs.podman.io/en/latest/markdown/podman-machine-rm.1.html"
+[[rule.items]]
+name = "machine"
+list = "podman machine list --quiet | sed 's/[*]$//'"
+remove = "podman machine rm --force <name>"
+# remove_all: https://docs.podman.io/en/latest/markdown/podman-machine-reset.1.html
+remove_all = "podman machine reset --force"
+source = "https://docs.podman.io/en/latest/markdown/podman-machine-list.1.html"
 
 [[rule]]
 id = "lima-cache"
@@ -55,11 +106,18 @@ safety = "dangerous"
 paths = ["~/.lima"]
 command_only = true
 restore = "Each instance holds a VM disk. Remove one with limactl delete <instance>; dclean only reports the folder."
+manual_cmd = "limactl delete <instance>"
 [rule.disposition]
 source = "https://lima-vm.io/docs/config/environment-variables/"
 platform = "macOS and Linux"
 checked = "The page names LIMA_HOME as the Lima home directory, with the default ~/.lima."
 clean = "Report only: the folder holds the VM disks of the Lima instances; remove one with limactl delete."
+manual = "https://lima-vm.io/docs/reference/limactl_delete/"
+[[rule.items]]
+name = "instance"
+list = "limactl list --quiet"
+remove = "limactl delete <instance>"
+source = "https://lima-vm.io/docs/reference/limactl_list/"
 
 [[rule]]
 id = "rancher-desktop"
@@ -86,6 +144,13 @@ clean_cmd = "minikube delete --all"
 docs_url = "https://minikube.sigs.k8s.io/docs/commands/delete/"
 command_only = true
 restore = "Every minikube cluster and its state is lost. minikube start creates a new cluster."
+[[rule.items]]
+name = "profile"
+list = "ls -1 .minikube/profiles"
+remove = "minikube delete -p <profile>"
+# remove_all: https://minikube.sigs.k8s.io/docs/commands/delete/
+remove_all = "minikube delete --all"
+source = "https://minikube.sigs.k8s.io/docs/commands/delete/"
 
 [[rule]]
 id = "vagrant-boxes"
@@ -97,6 +162,13 @@ clean_cmd = "vagrant box prune"
 docs_url = "https://developer.hashicorp.com/vagrant/docs/cli/box"
 command_only = true
 restore = "vagrant box prune removes old versions of each box. Vagrant downloads a box again when a Vagrantfile needs it."
+[[rule.items]]
+name = "box"
+format = "table"
+list = "vagrant box list | awk '/[(]/{gsub(/[(),]/,\" \"); print $1, $2, $3}'"
+fields = { name = 1, provider = 2, version = 3 }
+remove = "vagrant box remove --force --provider <provider> --box-version <version> <name>"
+source = "https://developer.hashicorp.com/vagrant/docs/cli/box"
 
 [[rule]]
 id = "multipass"
@@ -109,11 +181,25 @@ paths = [
 ]
 command_only = true
 restore = "Each instance holds a VM disk. Remove one with multipass delete <name> and multipass purge; dclean only reports the folder."
+manual_cmd = "multipass delete <instance>"
 [rule.disposition]
 source = "https://canonical.com/multipass/docs/latest/how-to-guides/customise-multipass/configure-where-multipass-stores-external-data/"
 platform = "macOS and Linux"
 checked = "The page names /var/snap/multipass/common/data/multipassd on Linux and /var/root/Library/Application Support/multipassd on macOS as the data locations. The data holds the instance vault."
 clean = "Report only: the folders hold the instance disks; remove an instance with multipass delete and multipass purge."
+manual = "https://canonical.com/multipass/docs/en/latest/reference/command-line-interface/delete/"
+[[rule.items]]
+name = "instance"
+format = "table"
+list = "multipass list --format csv"
+skip = 1
+separator = ","
+fields = { instance = 1 }
+label = 2
+remove = "multipass delete --force <instance>"
+# remove_all: https://canonical.com/multipass/docs/latest/reference/command-line-interface/delete/
+remove_all = "multipass delete --all --force"
+source = "https://canonical.com/multipass/docs/latest/reference/command-line-interface/list/"
 
 [[rule]]
 id = "utm"
@@ -123,11 +209,22 @@ safety = "dangerous"
 paths = ["~/Library/Containers/com.utmapp.UTM/Data/Documents"]
 command_only = true
 restore = "Each .utm file is a VM with its disk. Delete a VM in the UTM app; dclean only reports the folder."
+manual_cmd = "utmctl delete <vm>"
 [rule.disposition]
 source = "https://github.com/utmapp/UTM/blob/main/Platform/UTMData.swift"
 platform = "macOS"
 checked = "The UTM source stores VMs in the documents directory of the sandboxed app, and the UTM repository names the bundles ~/Library/Containers/com.utmapp.UTM/Data/Documents/<name>.utm."
 clean = "Report only: each .utm bundle holds a VM and its disk; delete a VM in the UTM app."
+manual = "https://docs.getutm.app/scripting/scripting/"
+[[rule.items]]
+name = "vm"
+format = "table"
+list = "utmctl list"
+skip = 1
+fields = { vm = 1 }
+label = 3
+remove = "utmctl delete <vm>"
+source = "https://docs.getutm.app/scripting/scripting/"
 
 [[rule]]
 id = "tart-cache"
@@ -158,6 +255,11 @@ source = "https://tart.run/faq/"
 platform = "macOS"
 checked = "The page says that Tart stores the local images that you can run in ~/.tart/vms/."
 clean = "Report only: each folder holds a VM and its disk; remove one with tart delete."
+[[rule.items]]
+name = "vm"
+list = "tart list --source local --quiet"
+remove = "tart delete <name>"
+source = "https://github.com/cirruslabs/tart/blob/main/Sources/tart/Commands/List.swift"
 
 [[rule]]
 id = "virtualbox-vms"
@@ -168,11 +270,17 @@ paths = ["~/VirtualBox VMs"]
 docs_url = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
 command_only = true
 restore = "The default machine folder holds VM settings, disks, and snapshots. dclean only reports the folder. Manage individual VMs in VirtualBox."
+manual_cmd = "VBoxManage unregistervm <vm> --delete"
 [rule.disposition]
 source = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
 platform = "macOS and Linux"
 checked = "The page names $HOME/VirtualBox VMs as the common folder for all virtual machines on Linux and macOS. Each machine folder holds the settings file, the disk images, logs, and snapshots."
 clean = "Report only: the folder holds VM disks and snapshots; manage each VM in VirtualBox."
+manual = "https://www.virtualbox.org/manual/ch08.html"
+[[rule.items]]
+name = "VM folder"
+format = "subfolders"
+source = "https://docs.oracle.com/en/virtualization/virtualbox/7.0/user/TechnicalBackground.html"
 
 [[rule]]
 id = "vmware-fusion-vms"
@@ -201,11 +309,13 @@ paths = ["~/Parallels/*.pvm"]
 docs_url = "https://kb.parallels.com/en/10109"
 command_only = true
 restore = "Each bundle holds a Parallels VM and its disks. dclean only reports the bundle. Manage the VM in Parallels Desktop."
+manual_cmd = "prlctl delete <vm>"
 [rule.disposition]
 source = "https://kb.parallels.com/en/10109"
 platform = "macOS"
 checked = "The article says that the default location of virtual machines is ~/Parallels since Parallels Desktop 12."
 clean = "Report only: each .pvm bundle holds a VM and its disks; manage the VM in Parallels Desktop."
+manual = "https://docs.parallels.com/parallels-desktop-developers-guide/command-line-interface-utility/manage-virtual-machines-from-cli/general-virtual-machine-management/delete-a-virtual-machine"
 
 [[rule]]
 id = "libvirt-images"
@@ -231,11 +341,18 @@ paths = ["/var/lib/incus"]
 docs_url = "https://linuxcontainers.org/incus/docs/main/backup/"
 command_only = true
 restore = "The folder holds the Incus database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+manual_cmd = "incus delete <instance>"
 [rule.disposition]
 source = "https://linuxcontainers.org/incus/docs/main/backup/"
 platform = "Linux"
 checked = "The page says that /var/lib/incus holds the local storage, the Incus database, and the configuration."
 clean = "Report only: the folder holds the Incus database and instance data; manage instances with Incus."
+manual = "https://linuxcontainers.org/incus/docs/main/howto/instances_manage/"
+[[rule.items]]
+name = "instance"
+list = "incus list --format csv,noheader -c n"
+remove = "incus delete <instance>"
+source = "https://linuxcontainers.org/incus/docs/main/reference/manpages/incus/list/"
 
 [[rule]]
 id = "lxd-data"
@@ -246,11 +363,13 @@ paths = ["/var/snap/lxd/common/lxd", "/var/lib/lxd"]
 docs_url = "https://canonical.com/lxd/docs/latest/backup/"
 command_only = true
 restore = "The folder holds the LXD database, configuration, and local storage. Instance disks on separate devices are outside this folder. dclean only reports the folder."
+manual_cmd = "lxc delete <instance>"
 [rule.disposition]
 source = "https://canonical.com/lxd/docs/latest/backup/"
 platform = "Linux"
 checked = "The page names /var/snap/lxd/common/lxd for snap users and /var/lib/lxd otherwise. Each holds the local storage, the LXD database, and the configuration."
 clean = "Report only: the folder holds the LXD database and instance data; manage instances with LXD."
+manual = "https://canonical.com/lxd/docs/en/latest/howto/instances_manage/"
 
 [[rule]]
 id = "finch-vm"
@@ -261,8 +380,10 @@ paths = ["/Applications/Finch/lima/data"]
 docs_url = "https://github.com/runfinch/finch#how-to-shell-into-the-vm"
 command_only = true
 restore = "The folder holds Lima state and disks for the Finch VM on macOS. dclean only reports the folder. Manage containers and images through Finch."
+manual_cmd = "finch vm remove"
 [rule.disposition]
 source = "https://github.com/runfinch/finch#how-to-shell-into-the-vm"
 platform = "macOS"
 checked = "The README sets LIMA_HOME=/Applications/Finch/lima/data to reach the Finch VM on macOS, so the folder is the Lima home of the Finch VM."
 clean = "Report only: the folder holds the Finch VM disk; manage containers and images through Finch."
+manual = "https://runfinch.com/docs/cli-reference/finch_vm_remove/"

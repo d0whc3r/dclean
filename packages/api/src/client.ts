@@ -21,12 +21,14 @@ import type {
   Exclusion,
   ExclusionChange,
   ExclusionList,
+  FolderEntry,
   FolderList,
   GuiRequest,
   GuiState,
   HistoryEntry,
   HistoryFilter,
   InstalledApp,
+  ItemList,
   Job,
   JobRequest,
   McpCall,
@@ -225,6 +227,7 @@ export const api = {
   startScan: (root: string | null) => call<null>('start_scan', { root }),
   cancelScan: () => call<null>('cancel_scan'),
   listChildren: (node: number) => call<TreeEntry[]>('list_children', { node }),
+  listFolder: (path: string) => call<FolderEntry[]>('list_folder', { path }),
   nodePath: (node: number) => call<PathCrumb[]>('node_path', { node }),
   entryAt: (path: string) => call<TreeEntry>('entry_at', { path }),
   /** Shows a scan result in the file manager; it runs no file. */
@@ -241,6 +244,14 @@ export const api = {
   cleanWorktrees: (paths: string[], deleteBranch: boolean) =>
     call<CleanResult[]>('clean_worktrees', { paths, deleteBranch }),
   startJobs: (items: JobRequest[]) => call<Job[]>('start_jobs', { items }),
+  /** Lists the rows of each items table of the rule of a cache: the rows that `removeItem` takes. */
+  listItems: (path: string) => call<ItemList[]>('list_items', { path }),
+  /** Starts one job for each row (its values) of an items table of a cache: a command, or the
+   * Trash. The jobs of one cache run one after another. */
+  removeItems: (path: string, table: string, rows: string[][]) =>
+    call<Job[]>('remove_items', { path, table, rows }),
+  /** Starts a job that runs the `remove_all` command of an items table of a cache. */
+  removeAllItems: (path: string, table: string) => call<Job>('remove_all_items', { path, table }),
   listJobs: () => call<Job[]>('list_jobs'),
   cancelJob: (id: number) => call<null>('cancel_job', { id }),
   listApps: () => call<InstalledApp[]>('list_apps'),

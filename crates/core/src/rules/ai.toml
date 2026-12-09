@@ -26,12 +26,23 @@ safety = "caution"
 paths = ["~/.ollama/models", "/usr/share/ollama/.ollama/models"]
 command_only = true
 restore = "Remove one model with ollama rm <model>; models share blobs, so dclean only reports the folder."
+manual_cmd = "ollama rm <model>"
 
 [rule.disposition]
 source = "https://docs.ollama.com/faq"
 platform = "macOS and Linux"
 checked = "The FAQ names ~/.ollama/models on macOS and /usr/share/ollama/.ollama/models on Linux as the folders where Ollama stores models."
 clean = "Report only: the folder holds installed models that share blobs; remove one model with `ollama rm`."
+manual = "https://docs.ollama.com/cli"
+
+[[rule.items]]
+name = "model"
+format = "table"
+list = "ollama ls"
+skip = 1
+fields = { model = 1 }
+remove = "ollama rm <model>"
+source = "https://docs.ollama.com/cli"
 
 [[rule]]
 id = "lmstudio-models"
@@ -47,6 +58,12 @@ source = "https://lmstudio.ai/docs/app/advanced/import-model"
 platform = "macOS and Linux"
 checked = "The page shows ~/.lmstudio/models as the expected models folder, with one subfolder for each publisher and model."
 clean = "Report only: the folder holds downloaded and imported models; delete a model in the LM Studio app."
+
+[[rule.items]]
+name = "model"
+format = "subfolders"
+depth = 2
+source = "https://lmstudio.ai/docs/app/advanced/import-model"
 
 [[rule]]
 id = "continue-index"
@@ -220,6 +237,11 @@ ecosystem = "ai"
 safety = "caution"
 paths = ["~/.gemini/tmp/*/checkpoints"]
 restore = "Checkpoints do not come back: /restore cannot undo old file changes. Chats stay."
+
+[[rule.items]]
+name = "checkpoint"
+format = "subfolders"
+source = "https://geminicli.com/docs/cli/checkpointing"
 
 [[rule]]
 id = "amp-cache"

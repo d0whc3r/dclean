@@ -125,6 +125,16 @@ pub struct TreeEntry {
     pub ecosystem: Option<String>,
 }
 
+/// A child of a folder that `list_folder` read from disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct FolderEntry {
+    pub name: String,
+    pub path: String,
+    /// Disk usage in bytes, each hard-linked file once.
+    pub size: u64,
+    pub is_dir: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct PathCrumb {
     pub node: u32,
@@ -151,6 +161,11 @@ pub struct Candidate {
     pub clean_cmd: Option<String>,
     /// The official page of the tool that documents `clean_cmd`.
     pub docs_url: Option<String>,
+    /// The command of the tool that removes one item, such as `limactl delete <instance>`.
+    pub manual_cmd: Option<String>,
+    /// The `[[rule.items]]` tables of the rule: `list_items` gives their rows, and `remove_item`
+    /// removes one row.
+    pub items: Vec<dclean_core::ItemTable>,
     pub restore: String,
     /// The rule only reports this match: it offers no cleanup, and its bytes stay out of the
     /// cleanable totals.
@@ -218,6 +233,11 @@ pub struct RuleView {
     pub paths: Vec<String>,
     pub clean_cmd: Option<String>,
     pub docs_url: Option<String>,
+    /// The command of the tool that removes one item, such as `limactl delete <instance>`.
+    pub manual_cmd: Option<String>,
+    /// The `[[rule.items]]` tables of the rule: `list_items` gives their rows, and `remove_item`
+    /// removes one row.
+    pub items: Vec<dclean_core::ItemTable>,
     pub restore: String,
     pub enabled: bool,
     pub min_age_days: u32,
@@ -632,6 +652,8 @@ pub enum JobAction {
     EmptyTrash,
     /// Moves a member of a group of the last `find_duplicates` result to the Trash.
     Duplicate,
+    /// Moves an entry that the Explorer listed (`list_children` or `list_folder`) to the Trash.
+    Entry,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -649,6 +671,30 @@ impl JobState {
     pub fn is_active(self) -> bool {
         matches!(self, Self::Queued | Self::Running)
     }
+}
+
+/// The rows of one `[[rule.items]]` table of a cache, from `list_items`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ItemList {
+    /// The kind of item, such as `machine`; `remove_item` takes it as `table`.
+    pub name: String,
+    pub format: dclean_core::ItemFormat,
+    /// The placeholders of `remove`, in the order of the `values` of each row.
+    pub fields: Vec<String>,
+    /// The command that removes one row; null for subfolders, which go to the Trash.
+    pub remove: Option<String>,
+    pub rows: Vec<ItemEntry>,
+    /// Why the list failed; the table then has no rows.
+    pub error: Option<String>,
+}
+
+/// One row of an [`ItemList`]: the values of the placeholders (for subfolders, the path below
+/// the cache), an optional label, and the size of a subfolder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ItemEntry {
+    pub values: Vec<String>,
+    pub label: Option<String>,
+    pub size: Option<u64>,
 }
 
 /// One item of `start_jobs`.

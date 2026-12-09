@@ -72,6 +72,13 @@ safety = "caution"
 paths = ["~/.cache/huggingface"]
 restore = "Models download again on next use. Some are many GB."
 
+[[rule.items]]
+name = "repo"
+format = "lines"
+list = "hf cache ls -q"
+remove = "hf cache rm -y <repo>"
+source = "https://huggingface.co/docs/huggingface_hub/main/en/guides/manage-cache"
+
 [[rule]]
 id = "pants-cache"
 name = "Pants global cache"
@@ -125,6 +132,13 @@ paths = [
 ]
 restore = "Poetry downloads packages again on the next install. Its virtualenvs stay."
 
+[[rule.items]]
+name = "cache"
+format = "lines"
+list = "poetry cache list"
+remove = "poetry cache clear <cache> --all -n"
+source = "https://python-poetry.org/docs/cli/"
+
 [[rule]]
 id = "pipx-cache"
 name = "pipx cache"
@@ -153,6 +167,11 @@ platform = "macOS and Linux"
 checked = "The python-build README says it keeps a cache of downloaded package files in $PYTHON_BUILD_CACHE_PATH, which is ~/.pyenv/cache by default."
 clean = "dclean moves the folder to the trash: it holds downloaded source archives that pyenv downloads again."
 
+[[rule.items]]
+name = "download"
+format = "subfolders"
+source = "https://github.com/pyenv/pyenv#readme"
+
 [[rule]]
 id = "pyenv-versions"
 name = "pyenv Python versions"
@@ -161,12 +180,21 @@ safety = "caution"
 paths = ["~/.pyenv/versions"]
 command_only = true
 restore = "Remove one version with pyenv uninstall -f <version>; dclean only reports the folder."
+manual_cmd = "pyenv uninstall -f <version>"
 
 [rule.disposition]
 source = "https://github.com/pyenv/pyenv/blob/master/README.md"
 platform = "macOS and Linux"
 checked = "The pyenv README says the Python versions are installed under $(pyenv root)/versions/, and the pyenv root is ~/.pyenv by default."
 clean = "Report only: the folder holds installed Python versions. Remove one with `pyenv uninstall <version>`."
+manual = "https://github.com/pyenv/pyenv/blob/master/COMMANDS.md"
+
+[[rule.items]]
+name = "version"
+format = "lines"
+list = "pyenv versions --bare"
+remove = "pyenv uninstall -f <version>"
+source = "https://github.com/pyenv/pyenv/blob/master/libexec/pyenv-versions"
 
 [[rule]]
 id = "hatch-cache"

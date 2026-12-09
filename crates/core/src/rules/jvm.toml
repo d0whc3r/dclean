@@ -86,6 +86,12 @@ safety = "caution"
 paths = ["~/.gradle/caches"]
 restore = "Gradle downloads dependencies again. Stop the Gradle daemon first."
 
+[[rule.items]]
+name = "cache"
+format = "subfolders"
+exclude = ["CACHEDIR.TAG"]
+source = "https://docs.gradle.org/current/userguide/directory_layout.html"
+
 [[rule]]
 id = "maven-repo"
 name = "Maven local repository"
@@ -116,6 +122,12 @@ source = "https://docs.gradle.org/current/userguide/directory_layout.html"
 platform = "macOS and Linux"
 checked = "The page names ~/.gradle/wrapper/dists as the distributions that the Gradle Wrapper downloads and ~/.gradle/daemon as the registry and logs of the Gradle Daemon."
 clean = "dclean moves the folders to the trash: the wrapper downloads a distribution again, and the daemon writes a new registry and logs. Stop the daemon first with `gradle --stop`."
+
+[[rule.items]]
+name = "version"
+format = "subfolders"
+exclude = ["CACHEDIR.TAG"]
+source = "https://docs.gradle.org/current/userguide/directory_layout.html"
 
 [[rule]]
 id = "konan"

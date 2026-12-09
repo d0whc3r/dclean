@@ -7,10 +7,10 @@ use dclean_app::ipc::GuiState;
 use dclean_app::{
     AlertCheck, Analysis, AnalysisFilter, App, AppError, AppState, Candidate, CleanResult,
     CommandOutput, ConfigView, DiskUsage, DuplicateSearch, Emit, Event, ExcludeKind, Exclusion,
-    ExclusionChange, ExclusionList, FolderList, GuiLink, HistoryEntry, HistoryFilter, InstalledApp,
-    Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan, OrphanReport,
-    PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest, RuleView, ScanDiff,
-    ScanRoot, SelectionSize, TreeEntry,
+    ExclusionChange, ExclusionList, FolderEntry, FolderList, GuiLink, HistoryEntry, HistoryFilter,
+    InstalledApp, ItemList, Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan,
+    OrphanReport, PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest,
+    RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,11 @@ async fn cancel_scan(app: State<'_, App>) -> Result<(), AppError> {
 #[tauri::command]
 async fn list_children(app: State<'_, App>, node: u32) -> Result<Vec<TreeEntry>, AppError> {
     blocking(&app, move |a| a.list_children(node)).await
+}
+
+#[tauri::command]
+async fn list_folder(app: State<'_, App>, path: String) -> Result<Vec<FolderEntry>, AppError> {
+    blocking(&app, move |a| a.list_folder(&path)).await
 }
 
 #[tauri::command]
@@ -141,6 +146,30 @@ async fn clean_worktrees(
     delete_branch: bool,
 ) -> Result<Vec<CleanResult>, AppError> {
     blocking(&app, move |a| Ok(a.clean_worktrees(&paths, delete_branch))).await
+}
+
+#[tauri::command]
+async fn list_items(app: State<'_, App>, path: String) -> Result<Vec<ItemList>, AppError> {
+    blocking(&app, move |a| a.list_items(&path)).await
+}
+
+#[tauri::command]
+async fn remove_items(
+    app: State<'_, App>,
+    path: String,
+    table: String,
+    rows: Vec<Vec<String>>,
+) -> Result<Vec<Job>, AppError> {
+    blocking(&app, move |a| Ok(a.remove_items(&path, &table, rows))).await
+}
+
+#[tauri::command]
+async fn remove_all_items(
+    app: State<'_, App>,
+    path: String,
+    table: String,
+) -> Result<Job, AppError> {
+    blocking(&app, move |a| Ok(a.remove_all_items(&path, &table))).await
 }
 
 #[tauri::command]
@@ -439,6 +468,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             start_scan,
             cancel_scan,
             list_children,
+            list_folder,
             node_path,
             entry_at,
             list_candidates,
@@ -451,6 +481,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             check_worktree_prs,
             clean_worktrees,
             start_jobs,
+            list_items,
+            remove_items,
+            remove_all_items,
             list_jobs,
             cancel_job,
             list_apps,
