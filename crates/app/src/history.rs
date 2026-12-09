@@ -21,7 +21,7 @@ use crate::{HistoryEntry, HistoryFilter, HistoryMethod, rfc3339};
 
 /// The version of [`SCHEMA`] in `user_version`. Raise it on each change of the schema: dclean
 /// deletes a history.db with another version and creates it again.
-const SCHEMA_VERSION: usize = 5;
+const SCHEMA_VERSION: usize = 6;
 
 const SCHEMA: &str = "
     CREATE TABLE events (
@@ -48,7 +48,8 @@ const SCHEMA: &str = "
         candidates INTEGER NOT NULL,
         ecosystems TEXT NOT NULL,
         projects TEXT NOT NULL,
-        rules_hash TEXT NOT NULL
+        rules_hash TEXT NOT NULL,
+        groups TEXT NOT NULL
     );
     CREATE INDEX scan_snapshots_root_at ON scan_snapshots (root, at);
     CREATE TABLE mcp_calls (
@@ -88,6 +89,8 @@ pub(crate) struct Snapshot<'a> {
     /// By project folder: the cleanable bytes and the newest mtime (Unix seconds) of the
     /// folder and its marker.
     pub projects: Projects,
+    /// Cleanable bytes by project group key (`ProjectGroup::key`), for `scan_diff`.
+    pub groups: BTreeMap<String, u64>,
     /// The fingerprint of the rules and the exclusions of the scan; see `rules_hash`.
     pub rules_hash: String,
 }
@@ -153,12 +156,18 @@ impl Store {
     pub fn snapshot(&self, s: &Snapshot<'_>) {
         let Some(db) = &self.db else { return };
         let result = serde_json::to_string(&s.ecosystems)
-            .and_then(|e| Ok((e, serde_json::to_string(&s.projects)?)))
+            .and_then(|e| {
+                Ok((
+                    e,
+                    serde_json::to_string(&s.projects)?,
+                    serde_json::to_string(&s.groups)?,
+                ))
+            })
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))
-            .and_then(|(ecosystems, projects)| {
+            .and_then(|(ecosystems, projects, groups)| {
                 db.execute(
-                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash, groups)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                     params![
                         now(),
                         s.root.display().to_string(),
@@ -168,6 +177,7 @@ impl Store {
                         ecosystems,
                         projects,
                         s.rules_hash,
+                        groups,
                     ],
                 )
             });
@@ -425,6 +435,7 @@ mod tests {
             candidates: 2,
             ecosystems: BTreeMap::from([("Rust".into(), 30), ("JavaScript".into(), 10)]),
             projects: BTreeMap::new(),
+            groups: BTreeMap::new(),
             rules_hash: String::new(),
         });
         let row: (String, u64, String) = store

@@ -11,7 +11,8 @@ use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum GroupBy {
-    /// Group candidates by their project or parent directory.
+    /// Group candidates by project: the Git repository with its checkouts, else the folder of the
+    /// marker, else the parent folder.
     Project,
     /// Group candidates by ecosystem (rust, js, python, ...).
     Ecosystem,
@@ -157,6 +158,14 @@ pub struct SafetyCounts {
     pub dangerous: usize,
 }
 
+/// The candidates of one checkout (main or linked worktree) in a project group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckoutTotal {
+    pub path: String,
+    pub total_bytes: u64,
+    pub count: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CandidateGroup {
     pub key: String,
@@ -164,6 +173,9 @@ pub struct CandidateGroup {
     pub total_bytes: u64,
     pub count: usize,
     pub safety: SafetyCounts,
+    /// By project with Git: each checkout with its totals, in the order found.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkouts: Vec<CheckoutTotal>,
     pub candidates: Vec<Candidate>,
 }
 
@@ -173,17 +185,9 @@ pub fn group_candidates(candidates: &[Candidate], mode: GroupBy) -> Vec<Candidat
     for c in candidates {
         let (key, label) = match mode {
             GroupBy::Project => {
-                let dir = c.project.as_deref().unwrap_or_else(|| {
-                    Path::new(&c.path)
-                        .parent()
-                        .and_then(|p| p.to_str())
-                        .unwrap_or(&c.path)
-                });
-                let name = Path::new(dir)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(dir);
-                (dir.to_owned(), format!("{name} ({dir})"))
+                let key = c.group.key.display().to_string();
+                let label = format!("{} ({key})", c.group.name);
+                (key, label)
             }
             GroupBy::Ecosystem => (c.ecosystem.clone(), c.ecosystem.clone()),
             GroupBy::Rule => (c.rule_id.clone(), c.rule_name.clone()),
@@ -198,8 +202,27 @@ pub fn group_candidates(candidates: &[Candidate], mode: GroupBy) -> Vec<Candidat
                 caution: 0,
                 dangerous: 0,
             },
+            checkouts: Vec::new(),
             candidates: Vec::new(),
         });
+        if mode == GroupBy::Project
+            && let Some(checkout) = &c.group.checkout
+        {
+            let path = checkout.display().to_string();
+            let at = match entry.checkouts.iter().position(|k| k.path == path) {
+                Some(at) => at,
+                None => {
+                    entry.checkouts.push(CheckoutTotal {
+                        path,
+                        total_bytes: 0,
+                        count: 0,
+                    });
+                    entry.checkouts.len() - 1
+                }
+            };
+            entry.checkouts[at].total_bytes += c.size;
+            entry.checkouts[at].count += 1;
+        }
         entry.total_bytes = entry.total_bytes.saturating_add(c.size);
         entry.count += 1;
         match c.safety {
@@ -271,21 +294,45 @@ pub fn print_groups(groups: &[CandidateGroup]) {
             if group.count == 1 { "item" } else { "items" },
             parts.join(", ")
         );
-        for c in &group.candidates {
+        let line = |c: &Candidate, indent: &str| {
             println_clean!(
-                "  {:>10}  {:<9} {:<14} {}",
+                "{indent}{:>10}  {:<9} {:<14} {}",
                 format_size(c.size),
                 format!("{:?}", c.safety).to_lowercase(),
                 c.rule_id,
                 dclean_app::clean_line(&c.path)
             );
+        };
+        for k in &group.checkouts {
+            println_clean!(
+                "  {:>10}  checkout {} ({} {})",
+                format_size(k.total_bytes),
+                dclean_app::clean_line(&k.path),
+                k.count,
+                if k.count == 1 { "item" } else { "items" },
+            );
+            let in_checkout = |c: &&Candidate| {
+                c.group.checkout.as_ref().map(|p| p.display().to_string()) == Some(k.path.clone())
+            };
+            group
+                .candidates
+                .iter()
+                .filter(in_checkout)
+                .for_each(|c| line(c, "    "));
         }
+        let loose = |c: &&Candidate| c.group.checkout.is_none() || group.checkouts.is_empty();
+        group
+            .candidates
+            .iter()
+            .filter(loose)
+            .for_each(|c| line(c, "  "));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dclean_app::{GroupSource, ProjectGroup};
 
     fn sample(path: &str, rule_id: &str, ecosystem: &str, safety: Safety, size: u64) -> Candidate {
         Candidate {
@@ -308,8 +355,65 @@ mod tests {
                 .parent()
                 .and_then(|p| p.to_str())
                 .map(ToOwned::to_owned),
+            group: ProjectGroup {
+                key: Path::new(path).parent().unwrap().into(),
+                name: String::new(),
+                source: GroupSource::Marker,
+                checkout: None,
+                reason: None,
+            },
             guard: None,
         }
+    }
+
+    /// `sample` in the checkout `checkout` of the Git repository `repo`.
+    fn in_repo(path: &str, repo: &str, checkout: &str, size: u64) -> Candidate {
+        let mut c = sample(path, "node", "js", Safety::Safe, size);
+        c.group = ProjectGroup {
+            key: repo.into(),
+            name: "app".into(),
+            source: GroupSource::Git,
+            checkout: Some(checkout.into()),
+            reason: None,
+        };
+        c
+    }
+
+    #[test]
+    fn project_group_cli_totals_the_repository_and_each_checkout() {
+        let items = vec![
+            in_repo("/w/app/web/node_modules", "/w/app", "/w/app", 500),
+            in_repo("/t/feature/node_modules", "/w/app", "/t/feature", 300),
+            in_repo("/w/app/api/node_modules", "/w/app", "/w/app", 100),
+            sample("/w/other/node_modules", "node", "js", Safety::Safe, 50),
+        ];
+
+        let groups = group_candidates(&items, GroupBy::Project);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].key, "/w/app");
+        assert_eq!(groups[0].label, "app (/w/app)");
+        assert_eq!((groups[0].total_bytes, groups[0].count), (900, 3));
+        assert_eq!(
+            groups[0].checkouts,
+            [
+                CheckoutTotal {
+                    path: "/w/app".into(),
+                    total_bytes: 600,
+                    count: 2
+                },
+                CheckoutTotal {
+                    path: "/t/feature".into(),
+                    total_bytes: 300,
+                    count: 1
+                },
+            ]
+        );
+        assert!(groups[1].checkouts.is_empty(), "no checkout without Git");
+        assert!(
+            group_candidates(&items, GroupBy::Rule)[0]
+                .checkouts
+                .is_empty()
+        );
     }
 
     #[test]

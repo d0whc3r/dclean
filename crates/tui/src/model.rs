@@ -3,7 +3,6 @@
 //! and `lib.rs` runs each effect on [`dclean_app::App`].
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use dclean_app::{
@@ -508,37 +507,41 @@ impl Model {
     }
 
     /// Groups the visible Cleanup candidates by `self.group_by` and flattens them with
-    /// collapsed/expanded state.
+    /// collapsed/expanded state. A project group with Git has a row for each checkout (main or
+    /// linked worktree) with its totals, then the candidates of that checkout.
     pub fn cleanup_rows(&self) -> Vec<CleanupRow> {
         struct GroupAcc {
             label: String,
-            total_bytes: u64,
             indices: Vec<usize>,
-            safe: usize,
-            caution: usize,
-            dangerous: usize,
+            /// The checkouts in the order found, each with its candidates.
+            checkouts: Vec<(String, Vec<usize>)>,
         }
         let visible = self.visible();
         if self.group_by == GroupBy::Flat {
             return visible.into_iter().map(CleanupRow::Item).collect();
         }
         let list = &self.candidates;
+        let row = |key: String, label: String, indices: Vec<usize>| {
+            let count = |s: Safety| indices.iter().filter(|&&i| list[i].safety == s).count();
+            CleanupRow::Group {
+                collapsed: self.collapsed_groups.contains(&key),
+                key,
+                label,
+                total_bytes: indices.iter().map(|&i| list[i].size).sum(),
+                safe: count(Safety::Safe),
+                caution: count(Safety::Caution),
+                dangerous: count(Safety::Dangerous),
+                indices,
+            }
+        };
         let mut map: BTreeMap<String, GroupAcc> = BTreeMap::new();
         for i in visible {
             let c = &list[i];
             let (key, label) = match self.group_by {
                 GroupBy::Project => {
-                    let dir = c.project.as_deref().unwrap_or_else(|| {
-                        Path::new(&c.path)
-                            .parent()
-                            .and_then(|p| p.to_str())
-                            .unwrap_or(&c.path)
-                    });
-                    let name = Path::new(dir)
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or(dir);
-                    (format!("project:{dir}"), format!("{name} ({dir})"))
+                    let key = c.group.key.display().to_string();
+                    let label = format!("{} ({key})", c.group.name);
+                    (format!("project:{key}"), label)
                 }
                 GroupBy::Ecosystem => (format!("eco:{}", c.ecosystem), c.ecosystem.clone()),
                 GroupBy::Rule => (format!("rule:{}", c.rule_id), c.rule_name.clone()),
@@ -546,45 +549,51 @@ impl Model {
             };
             let entry = map.entry(key).or_insert_with(|| GroupAcc {
                 label,
-                total_bytes: 0,
                 indices: Vec::new(),
-                safe: 0,
-                caution: 0,
-                dangerous: 0,
+                checkouts: Vec::new(),
             });
-            entry.total_bytes = entry.total_bytes.saturating_add(c.size);
             entry.indices.push(i);
-            match c.safety {
-                Safety::Safe => entry.safe += 1,
-                Safety::Caution => entry.caution += 1,
-                Safety::Dangerous => entry.dangerous += 1,
+            if self.group_by == GroupBy::Project
+                && let Some(checkout) = &c.group.checkout
+            {
+                let path = checkout.display().to_string();
+                match entry.checkouts.iter_mut().find(|(p, _)| *p == path) {
+                    Some((_, items)) => items.push(i),
+                    None => entry.checkouts.push((path, vec![i])),
+                }
             }
         }
+        let total = |ix: &[usize]| ix.iter().map(|&i| list[i].size).sum::<u64>();
         let mut groups: Vec<_> = map.into_iter().collect();
         groups.sort_by(|a, b| match self.sort {
-            Sort::Size => {
-                b.1.total_bytes
-                    .cmp(&a.1.total_bytes)
-                    .then_with(|| a.1.label.cmp(&b.1.label))
-            }
+            Sort::Size => total(&b.1.indices)
+                .cmp(&total(&a.1.indices))
+                .then_with(|| a.1.label.cmp(&b.1.label)),
             Sort::Name => a.1.label.cmp(&b.1.label),
         });
         let mut rows = Vec::new();
         for (key, acc) in groups {
             let collapsed = self.collapsed_groups.contains(&key);
-            rows.push(CleanupRow::Group {
-                key,
-                label: acc.label,
-                total_bytes: acc.total_bytes,
-                indices: acc.indices.clone(),
-                safe: acc.safe,
-                caution: acc.caution,
-                dangerous: acc.dangerous,
-                collapsed,
-            });
-            if !collapsed {
-                rows.extend(acc.indices.into_iter().map(CleanupRow::Item));
+            rows.push(row(key.clone(), acc.label, acc.indices.clone()));
+            if collapsed {
+                continue;
             }
+            let no_checkouts = acc.checkouts.is_empty();
+            for (path, items) in acc.checkouts {
+                let checkout = format!("{key}\ncheckout:{path}");
+                let shut = self.collapsed_groups.contains(&checkout);
+                rows.push(row(checkout, format!("  checkout {path}"), items.clone()));
+                if !shut {
+                    rows.extend(items.into_iter().map(CleanupRow::Item));
+                }
+            }
+            // The items outside any checkout, as the CLI lists them after the checkouts.
+            rows.extend(
+                acc.indices
+                    .into_iter()
+                    .filter(|&i| no_checkouts || list[i].group.checkout.is_none())
+                    .map(CleanupRow::Item),
+            );
         }
         rows
     }
@@ -1453,7 +1462,7 @@ impl Model {
             }
             Event::ScanFound(c) => {
                 self.scanning = true;
-                self.previews.push(c);
+                self.previews.push(*c);
                 Vec::new()
             }
             Event::ScanEnded(state) => {
@@ -1622,7 +1631,7 @@ impl Model {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use dclean_app::{AppState, JobState, RuleKind};
+    use dclean_app::{AppState, GroupSource, JobState, ProjectGroup, RuleKind};
     use dclean_core::Safety;
 
     pub fn candidate(path: &str, rule: &str, size: u64, cmd: Option<&str>) -> Candidate {
@@ -1643,7 +1652,20 @@ pub(crate) mod tests {
             restore: "npm install".into(),
             report_only: false,
             project: None,
+            group: folder_group(path),
             guard: None,
+        }
+    }
+
+    /// The group without Git of a candidate at `path`: its parent folder.
+    pub fn folder_group(path: &str) -> ProjectGroup {
+        let key = std::path::Path::new(path).parent().unwrap().to_path_buf();
+        ProjectGroup {
+            name: key.file_name().unwrap().to_string_lossy().into(),
+            key,
+            source: GroupSource::Folder,
+            checkout: None,
+            reason: None,
         }
     }
 
@@ -2433,6 +2455,7 @@ pub(crate) mod tests {
             restore: "next build".into(),
             report_only: false,
             project: Some("/home/u/code/dclean".into()),
+            group: folder_group("/home/u/code/dclean/.next"),
             guard: None,
         });
         m.update(Action::Loaded(Loaded::Candidates(candidates)));
@@ -2469,6 +2492,74 @@ pub(crate) mod tests {
         assert_eq!(m.group_by, GroupBy::Rule);
         press(&mut m, "g");
         assert_eq!(m.group_by, GroupBy::Flat);
+    }
+
+    #[test]
+    fn project_group_tui_rows_show_each_checkout_with_its_totals() {
+        let mut m = scanned();
+        let git = |path: &str, checkout: &str, size: u64| {
+            let mut c = candidate(path, "Node.js", size, None);
+            c.group = ProjectGroup {
+                key: "/home/u/code/app".into(),
+                name: "app".into(),
+                source: GroupSource::Git,
+                checkout: Some(checkout.into()),
+                reason: None,
+            };
+            c
+        };
+        // A candidate of the same group outside any checkout.
+        let mut loose = candidate("/home/u/code/app/.cache", "Node.js", 1 << 20, None);
+        loose.group.key = "/home/u/code/app".into();
+        loose.group.name = "app".into();
+        m.update(Action::Loaded(Loaded::Candidates(vec![
+            git(
+                "/home/u/code/app/web/node_modules",
+                "/home/u/code/app",
+                4 << 30,
+            ),
+            git("/tmp/wt/feature/node_modules", "/tmp/wt/feature", 2 << 30),
+            git(
+                "/home/u/code/app/api/node_modules",
+                "/home/u/code/app",
+                1 << 30,
+            ),
+            candidate("/home/u/code/web/node_modules", "Node.js", 1 << 20, None),
+            loose,
+        ])));
+        m.update(Action::Tab(Tab::Cleanup));
+        press(&mut m, "g");
+        let rows = m.cleanup_rows();
+        let header = |r: &CleanupRow| match r {
+            CleanupRow::Group {
+                label,
+                total_bytes,
+                indices,
+                ..
+            } => Some((label.clone(), *total_bytes, indices.len())),
+            CleanupRow::Item(_) => None,
+        };
+        let headers: Vec<_> = rows.iter().filter_map(header).collect();
+        assert_eq!(
+            headers,
+            [
+                ("app (/home/u/code/app)".into(), (7 << 30) + (1 << 20), 4),
+                ("  checkout /home/u/code/app".into(), 5 << 30, 2),
+                ("  checkout /tmp/wt/feature".into(), 2 << 30, 1),
+                ("web (/home/u/code/web)".into(), 1 << 20, 1),
+            ]
+        );
+        assert_eq!(rows.len(), 9, "4 headers and 5 items");
+        assert!(
+            matches!(rows[6], CleanupRow::Item(i) if m.candidates[i].path == "/home/u/code/app/.cache"),
+            "the item outside any checkout follows the checkouts: {rows:?}"
+        );
+
+        // Space on a checkout marks only its candidates.
+        m.set_sel(4);
+        press(&mut m, " ");
+        assert_eq!(m.marked.len(), 1);
+        assert!(m.marked.contains("/tmp/wt/feature/node_modules"));
     }
 
     #[test]

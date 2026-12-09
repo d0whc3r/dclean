@@ -2135,11 +2135,8 @@ mod tests {
         )));
         for i in 1..=6u64 {
             let path = format!("/home/u/p{i}/node_modules");
-            m.update(Action::App(dclean_app::Event::ScanFound(candidate(
-                &path,
-                "Node.js",
-                i << 20,
-                None,
+            m.update(Action::App(dclean_app::Event::ScanFound(Box::new(
+                candidate(&path, "Node.js", i << 20, None),
             ))));
         }
         let screen = draw(&mut m, 80, 24);
@@ -2220,11 +2217,8 @@ mod tests {
     fn scan_stream_ended_cancelled_shows_cancelled() {
         let mut m = Model::new("/home/u".into(), true, false);
         m.update(Action::Rescan);
-        m.update(Action::App(dclean_app::Event::ScanFound(candidate(
-            "/home/u/p/node_modules",
-            "Node.js",
-            1 << 20,
-            None,
+        m.update(Action::App(dclean_app::Event::ScanFound(Box::new(
+            candidate("/home/u/p/node_modules", "Node.js", 1 << 20, None),
         ))));
         m.update(Action::App(dclean_app::Event::ScanEnded(
             dclean_app::AppState {

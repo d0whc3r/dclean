@@ -6,6 +6,8 @@ mod duplicates;
 mod editor;
 mod exclusions;
 mod folders;
+#[cfg(test)]
+mod group_tests;
 mod gui_link;
 mod history;
 pub mod ipc;
@@ -48,7 +50,7 @@ pub use dclean_apps::{
 };
 pub use dclean_core::{
     ContainerEngine, DuplicateFile, DuplicateGroup, DuplicatePhase, Duplicates, DuplicatesProgress,
-    EngineState, Guard, HardLinkSet, StorageCategory, StorageKind,
+    EngineState, GroupSource, Guard, HardLinkSet, ProjectGroup, StorageCategory, StorageKind,
 };
 pub use editor::edit_in_editor;
 pub use exclusions::{Exclusion, ExclusionEntry, ExclusionList, PathState};
@@ -682,7 +684,7 @@ impl App {
             let mut st = self.lock();
             if st.generation == generation {
                 st.pending.push(c);
-                emit(Event::ScanFound(shown));
+                emit(Event::ScanFound(Box::new(shown)));
             }
         };
         let cancelled = || {
@@ -1485,12 +1487,16 @@ fn snapshot_of<'a>(
     projects: history::Projects,
 ) -> history::Snapshot<'a> {
     let mut ecosystems = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for c in &st.found {
         let ecosystem = rules
             .iter()
             .find(|r| r.id == c.rule_id)
             .map_or("", |r| r.ecosystem.as_str());
         *ecosystems.entry(ecosystem.to_owned()).or_default() += c.size;
+        *groups
+            .entry(c.project_group().key.display().to_string())
+            .or_default() += c.size;
     }
     let summary = st.summary.as_ref();
     history::Snapshot {
@@ -1500,6 +1506,7 @@ fn snapshot_of<'a>(
         candidates: summary.map_or(0, |s| s.candidates),
         ecosystems,
         projects,
+        groups,
         rules_hash: rules_hash(rules, config),
     }
 }
@@ -1583,6 +1590,7 @@ fn view(c: &Found, rules: &[Rule]) -> Candidate {
             .as_ref()
             .and(c.path.parent())
             .map(|p| p.display().to_string()),
+        group: c.project_group(),
         guard: c.guard.clone(),
     }
 }
@@ -2408,7 +2416,7 @@ mod tests {
         events
             .iter()
             .filter_map(|e| match e {
-                Event::ScanFound(c) => Some(c),
+                Event::ScanFound(c) => Some(&**c),
                 _ => None,
             })
             .collect()

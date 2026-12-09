@@ -26,6 +26,7 @@ const CANDIDATE: Candidate = {
   restore: 'npm install',
   report_only: false,
   project: '/p/web',
+  group: { key: '/p/web', name: '', source: 'marker', checkout: null, reason: null },
   guard: null,
 }
 
@@ -116,6 +117,7 @@ it('disables the Trash and delete buttons of a kept Xcode entry, with the reason
     ...CANDIDATE,
     path: '/x/iOS DeviceSupport/17.4 (21E213)',
     project: null,
+    group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
     guard: { kind: 'device_support', family: 'iOS', version: '17.4', newest: true },
   }
   const older: Candidate = {

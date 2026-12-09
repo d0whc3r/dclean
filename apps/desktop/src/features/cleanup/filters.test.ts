@@ -28,6 +28,13 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     restore: 'npm install',
     report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
+    group: {
+      key: path.replace(/\/[^/]+$/u, ''),
+      name: '',
+      source: 'marker',
+      checkout: null,
+      reason: null,
+    },
     guard: null,
     ...extra,
   }
@@ -48,6 +55,18 @@ describe('countShown', () => {
     expect(countShown(items, { ...DEFAULT_FILTERS, globalFilter: ' API ' })).toBe(1)
     expect(countShown(items, withFilter(DEFAULT_FILTERS, 'rule', 'js'))).toBe(1)
     expect(countShown(items, withFilter(DEFAULT_FILTERS, 'size', 100))).toBe(1)
+  })
+
+  it('matches the project group key only as a whole', () => {
+    const git = { name: 'app', source: 'git' as const, reason: null }
+    const wt = candidate('/tmp/wt/node_modules', {
+      group: { ...git, key: '/r/app', checkout: '/tmp/wt' },
+    })
+    const search = (globalFilter: string) => countShown([wt], { ...DEFAULT_FILTERS, globalFilter })
+    expect(search('/r/app')).toBe(1)
+    expect(search('/r/ap')).toBe(0)
+    expect(search('/r')).toBe(0)
+    expect(search('/tmp/w')).toBe(1)
   })
 
   it('shows nothing when no safety level is chosen, and everything without a safety filter', () => {

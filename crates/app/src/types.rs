@@ -1,7 +1,7 @@
 //! The types of the app API in docs/api.md. `bindings.ts` is generated from them.
 
 use dclean_core::{
-    AlertScope, Config, Disposition, Guard, McpConfig, RuleOrigin, Safety, SizeNote,
+    AlertScope, Config, Disposition, Guard, McpConfig, ProjectGroup, RuleOrigin, Safety, SizeNote,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -157,6 +157,9 @@ pub struct Candidate {
     pub report_only: bool,
     /// The project folder of a project candidate; null for a global cache.
     pub project: Option<String>,
+    /// The project group: the Git repository and the checkout that hold the candidate, else the
+    /// folder of its marker, else its parent folder. Grouping and totals by project use `key`.
+    pub group: ProjectGroup,
     /// Project artifact: Git-tracked files in it, a build or install that uses it, or why the
     /// check could not run. Xcode DeviceSupport version or archive: its version or identity and
     /// whether dclean keeps it. Null for another global cache and a worktree entry.
@@ -712,7 +715,7 @@ pub enum Event {
     ScanProgress(ScanProgress),
     /// A preview of a project candidate while the scan runs: its sizes are the tree size, not
     /// measured, and it cannot be cleaned until the scan ends.
-    ScanFound(Candidate),
+    ScanFound(Box<Candidate>),
     /// The scan ended: `outcome` says how. It comes once per scan, and never for a scan that a
     /// newer scan replaced.
     ScanEnded(AppState),

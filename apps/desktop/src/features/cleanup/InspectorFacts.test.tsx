@@ -26,6 +26,7 @@ const CARGO: Candidate = {
   restore: 'cargo build',
   report_only: false,
   project: '/p/app',
+  group: { key: '/p/app', name: '', source: 'marker', checkout: null, reason: null },
   guard: null,
 }
 

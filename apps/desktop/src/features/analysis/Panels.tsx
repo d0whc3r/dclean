@@ -51,7 +51,7 @@ export function ShowData({ children }: { children: ReactNode }) {
 export function ByProject({ data }: { data: Analysis }) {
   return (
     <SimpleTable
-      caption="Space freed by project"
+      caption="Space freed by project folder"
       head={['Project', 'Freed', 'Cleanups', 'Failures']}
       empty="No project cleanup in this range."
       rows={data.by_project.map((g) => ({

@@ -59,6 +59,13 @@ export function candidate(path: string, extra: Partial<Candidate> = {}): Candida
     restore: 'npm install',
     report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
+    group: {
+      key: path.replace(/\/[^/]+$/u, ''),
+      name: '',
+      source: 'marker',
+      checkout: null,
+      reason: null,
+    },
     guard: { kind: 'clear' },
     ...extra,
   }

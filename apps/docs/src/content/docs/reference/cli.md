@@ -66,7 +66,7 @@ Options:
           Group cleanable artifacts by project, ecosystem, or rule
 
           Possible values:
-          - project:   Group candidates by their project or parent directory
+          - project:   Group candidates by project: the Git repository with its checkouts, else the folder of the marker, else the parent folder
           - ecosystem: Group candidates by ecosystem (rust, js, python, ...)
           - rule:      Group candidates by rule / artifact kind
 
@@ -138,7 +138,7 @@ Options:
           Group matched candidates by project, ecosystem, or rule
 
           Possible values:
-          - project:   Group candidates by their project or parent directory
+          - project:   Group candidates by project: the Git repository with its checkouts, else the folder of the marker, else the parent folder
           - ecosystem: Group candidates by ecosystem (rust, js, python, ...)
           - rule:      Group candidates by rule / artifact kind
 

@@ -36,13 +36,17 @@ export const MIN_SIZES = [
   { bytes: 1024 * MIB, label: '1 GiB or more' },
 ] as const
 
-/** Whether the path or the project of `candidate` contains the search, without case. */
+/**
+ * Whether the path or the project folder of `candidate` contains the search, without case, or the
+ * search is its project group key. The group key lets a link to a repository keep its linked
+ * worktrees.
+ */
 export function matchesQuery(candidate: Candidate, query: unknown): boolean {
-  const q = typeof query === 'string' ? query.trim().toLowerCase() : ''
+  const raw = typeof query === 'string' ? query.trim() : ''
+  const q = raw.toLowerCase()
   return (
-    q === '' ||
-    candidate.path.toLowerCase().includes(q) ||
-    (candidate.project?.toLowerCase().includes(q) ?? false)
+    candidate.group.key === raw ||
+    [candidate.path, candidate.project ?? ''].some((text) => text.toLowerCase().includes(q))
   )
 }
 

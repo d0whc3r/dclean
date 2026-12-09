@@ -296,8 +296,8 @@ mod tests {
 
     fn snapshot(db: &Connection, at: u64, root: &str, projects: &str) {
         db.execute(
-            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash)
-             VALUES (?1, ?2, 0, 0, 0, '{}', ?3, '')",
+            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash, groups)
+             VALUES (?1, ?2, 0, 0, 0, '{}', ?3, '', '{}')",
             params![at, root, projects],
         )
         .unwrap();

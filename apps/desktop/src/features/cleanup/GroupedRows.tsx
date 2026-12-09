@@ -1,7 +1,7 @@
 import type { Candidate } from '@dclean/api'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react'
 
 import { RuleCell, Swatch } from '@/components/data'
 import { RowJobCell } from '@/components/JobStatus'
@@ -13,8 +13,28 @@ import {
   bulkSelectable,
   GUARDED_TITLE,
   type CandidateGroup,
+  type CheckoutGroup,
   type GroupCheckState,
 } from './grouping'
+
+const CHECKOUT_ROW =
+  'absolute inset-x-0 top-0 flex items-center gap-2 border-b bg-muted/20 py-1.5 ps-10 pe-4 text-xs text-muted-foreground'
+
+/** What decides a project group, for a person. */
+function sourceText(group: CandidateGroup): string | null {
+  switch (group.source) {
+    case 'git': {
+      const n = group.checkouts.length
+      return `Git, ${formatCount(n)} ${n === 1 ? 'checkout' : 'checkouts'}`
+    }
+    case 'marker':
+      return 'Project folder, no Git'
+    case 'folder':
+      return 'Folder'
+    case null:
+      return null
+  }
+}
 
 const GROUP_ROW =
   'absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-muted/40 px-4 py-2 hover:bg-muted/70'
@@ -90,6 +110,14 @@ export function GroupHeaderRow({
           <span className="measured">{formatCount(group.items.length)}</span>{' '}
           {group.items.length === 1 ? 'item' : 'items'}
         </span>
+        {sourceText(group) !== null && (
+          <span
+            className="hidden shrink-0 text-xs text-muted-foreground lg:inline"
+            title={group.reason ?? undefined}
+          >
+            {sourceText(group)}
+          </span>
+        )}
       </button>
       <div className="hidden shrink-0 md:block">
         <SafetySummary counts={group.safetyCounts} />
@@ -106,6 +134,48 @@ export function GroupHeaderRow({
           />
         </span>
       </div>
+    </div>
+  )
+}
+
+/** One checkout (main or linked worktree) of a Git project group, with its totals. */
+export function CheckoutRow({
+  checkout,
+  sharedPrefix,
+  index,
+  start,
+  measureRef,
+}: {
+  checkout: CheckoutGroup
+  sharedPrefix: string
+  index: number
+  start: number
+  measureRef: (node: HTMLDivElement | null) => void
+}) {
+  const n = checkout.items.length
+  return (
+    <div
+      ref={measureRef}
+      data-index={index}
+      role="row"
+      aria-rowindex={index + 1}
+      className={CHECKOUT_ROW}
+      style={{ transform: `translateY(${start}px)` }}
+    >
+      <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
+      <span role="cell" className="min-w-0 flex-1 truncate">
+        <span className="sr-only">Checkout </span>
+        <DimmedPath path={checkout.path} prefix={sharedPrefix} />
+      </span>
+      <span role="cell" className="shrink-0">
+        <span className="measured">{formatCount(n)}</span> {n === 1 ? 'item' : 'items'}
+      </span>
+      <span
+        role="cell"
+        className="w-[72px] shrink-0 text-right measured font-medium text-foreground"
+      >
+        {formatBytes(checkout.totalSize)}
+      </span>
     </div>
   )
 }

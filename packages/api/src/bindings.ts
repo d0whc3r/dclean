@@ -262,6 +262,11 @@ export type Candidate = {
 	/**  The project folder of a project candidate; null for a global cache. */
 	project: string | null,
 	/**
+	 *  The project group: the Git repository and the checkout that hold the candidate, else the
+	 *  folder of its marker, else its parent folder. Grouping and totals by project use `key`.
+	 */
+	group: ProjectGroup,
+	/**
 	 *  Project artifact: Git-tracked files in it, a build or install that uses it, or why the
 	 *  check could not run. Xcode DeviceSupport version or archive: its version or identity and
 	 *  whether dclean keeps it. Null for another global cache and a worktree entry.
@@ -571,6 +576,15 @@ export type GroupDelta = {
 	status: DeltaStatus,
 	delta: Delta,
 };
+
+/**  What decides the group of a candidate. */
+export type GroupSource = 
+/**  The common Git folder of the checkout that holds the candidate. */
+"git" | 
+/**  The folder of the marker that the rule matched, without a verified Git identity. */
+"marker" | 
+/**  The parent folder of the candidate: a global cache, or no marker and no Git identity. */
+"folder";
 
 /**  The cleanups of one ecosystem or one project. */
 export type GroupTotal = {
@@ -938,6 +952,25 @@ export type PlanItem = {
 	ino: number,
 	/**  Why its size is incomplete. `None` when every entry was read. */
 	partial: PartialReason | null,
+};
+
+/**
+ *  The project of a candidate. Linked worktrees and the main checkout of one repository share
+ *  `key`; `checkout` tells them apart.
+ */
+export type ProjectGroup = {
+	/**
+	 *  The repository for `git`: the main checkout folder, or the Git folder of a bare
+	 *  repository or a submodule, after symlinks. Else the folder of `source`.
+	 */
+	key: string,
+	/**  The last part of `key`, without `.git`. */
+	name: string,
+	source: GroupSource,
+	/**  The checkout folder (main or linked worktree) that holds the candidate; null without Git. */
+	checkout: string | null,
+	/**  Why there is no Git identity, when the Git metadata is missing, unreadable, or invalid. */
+	reason: string | null,
 };
 
 /**  What the scan could not do with an entry. */

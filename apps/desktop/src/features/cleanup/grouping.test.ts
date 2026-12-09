@@ -30,6 +30,13 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     restore: 'npm install',
     report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
+    group: {
+      key: path.replace(/\/[^/]+$/u, ''),
+      name: path.split('/').at(-2) ?? '',
+      source: 'marker',
+      checkout: null,
+      reason: null,
+    },
     guard: null,
     ...extra,
   }
@@ -91,6 +98,21 @@ describe('flattenGroups', () => {
     expect(collapsed).toHaveLength(4)
     expect(collapsed[0]?.kind).toBe('group')
     expect(collapsed[1]?.kind).toBe('group')
+  })
+
+  it('lists the items outside any checkout after the checkouts of their group', () => {
+    const git = { key: '/r/app', name: 'app', source: 'git' as const, reason: null }
+    const inside = candidate('/r/app/node_modules', { group: { ...git, checkout: '/r/app' } })
+    const loose = candidate('/r/app/.cache', {
+      group: { ...git, source: 'marker', checkout: null },
+    })
+    const rows = flattenGroups(buildGroups([inside, loose], 'project'), new Set())
+    expect(rows.map((r) => (r.kind === 'candidate' ? r.candidate.path : r.kind))).toEqual([
+      'group',
+      'checkout',
+      '/r/app/node_modules',
+      '/r/app/.cache',
+    ])
   })
 })
 

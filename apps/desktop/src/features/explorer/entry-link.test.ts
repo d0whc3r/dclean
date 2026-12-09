@@ -21,6 +21,7 @@ function candidate(path: string): Candidate {
     restore: 'npm install',
     report_only: false,
     project: null,
+    group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
     guard: null,
   }
 }

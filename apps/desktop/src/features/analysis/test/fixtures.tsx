@@ -145,6 +145,13 @@ function candidate(
     restore: '',
     report_only: false,
     project: path.startsWith('/src/') ? path.split('/').slice(0, 3).join('/') : null,
+    group: {
+      key: path.replace(/\/[^/]+$/u, ''),
+      name: '',
+      source: 'folder',
+      checkout: null,
+      reason: null,
+    },
     guard: null,
   }
 }

@@ -6,6 +6,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="$root/apps/docs/src/content/docs/reference/mcp-clients.md"
 cd "$root"
+# A temporary config folder, so the binary never reads or writes the real config or history.db.
+XDG_CONFIG_HOME="$(mktemp -d)"
+export XDG_CONFIG_HOME
+trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
 cargo build --locked --quiet -p dclean
 
 {

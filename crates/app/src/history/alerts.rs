@@ -31,7 +31,7 @@ impl Store {
             None => Vec::new(),
             Some(db) => db
                 .prepare_cached(
-                    "SELECT at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash
+                    "SELECT at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash, groups
                      FROM scan_snapshots
                      WHERE root = ?1 AND rules_hash = (
                          SELECT rules_hash FROM scan_snapshots WHERE root = ?1
@@ -154,6 +154,7 @@ mod tests {
                 .map(|b| ("/r/app".into(), (b, 0)))
                 .into_iter()
                 .collect(),
+            groups: std::collections::BTreeMap::new(),
             rules_hash: rules_hash.into(),
         });
     }

@@ -4,6 +4,7 @@ mod containers;
 mod duplicates;
 mod guard;
 mod measure;
+mod project;
 mod rules;
 mod trash;
 mod tree;
@@ -33,6 +34,7 @@ pub use measure::{
     Measure, MeasureFn, RunError, SizeNote, local_snapshots, measure, measure_paths, measure_with,
     mount_point, run_with_timeout,
 };
+pub use project::{GroupSource, ProjectGroup};
 use rules::load_rules;
 pub use rules::{
     Disposition, GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules,

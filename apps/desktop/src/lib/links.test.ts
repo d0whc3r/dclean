@@ -75,6 +75,7 @@ function cache(rule_id: string, path: string): Candidate {
     restore: '',
     report_only: false,
     project: null,
+    group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
     guard: null,
   }
 }

@@ -22,10 +22,11 @@ pub(super) struct Row {
     pub ecosystems: BTreeMap<String, u64>,
     pub projects: Projects,
     pub rules_hash: String,
+    pub groups: BTreeMap<String, u64>,
 }
 
 impl Row {
-    /// The columns `at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash`.
+    /// The columns `at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash, groups`.
     pub(super) fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             at: r.get(0)?,
@@ -34,6 +35,7 @@ impl Row {
             ecosystems: json_column(r, 3)?,
             projects: json_column(r, 4)?,
             rules_hash: r.get(5)?,
+            groups: json_column(r, 6)?,
         })
     }
 }
@@ -45,7 +47,7 @@ impl Store {
             None => Vec::new(),
             Some(db) => db
                 .prepare_cached(
-                    "SELECT at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash
+                    "SELECT at, total_bytes, cleanable_bytes, ecosystems, projects, rules_hash, groups
                      FROM scan_snapshots WHERE root = ?1 ORDER BY at DESC, id DESC LIMIT 2",
                 )?
                 .query_map(params![root_text], Row::read)?
@@ -95,11 +97,6 @@ fn compare(root: String, rows: &[Row]) -> ScanDiff {
     } else {
         None
     };
-    let project_bytes = |p: &Projects| -> BTreeMap<String, u64> {
-        p.iter()
-            .map(|(k, (bytes, _))| (k.clone(), *bytes))
-            .collect()
-    };
     ScanDiff {
         root,
         current_at: Some(at(current)),
@@ -109,10 +106,7 @@ fn compare(root: String, rows: &[Row]) -> ScanDiff {
         total: Some(delta(current.total_bytes, previous.total_bytes)),
         cleanable: Some(delta(current.cleanable_bytes, previous.cleanable_bytes)),
         by_ecosystem: groups(&current.ecosystems, &previous.ecosystems),
-        by_project: groups(
-            &project_bytes(&current.projects),
-            &project_bytes(&previous.projects),
-        ),
+        by_project: groups(&current.groups, &previous.groups),
     }
 }
 
@@ -175,6 +169,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v, 0)))
                 .collect(),
+            groups: projects.iter().map(|(k, v)| ((*k).into(), *v)).collect(),
             rules_hash: rules_hash.into(),
         }
     }

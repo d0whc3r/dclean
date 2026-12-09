@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::guard::set_guards_with;
 use crate::measure::NEVER;
+use crate::project::ProjectGroup;
 use crate::rules::find_artifacts;
 use crate::worktree::{self, PRUNABLE_RULE};
 use crate::xcode;
@@ -97,6 +98,10 @@ pub struct Candidate {
     /// its version or archive identity, and whether dclean keeps it.
     #[serde(default)]
     pub guard: Option<Guard>,
+    /// The project of the candidate, set at the end of the scan; `None` for a preview or a
+    /// global cache, which [`Candidate::project_group`] groups without Git.
+    #[serde(default)]
+    pub group: Option<ProjectGroup>,
 }
 
 impl Candidate {
@@ -134,7 +139,15 @@ impl Candidate {
             command_only: rule.command_only,
             report_only: rule.reports_only(),
             guard: None,
+            group: None,
         })
+    }
+
+    /// The group of [`crate::project::set_groups`], else the group without Git.
+    pub fn project_group(&self) -> ProjectGroup {
+        self.group
+            .clone()
+            .unwrap_or_else(|| ProjectGroup::fallback(self, None))
     }
 
     /// The clean command of this candidate: the one of its container engine, the removal of
@@ -195,6 +208,7 @@ pub fn match_candidates(
             tree, rules, config, steps,
         ));
     }
+    crate::project::set_groups(tree, &mut found);
     found
 }
 

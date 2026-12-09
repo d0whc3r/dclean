@@ -5,14 +5,43 @@ import { useCallback, useRef } from 'react'
 
 import { useFillHeight } from '@/components/data-table/fill-height'
 
-import { GroupedCandidateRow, GroupHeaderRow } from './GroupedRows'
+import { CheckoutRow, GroupedCandidateRow, GroupHeaderRow } from './GroupedRows'
 import {
   type CandidateGroup,
+  type GroupedRow,
   flattenGroups,
   groupCheckState,
   staleDaysFor,
   toggleGroupSelection,
 } from './grouping'
+
+const ROW_HEIGHT = { group: 48, checkout: 32, candidate: 56 } as const
+
+/** `selection` with `candidate` selected when `checked`, else without it. */
+function withItem(
+  selection: Readonly<RowSelectionState>,
+  candidate: Candidate,
+  checked: boolean,
+): RowSelectionState {
+  const next = { ...selection }
+  if (checked) {
+    next[candidate.path] = true
+  } else {
+    delete next[candidate.path]
+  }
+  return next
+}
+
+function rowKey(row: GroupedRow): string {
+  switch (row.kind) {
+    case 'group':
+      return `group:${row.group.key}`
+    case 'checkout':
+      return `checkout:${row.groupKey}:${row.checkout.path}`
+    case 'candidate':
+      return `item:${row.candidate.path}`
+  }
+}
 
 interface GroupedCandidateTableProps {
   groups: readonly CandidateGroup[]
@@ -56,26 +85,13 @@ export function GroupedCandidateTable({
   const virtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: scrollElement,
-    estimateSize: (index) => (flatRows[index]?.kind === 'group' ? 48 : 56),
+    estimateSize: (index) => ROW_HEIGHT[flatRows[index]?.kind ?? 'candidate'],
     getItemKey: (index) => {
       const row = flatRows[index]
-      if (row === undefined) {
-        return index
-      }
-      return row.kind === 'group' ? `group:${row.group.key}` : `item:${row.candidate.path}`
+      return row === undefined ? index : rowKey(row)
     },
     overscan: 8,
   })
-
-  function toggleItem(candidate: Candidate, checked: boolean) {
-    const next = { ...selection }
-    if (checked) {
-      next[candidate.path] = true
-    } else {
-      delete next[candidate.path]
-    }
-    onSelectionChange(next)
-  }
 
   return (
     <div role="table" aria-label="Grouped cleanable folders" aria-rowcount={flatRows.length}>
@@ -86,10 +102,22 @@ export function GroupedCandidateTable({
             if (row === undefined) {
               return null
             }
+            if (row.kind === 'checkout') {
+              return (
+                <CheckoutRow
+                  key={rowKey(row)}
+                  checkout={row.checkout}
+                  sharedPrefix={sharedPrefix}
+                  index={virtualItem.index}
+                  start={virtualItem.start}
+                  measureRef={virtualizer.measureElement}
+                />
+              )
+            }
             if (row.kind === 'group') {
               return (
                 <GroupHeaderRow
-                  key={`group:${row.group.key}`}
+                  key={rowKey(row)}
                   group={row.group}
                   checkState={groupCheckState(row.group, selection)}
                   isCollapsed={collapsed.has(row.group.key)}
@@ -108,7 +136,7 @@ export function GroupedCandidateTable({
             const { candidate } = row
             return (
               <GroupedCandidateRow
-                key={`item:${candidate.path}`}
+                key={rowKey(row)}
                 candidate={candidate}
                 selected={Object.hasOwn(selection, candidate.path)}
                 isCurrent={candidate.path === current}
@@ -118,7 +146,9 @@ export function GroupedCandidateTable({
                 index={virtualItem.index}
                 start={virtualItem.start}
                 measureRef={virtualizer.measureElement}
-                onToggleSelect={(checked) => toggleItem(candidate, checked)}
+                onToggleSelect={(checked) =>
+                  onSelectionChange(withItem(selection, candidate, checked))
+                }
                 onCurrent={() => onCurrent(candidate.path)}
               />
             )

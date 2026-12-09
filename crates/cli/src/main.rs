@@ -1222,7 +1222,9 @@ mod tests {
             "reclaimable_bytes": 4096, "estimated": false, "size_notes": [],
             "rule_id": "virtualbox-vms", "rule_name": "VirtualBox", "ecosystem": "containers",
             "safety": "dangerous", "marker": null, "clean_cmd": null, "docs_url": null,
-            "restore": "", "report_only": true, "project": null, "guard": null,
+            "restore": "", "report_only": true, "project": null,
+            "group": { "key": "/home/u", "name": "u", "source": "folder", "checkout": null, "reason": null },
+            "guard": null,
         });
         let mut c: dclean_app::Candidate = serde_json::from_value(json).unwrap();
         for scanned in [false, true] {

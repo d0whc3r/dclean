@@ -57,6 +57,7 @@ const CACHE: Candidate = {
   restore: 'cargo fetch',
   report_only: false,
   project: null,
+  group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
   guard: null,
 }
 

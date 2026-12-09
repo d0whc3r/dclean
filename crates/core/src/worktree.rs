@@ -192,9 +192,7 @@ fn worktree_target(gitfile: &Path) -> Option<PathBuf> {
     if !std::fs::symlink_metadata(gitfile).ok()?.is_file() {
         return None;
     }
-    let text = std::fs::read_to_string(gitfile).ok()?;
-    let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
-    let target = gitfile.parent()?.join(target);
+    let target = crate::project::gitfile_target(gitfile).ok()?;
     (target.parent()?.file_name()? == "worktrees").then_some(target)
 }
 

@@ -1,9 +1,8 @@
-import type { Candidate } from '@dclean/api'
+import type { Candidate, GroupSource } from '@dclean/api'
 import type { Safety } from '@dclean/ui/patterns/safety'
 import type { RowSelectionState } from '@tanstack/react-table'
 
 import { ecoName } from '@/lib/ecosystems'
-import { splitPath } from '@/lib/format'
 
 export type GroupBy = 'flat' | 'project' | 'ecosystem' | 'rule'
 
@@ -47,37 +46,53 @@ export function xcodeRefusal(candidate: Candidate): string | null {
   return guard.newest ? `dclean keeps the newest ${guard.family} DeviceSupport version` : null
 }
 
+/** The candidates of one checkout (main or linked worktree) of a Git project group. */
+export interface CheckoutGroup {
+  path: string
+  items: Candidate[]
+  totalSize: number
+}
+
 export interface CandidateGroup {
   key: string
   label: string
   /** Full directory path for project groups, or ecosystem label for rule groups. */
   subtitle: string | null
   ecosystem: string | null
+  /** For a project group, what decides it, and why it has no Git identity. */
+  source: GroupSource | null
+  reason: string | null
   items: Candidate[]
   totalSize: number
   safetyCounts: Record<Safety, number>
+  /** For a project group with Git, each checkout in the order found. */
+  checkouts: CheckoutGroup[]
 }
 
 export type GroupedRow =
   | { kind: 'group'; group: CandidateGroup }
+  | { kind: 'checkout'; checkout: CheckoutGroup; groupKey: string }
   | { kind: 'candidate'; candidate: Candidate; groupKey: string }
 
 export type GroupCheckState = 'checked' | 'indeterminate' | 'unchecked'
 
-function parentDir(path: string): string {
-  const dir = splitPath(path).dir
-  return dir.length > 1 && dir.endsWith('/') ? dir.slice(0, -1) : dir || '/'
-}
+type GroupMeta = Pick<
+  CandidateGroup,
+  'key' | 'label' | 'subtitle' | 'ecosystem' | 'source' | 'reason'
+>
 
-function groupMeta(
-  candidate: Candidate,
-  mode: Exclude<GroupBy, 'flat'>,
-): { key: string; label: string; subtitle: string | null; ecosystem: string | null } {
+function groupMeta(candidate: Candidate, mode: Exclude<GroupBy, 'flat'>): GroupMeta {
   switch (mode) {
     case 'project': {
-      const dir = candidate.project ?? parentDir(candidate.path)
-      const label = splitPath(dir).name || dir
-      return { key: `project:${dir}`, label, subtitle: dir, ecosystem: null }
+      const { key, name, source, reason } = candidate.group
+      return {
+        key: `project:${key}`,
+        label: name || key,
+        subtitle: key,
+        ecosystem: null,
+        source,
+        reason,
+      }
     }
     case 'ecosystem':
       return {
@@ -85,6 +100,8 @@ function groupMeta(
         label: ecoName(candidate.ecosystem),
         subtitle: null,
         ecosystem: candidate.ecosystem,
+        source: null,
+        reason: null,
       }
     case 'rule':
       return {
@@ -92,6 +109,8 @@ function groupMeta(
         label: candidate.rule_name,
         subtitle: ecoName(candidate.ecosystem),
         ecosystem: candidate.ecosystem,
+        source: null,
+        reason: null,
       }
   }
 }
@@ -114,31 +133,57 @@ export function buildGroups(
         items: [],
         totalSize: 0,
         safetyCounts: { safe: 0, caution: 0, dangerous: 0 },
+        checkouts: [],
       }
       map.set(meta.key, group)
     }
     group.items.push(candidate)
     group.totalSize += candidate.size
     group.safetyCounts[candidate.safety] += 1
+    const path = mode === 'project' ? candidate.group.checkout : null
+    if (path !== null) {
+      let checkout = group.checkouts.find((c) => c.path === path)
+      if (checkout === undefined) {
+        checkout = { path, items: [], totalSize: 0 }
+        group.checkouts.push(checkout)
+      }
+      checkout.items.push(candidate)
+      checkout.totalSize += candidate.size
+    }
   }
   return [...map.values()].toSorted(
     (a, b) => b.totalSize - a.totalSize || a.label.localeCompare(b.label),
   )
 }
 
-/** Flattens groups and their expanded candidates into a single virtualizable list. */
+/**
+ * Flattens groups and their expanded candidates into a single virtualizable list. A group with
+ * checkouts lists each checkout, then its candidates.
+ */
 export function flattenGroups(
   groups: readonly CandidateGroup[],
   collapsed: ReadonlySet<string>,
 ): GroupedRow[] {
   const rows: GroupedRow[] = []
+  const items = (list: readonly Candidate[], groupKey: string) => {
+    for (const candidate of list) {
+      rows.push({ kind: 'candidate', candidate, groupKey })
+    }
+  }
   for (const group of groups) {
     rows.push({ kind: 'group', group })
-    if (!collapsed.has(group.key)) {
-      for (const candidate of group.items) {
-        rows.push({ kind: 'candidate', candidate, groupKey: group.key })
-      }
+    if (collapsed.has(group.key)) {
+      continue
     }
+    for (const checkout of group.checkouts) {
+      rows.push({ kind: 'checkout', checkout, groupKey: group.key })
+      items(checkout.items, group.key)
+    }
+    // The items outside any checkout, as the CLI lists them after the checkouts.
+    const loose = group.items.filter(
+      (c) => c.group.checkout === null || group.checkouts.length === 0,
+    )
+    items(loose, group.key)
   }
   return rows
 }

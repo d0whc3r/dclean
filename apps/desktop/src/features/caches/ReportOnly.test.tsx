@@ -30,6 +30,7 @@ function candidate(patch: Partial<Candidate> = {}): Candidate {
     restore: '',
     report_only: true,
     project: null,
+    group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
     guard: null,
     ...patch,
   }
