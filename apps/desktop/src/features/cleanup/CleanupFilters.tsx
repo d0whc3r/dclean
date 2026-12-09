@@ -59,6 +59,7 @@ export function CleanupFilters(props: CleanupFiltersProps) {
         active={safetyActive || ecosystemChosen !== '' || minChosen !== 0}
         onClearAll={props.onClearAll}
         shown={table.getFilteredRowModel().rows.length}
+        total={table.getCoreRowModel().rows.length}
         actions={<CleanupToolbarActions {...props} />}
       >
         <FilterItem

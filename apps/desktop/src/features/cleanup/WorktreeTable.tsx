@@ -1,57 +1,82 @@
 import type { Worktree } from '@dclean/api'
-import { Checkbox } from '@dclean/ui/components/checkbox'
+import {
+  functionalUpdate,
+  type ExpandedState,
+  type GroupingState,
+  type RowSelectionState,
+} from '@tanstack/react-table'
+import { GitBranch } from 'lucide-react'
+import { useMemo, useState } from 'react'
 
-import { PathText } from '@/components/data'
-import { formatBytes } from '@/lib/format'
+import { EmptyState } from '@/components/data'
+import { DataTable } from '@/components/data-table/DataTable'
+import { useDataTable } from '@/components/data-table/useDataTable'
 
-/** The worktrees with their state and evidence; only a finished one has a checkbox to pick. */
+import { worktreeColumns } from './worktree-columns'
+import { WorktreeFilters } from './WorktreeFilters'
+import { WorktreeGroupRow } from './WorktreeGroupRow'
+
+/** Finished worktrees first, then the largest. */
+const SORT_BY_STATE = [
+  { id: 'state', desc: false },
+  { id: 'size', desc: true },
+]
+const PINNING = { start: ['select'], end: [] }
+
+/**
+ * The linked worktrees, finished ones first, with the state, its evidence, the branch, and the
+ * main repository. Only a finished worktree can be selected.
+ */
 export function WorktreeTable({
   rows,
-  picked,
-  onToggle,
+  selection,
+  onSelection,
 }: {
-  rows: readonly Worktree[]
-  picked: readonly string[]
-  onToggle: (path: string, on: boolean) => void
+  rows: Worktree[]
+  selection: RowSelectionState
+  onSelection: (next: RowSelectionState) => void
 }) {
+  'use no memo'
+  const columns = useMemo(() => worktreeColumns(rows), [rows])
+  const [grouping, setGrouping] = useState<GroupingState>(['repo'])
+  const [expanded, setExpanded] = useState<ExpandedState>(true)
+  const model = useDataTable({
+    id: 'worktrees',
+    rows,
+    columns,
+    getRowId: (w) => w.path,
+    initialSort: SORT_BY_STATE,
+    pinning: PINNING,
+    options: {
+      enableRowSelection: (row) => row.original.cleanable,
+      // The grouped column keeps its place, and a new scan keeps the groups open or closed.
+      groupedColumnMode: false,
+      autoResetExpanded: false,
+      state: { rowSelection: selection, grouping, expanded },
+      onRowSelectionChange: (updater) => onSelection(functionalUpdate(updater, selection)),
+      onGroupingChange: setGrouping,
+      onExpandedChange: setExpanded,
+    },
+  })
+  if (rows.length === 0) {
+    return (
+      <EmptyState icon={GitBranch} title="No linked worktrees">
+        The last scan found no linked Git worktree. A worktree that <code>git worktree add</code>{' '}
+        made shows here.
+      </EmptyState>
+    )
+  }
   return (
-    <table className="w-full text-sm">
-      <thead className="text-left text-muted-foreground">
-        <tr>
-          <th className="w-8">
-            <span className="sr-only">Select</span>
-          </th>
-          <th>Worktree</th>
-          <th>Branch</th>
-          <th>State</th>
-          <th>Evidence</th>
-          <th className="text-right">Size</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((w) => (
-          <tr key={w.path} className="border-t align-top">
-            <td className="py-1.5">
-              <Checkbox
-                aria-label={`Select ${w.path}`}
-                // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
-                checked={picked.includes(w.path)}
-                disabled={!w.cleanable}
-                title={w.cleanable ? undefined : 'Only an integrated or merged worktree'}
-                onCheckedChange={(on) => onToggle(w.path, on)}
-              />
-            </td>
-            <td className="py-1.5">
-              <PathText path={w.path} />
-              <div className="text-xs text-muted-foreground">in {w.repo}</div>
-            </td>
-            <td className="py-1.5 font-mono">{w.branch ?? 'detached'}</td>
-            <td className={w.cleanable ? 'py-1.5 text-success' : 'py-1.5'}>{w.label}</td>
-            <td className="py-1.5 text-muted-foreground">{w.evidence}</td>
-            <td className="py-1.5 text-right measured">{formatBytes(w.size)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      <WorktreeFilters model={model} />
+      <DataTable
+        label="Linked worktrees"
+        model={model}
+        rowHeight={56}
+        renderGroup={(row) => (
+          <WorktreeGroupRow row={row} selection={selection} onSelection={onSelection} />
+        )}
+      />
+    </>
   )
 }

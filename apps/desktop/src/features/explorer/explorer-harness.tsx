@@ -56,6 +56,7 @@ export function candidate(path: string, extra: Partial<Candidate> = {}): Candida
     marker: 'package.json',
     clean_cmd: null,
     docs_url: null,
+    items: [],
     restore: 'npm install',
     report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),
@@ -134,7 +135,12 @@ export interface Call {
   body: Record<string, unknown>
 }
 
-type Answer = (body: Record<string, unknown>) => unknown
+export type Answer = (body: Record<string, unknown>) => unknown
+
+/** The answer of the app to a refused call: an AppError with `message`. */
+export function failure(message: string): Answer {
+  return () => new Response(JSON.stringify({ message }), { status: 500 })
+}
 
 /** Answers each operation of the HTTP API from `answers`, or with null, and records the calls. */
 function stubApi(answers: Record<string, Answer>): Call[] {
@@ -147,7 +153,10 @@ function stubApi(answers: Record<string, Answer>): Call[] {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the client sends an object
       const body = JSON.parse(text) as Record<string, unknown>
       calls.push({ op, body })
-      return Promise.resolve(new Response(JSON.stringify(answers[op]?.(body) ?? null)))
+      const answer = answers[op]?.(body)
+      return Promise.resolve(
+        answer instanceof Response ? answer : new Response(JSON.stringify(answer ?? null)),
+      )
     }),
   )
   return calls
@@ -203,11 +212,13 @@ function jobs(body: Record<string, unknown>, failed: readonly string[]): Job[] {
 
 /**
  * The Explorer of the scan root, in a router that also has the sections its actions open. A job
- * of a path of `failed` is not queued.
+ * of a path of `failed` is not queued. `at` opens another URL, such as a link with a path, and
+ * `answers` adds or replaces the answers of the API; the caller then waits for what it needs.
  */
 export async function renderExplorer(
   imported: ImportedScan | null = null,
   failed: readonly string[] = [],
+  { at, answers = {} }: { at?: string; answers?: Record<string, Answer> } = {},
 ) {
   const calls = stubApi({
     get_state: fixed(state(imported)),
@@ -227,6 +238,7 @@ export async function renderExplorer(
       estimated: false,
       size_notes: [],
     }),
+    ...answers,
   })
   const root = createRootRoute()
   const page = (path: string, validateSearch: (search: Record<string, unknown>) => object) =>
@@ -245,7 +257,7 @@ export async function renderExplorer(
       page('/caches', pathSearch),
       page('/duplicates', duplicatesSearch),
     ]),
-    history: createMemoryHistory({ initialEntries: ['/explorer'] }),
+    history: createMemoryHistory({ initialEntries: [at ?? '/explorer'] }),
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(stateQuery.queryKey, state(imported))
@@ -259,6 +271,9 @@ export async function renderExplorer(
     )
     await router.load()
   })
+  if (at !== undefined) {
+    return { host, calls, router }
+  }
   await vi.waitFor(() => expect(host.querySelector('[role="row"][data-index]')).not.toBeNull())
   // The candidates arrive after the folder.
   if (imported === null) {

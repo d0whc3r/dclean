@@ -27,6 +27,7 @@ function candidate(path: string, extra: Partial<Candidate> = {}): Candidate {
     marker: 'package.json',
     clean_cmd: null,
     docs_url: null,
+    items: [],
     restore: 'npm install',
     report_only: false,
     project: path.replace(/\/[^/]+$/u, ''),

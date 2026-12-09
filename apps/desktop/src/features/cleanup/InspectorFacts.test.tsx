@@ -23,6 +23,7 @@ const CARGO: Candidate = {
   marker: 'Cargo.toml',
   clean_cmd: 'cargo clean',
   docs_url: 'https://doc.rust-lang.org/cargo/commands/cargo-clean.html',
+  items: [],
   restore: 'cargo build',
   report_only: false,
   project: '/p/app',

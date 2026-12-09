@@ -7,6 +7,11 @@ function Menu({ ...props }: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="menu" {...props} />
 }
 
+/** The control that opens the menu; the popup then sits next to it. */
+function MenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
+  return <MenuPrimitive.Trigger data-slot="menu-trigger" {...props} />
+}
+
 /** The popup of a menu, placed at `anchor`: an element or a point such as a right click. */
 function MenuContent({
   className,
@@ -60,4 +65,4 @@ function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
   )
 }
 
-export { Menu, MenuContent, MenuItem, MenuSeparator }
+export { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger }

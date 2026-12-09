@@ -16,8 +16,9 @@ const jobColumn: DataColumn<Candidate> = {
   id: 'job',
   header: 'Status',
   // Above the button of the path, which covers the row, so Cancel takes the click.
-  meta: { label: 'Status', className: 'relative z-10' },
-  size: 176,
+  // A job is rare and short-lived, so this column hides first and folds below the path.
+  meta: { label: 'Status', className: 'relative z-10', priority: 3 },
+  size: 160,
   minSize: 96,
   maxSize: 400,
   enableSorting: false,
@@ -33,7 +34,8 @@ function pathColumn(
     id: 'path',
     header: 'Path',
     meta: { label: 'Path', grow: true },
-    size: 160,
+    // Wide enough for a project and its artifact name, so a narrower table hides columns instead.
+    size: 280,
     enableResizing: false,
     enableHiding: false,
     enableGlobalFilter: true,

@@ -1,14 +1,13 @@
-import type { Worktree } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 
 import { formatBytes, sumSizes } from '@/lib/format'
 
 import { worktreesQuery } from './queries'
 import { useWorktreeActions } from './worktree-actions'
-import { WorktreeDialog } from './WorktreeDialog'
+import { WorktreeSelection } from './WorktreeDialog'
 import { WorktreeTable } from './WorktreeTable'
 
 /**
@@ -18,42 +17,43 @@ import { WorktreeTable } from './WorktreeTable'
  */
 export function Worktrees() {
   const rows = useQuery(worktreesQuery).data ?? []
-  const [picked, setPicked] = useState<string[]>([])
-  const [confirming, setConfirming] = useState<Worktree[]>([])
+  const [selection, setSelection] = useState<ComponentProps<typeof WorktreeTable>['selection']>({})
   const { check, remove } = useWorktreeActions((paths) =>
-    setPicked((now) => now.filter((p) => !paths.includes(p))),
+    setSelection((now) =>
+      Object.fromEntries(Object.entries(now).filter(([p]) => !paths.includes(p))),
+    ),
   )
   const finished = rows.filter((w) => w.cleanable)
-  const chosen = finished.filter((w) => picked.includes(w.path))
-  const toggle = (path: string, on: boolean) =>
-    setPicked((now) => (on ? [...now, path] : now.filter((p) => p !== path)))
+  const chosen = finished.filter((w) => selection[w.path])
 
+  // The selection bar sits beside the card, not in it, like the bar of the build artifacts.
   return (
-    <Card role="region" aria-labelledby="worktrees-title" className="grid gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="worktrees-title" className="min-w-0 flex-1 text-lg">
-          {rows.length} linked worktrees, {formatBytes(sumSizes(rows))}; {finished.length} finished,{' '}
-          {formatBytes(sumSizes(finished))}
-        </h2>
-        <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
-          {check.isPending ? 'Checking PRs' : 'Check PRs'}
-        </Button>
-        <Button disabled={chosen.length === 0} onClick={() => setConfirming(chosen)}>
-          Remove {chosen.length} selected
-        </Button>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-muted-foreground">The last scan found no linked Git worktree.</p>
-      ) : (
-        <WorktreeTable rows={rows} picked={picked} onToggle={toggle} />
-      )}
-      <WorktreeDialog
-        items={confirming}
-        onClose={() => setConfirming([])}
-        onRemove={(deleteBranch) =>
-          remove.mutate({ paths: confirming.map((w) => w.path), deleteBranch })
-        }
+    <div className="grid gap-4">
+      <Card
+        role="region"
+        aria-labelledby="worktrees-title"
+        className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 id="worktrees-title" className="min-w-0 flex-1 text-lg">
+            {rows.length} linked worktrees use{' '}
+            <span className="measured">{formatBytes(sumSizes(rows))}</span>.{' '}
+            <span className="text-muted-foreground">
+              {finished.length} finished can go:{' '}
+              <span className="measured text-success">{formatBytes(sumSizes(finished))}</span>
+            </span>
+          </h2>
+          <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
+            {check.isPending ? 'Checking PRs' : 'Check PRs'}
+          </Button>
+        </div>
+        <WorktreeTable rows={rows} selection={selection} onSelection={setSelection} />
+      </Card>
+      <WorktreeSelection
+        chosen={chosen}
+        onClear={() => setSelection({})}
+        onRemove={(paths, deleteBranch) => remove.mutate({ paths, deleteBranch })}
       />
-    </Card>
+    </div>
   )
 }

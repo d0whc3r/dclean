@@ -31,10 +31,17 @@ function spaceBelow(element: HTMLElement): number {
   while (node.parentElement !== null && node.tagName !== 'MAIN') {
     const bottom = node.getBoundingClientRect().bottom
     let end = bottom
+    // Computed lengths end in `px`, which `Number` reads as NaN; `normal` reads as NaN too.
+    // oxlint-disable-next-line unicorn/prefer-number-coercion
+    const gap = Number.parseFloat(getComputedStyle(node.parentElement).rowGap) || 0
     for (let sibling = node.nextElementSibling; sibling !== null;) {
       const box = sibling.getBoundingClientRect()
-      // A sibling beside the box, such as the other column of a row, is not below it.
-      if (box.height > 0 && box.top >= bottom - 1) {
+      if (box.height > 0 && getComputedStyle(sibling).position === 'sticky') {
+        // A sticky bar, such as a selection bar, reports where it sticks, over the box: it takes
+        // its height and its gap below the content before it.
+        end += gap + box.height
+      } else if (box.height > 0 && box.top >= bottom - 1) {
+        // A sibling beside the box, such as the other column of a row, is not below it.
         end = Math.max(end, box.bottom)
       }
       sibling = sibling.nextElementSibling

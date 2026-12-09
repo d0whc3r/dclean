@@ -33,6 +33,7 @@ function cache(path: string, patch: Partial<Candidate> = {}): Candidate {
     clean_cmd: null,
     docs_url: null,
     restore: '',
+    items: [],
     report_only: false,
     project: null,
     group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
@@ -97,7 +98,12 @@ const FOLDER = cache('/Users/me/.npm/_cacache', {
   restore: 'npm downloads the packages again.',
 })
 
-const COLUMNS = cacheColumns({ busy: false, onTrash: () => {}, onRun: () => {} })
+const COLUMNS = cacheColumns({
+  busy: false,
+  onTrash: () => {},
+  onRun: () => {},
+  onExplore: () => {},
+})
 
 /** The rows of the Tool caches table with its real columns, without the virtual scroll. */
 function Rows({ caches }: { caches: Candidate[] }) {

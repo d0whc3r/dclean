@@ -1,8 +1,9 @@
 import type { DuplicateGroup, Duplicates } from '@dclean/api'
 import { Badge } from '@dclean/ui/components/badge'
 import { Checkbox } from '@dclean/ui/components/checkbox'
+import { Copy } from 'lucide-react'
 
-import { PathText } from '@/components/data'
+import { EmptyState, PathText } from '@/components/data'
 import { JobState } from '@/components/JobStatus'
 import { formatBytes, formatCount } from '@/lib/format'
 import { useJobsByPath } from '@/lib/job-queries'
@@ -74,4 +75,14 @@ export function GroupList({ sections, ...pick }: Pick & { sections: Section[] })
       </ul>
     </section>
   ))
+}
+
+/** The search of duplicates found no two files with the same content. */
+export function NoDuplicates({ roots }: { roots: string[] }) {
+  return (
+    <EmptyState icon={Copy} title="No duplicate files">
+      None under <span className="measured text-foreground/80">{roots.join(', ')}</span>. Lower the
+      smallest file size to read more files.
+    </EmptyState>
+  )
 }

@@ -56,7 +56,14 @@ export function AgeBadge({ days }: { days: number | null }) {
 }
 
 /** Compact safety breakdown (e.g. "3 Safe · 1 Caution") for group headers and selection warnings. */
-export function SafetySummary({ counts }: { counts: Record<Safety, number> }) {
+export function SafetySummary({
+  counts,
+  labels = SAFETY_LABEL,
+}: {
+  counts: Record<Safety, number>
+  /** The name of each level, such as `Can go` for a worktree. */
+  labels?: Record<Safety, string>
+}) {
   const parts = (['safe', 'caution', 'dangerous'] as const).filter((level) => counts[level] > 0)
   if (parts.length === 0) {
     return null
@@ -76,7 +83,7 @@ export function SafetySummary({ counts }: { counts: Record<Safety, number> }) {
             style={{ background: SAFETY_COLOR[level] }}
           />
           <span className="measured text-muted-foreground">
-            {formatCount(counts[level])} {SAFETY_LABEL[level]}
+            {formatCount(counts[level])} {labels[level]}
           </span>
         </span>
       ))}

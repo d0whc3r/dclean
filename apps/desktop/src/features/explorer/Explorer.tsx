@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react'
 
 import { SectionPending } from '@/features/shell/NoScan'
 
-import { ExplorerFolder } from './ExplorerFolder'
+import { ExplorerFolder, MissingFolder } from './ExplorerFolder'
 import { ExplorerHeader, ExplorerNoScan } from './ExplorerHeader'
-import { MissingFolder } from './ExplorerParts'
+import { LiveFolder } from './LiveFolder'
 import { useEntryInfo, useFolder, useLinkedEntry } from './queries'
 import type { ColorBy } from './Treemap'
 
@@ -22,11 +22,15 @@ export function Explorer() {
       void navigate({ search: { node: target }, replace: true })
     }
   }, [target, navigate])
-  const { summary, imported, children, crumbs, path: folder } = useFolder(node)
+  const { summary, imported, children, crumbs, path: folder, pathOf } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
-  const infoOf = useEntryInfo(crumbs, imported != null)
+  const infoOf = useEntryInfo(pathOf, imported != null)
 
+  // A path that the last scan does not have, such as a tool cache, is read from disk.
+  if (path !== undefined && linked.isError) {
+    return <LiveFolder path={path} />
+  }
   if (summary == null) {
     return <ExplorerNoScan />
   }
@@ -56,7 +60,6 @@ export function Explorer() {
         colorBy={colorBy}
         onColorBy={setColorBy}
       />
-      {linked.isError && <MissingFolder message={linked.error.message} />}
       {children.isError && <MissingFolder message={children.error.message} />}
       {children.isPending && <SectionPending label="Reading the folder" />}
       {children.isSuccess && (
@@ -70,6 +73,7 @@ export function Explorer() {
           infoOf={infoOf}
           onOpen={open}
           onUp={up}
+          filtered={{ total: children.data.length, onShowAll: () => setArtifactsOnly(false) }}
         />
       )}
     </div>

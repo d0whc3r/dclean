@@ -2,6 +2,8 @@ import type { Candidate, ContainerEngine, EngineState, StorageKind } from '@dcle
 
 import { formatBytes } from '@/lib/format'
 
+import { engineOf } from './engine'
+
 const KIND_NAME: Record<StorageKind, string> = {
   images: 'Images',
   containers: 'Containers',
@@ -17,11 +19,6 @@ const STATE_LABEL: Record<Exclude<EngineState, 'ok'>, string> = {
   remote: 'Remote',
 }
 
-/** The container engine of a cache row, or null for a cache folder. */
-function engineOf(cache: Candidate): ContainerEngine | null {
-  return cache.guard?.kind === 'container_engine' ? cache.guard : null
-}
-
 /** The size of a cache, or the state of an engine that dclean could not read. */
 export function CacheSize({ cache }: { cache: Candidate }) {
   const engine = engineOf(cache)
@@ -35,7 +32,11 @@ export function CacheSize({ cache }: { cache: Candidate }) {
 export function CacheDetails({ cache }: { cache: Candidate }) {
   const engine = engineOf(cache)
   if (engine === null) {
-    return <span className="block text-xs text-muted-foreground">{cache.restore}</span>
+    return (
+      <span title={cache.restore} className="block truncate text-xs text-muted-foreground">
+        {cache.restore}
+      </span>
+    )
   }
   return <EngineDetails engine={engine} reclaimable={cache.reclaimable_bytes} />
 }
@@ -63,7 +64,11 @@ function stateMessage(engine: ContainerEngine): string {
 function EngineDetails({ engine, reclaimable }: { engine: ContainerEngine; reclaimable: number }) {
   if (engine.state !== 'ok') {
     return (
-      <span role="status" className="block text-xs text-muted-foreground">
+      <span
+        role="status"
+        title={stateMessage(engine)}
+        className="block truncate text-xs text-muted-foreground"
+      >
         {stateMessage(engine)}
       </span>
     )
@@ -72,9 +77,10 @@ function EngineDetails({ engine, reclaimable }: { engine: ContainerEngine; recla
     (c) =>
       `${KIND_NAME[c.kind]} ${formatBytes(c.size_bytes)}${c.kind === 'volumes' ? ', never counted' : ''}`,
   )
+  const text = `${formatBytes(reclaimable)} reclaimable by the engine estimate. ${categories.join(' · ')}`
   return (
-    <span className="block text-xs text-muted-foreground">
-      {formatBytes(reclaimable)} reclaimable by the engine estimate. {categories.join(' · ')}
+    <span title={text} className="block truncate text-xs text-muted-foreground">
+      {text}
     </span>
   )
 }

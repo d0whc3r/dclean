@@ -102,19 +102,43 @@ export function usePathJob(path: string): { job: Job | undefined; active: boolea
 }
 
 /** Queues cleanups as jobs. The events report each change. */
+/** Takes the jobs that a start returned. An event can bring a job first, and then it is newer. */
+function onStarted(queryClient: QueryClient, jobs: Job[]) {
+  const known = new Set(queryClient.getQueryData(jobsQuery.queryKey)?.map(({ id }) => id))
+  for (const job of jobs) {
+    if (!known.has(job.id)) {
+      onJob(queryClient, job)
+    }
+  }
+}
+
 export function useStartJobs() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (items: JobRequest[]) => api.startJobs(items),
-    // An event can bring a job before this answer does, and then the event is newer.
-    onSuccess: (jobs) => {
-      const known = new Set(queryClient.getQueryData(jobsQuery.queryKey)?.map(({ id }) => id))
-      for (const job of jobs) {
-        if (!known.has(job.id)) {
-          onJob(queryClient, job)
-        }
-      }
-    },
+    onSuccess: (jobs) => onStarted(queryClient, jobs),
+    onError: (error) => toast.error(`Nothing was queued: ${error.message}`),
+  })
+}
+
+/** Starts the removal of rows of an items table of a cache: one job per row, run in turn. */
+export function useRemoveItems() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ path, table, rows }: { path: string; table: string; rows: string[][] }) =>
+      api.removeItems(path, table, rows),
+    onSuccess: (jobs) => onStarted(queryClient, jobs),
+    onError: (error) => toast.error(`Nothing was queued: ${error.message}`),
+  })
+}
+
+/** Starts the `remove_all` command of an items table of a cache. */
+export function useRemoveAllItems() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ path, table }: { path: string; table: string }) =>
+      api.removeAllItems(path, table),
+    onSuccess: (job) => onStarted(queryClient, [job]),
     onError: (error) => toast.error(`Nothing was queued: ${error.message}`),
   })
 }

@@ -54,6 +54,7 @@ const CACHE: Candidate = {
   marker: null,
   clean_cmd: null,
   docs_url: null,
+  items: [],
   restore: 'cargo fetch',
   report_only: false,
   project: null,

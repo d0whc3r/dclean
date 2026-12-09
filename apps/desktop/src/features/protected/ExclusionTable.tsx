@@ -9,8 +9,9 @@ import {
   TableHeader,
   TableRow,
 } from '@dclean/ui/components/table'
+import { ListFilter, ShieldCheck } from 'lucide-react'
 
-import { PathText } from '@/components/data'
+import { EmptyState, PathText } from '@/components/data'
 
 import { type Change, KIND_LABEL, other, SCOPE, STATE_LABEL } from './exclusions'
 
@@ -30,11 +31,14 @@ export function ExclusionTable({
     <Card className="p-0">
       <CardContent className="p-0">
         {entries.length === 0 ? (
-          <p className="p-4 text-muted-foreground">
+          <EmptyState
+            icon={saved === 0 ? ShieldCheck : ListFilter}
+            title={saved === 0 ? 'Nothing is protected or ignored' : 'No path matches the filters'}
+          >
             {saved === 0
-              ? 'Nothing is protected or ignored. Add a path above, or use Protect or Ignore in Cleanup.'
-              : 'No path matches the filters. Clear the filters to see every path.'}
-          </p>
+              ? 'Add a path above, or use Protect or Ignore in Cleanup.'
+              : 'Clear the filters to see every path.'}
+          </EmptyState>
         ) : (
           <Rows entries={entries} {...props} />
         )}

@@ -2,7 +2,9 @@ import type { HistoryEntry } from '@dclean/api'
 import { buttonVariants } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
 import { Link } from '@tanstack/react-router'
+import { History as HistoryIcon } from 'lucide-react'
 
+import { EmptyState } from '@/components/data'
 import { DataTable } from '@/components/data-table/DataTable'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
 import { useDataTable } from '@/components/data-table/useDataTable'
@@ -32,14 +34,18 @@ function CleanupsTable({ entries }: { entries: HistoryEntry[] }) {
 export function Cleanups({ entries }: { entries: HistoryEntry[] }) {
   if (entries.length === 0) {
     return (
-      <Card className="grid justify-items-start gap-3 p-4">
-        <h2 className="text-lg">No cleanups yet</h2>
-        <p className="text-muted-foreground">
+      <Card className="p-0">
+        <EmptyState
+          icon={HistoryIcon}
+          title="No cleanups yet"
+          action={
+            <Link to="/cleanup" className={buttonVariants({ variant: 'default' })}>
+              Go to cleanup
+            </Link>
+          }
+        >
           Items you clean appear here with the space they freed.
-        </p>
-        <Link to="/cleanup" className={buttonVariants({ variant: 'default' })}>
-          Go to cleanup
-        </Link>
+        </EmptyState>
       </Card>
     )
   }

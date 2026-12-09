@@ -135,7 +135,7 @@ function ExplorerGrid(props: ExplorerListProps) {
       style={{ ['--tracks' as string]: tracks }}
     >
       <ExplorerHeader hidden={hidden} />
-      <div ref={scrollRef} role="presentation" className="overflow-auto">
+      <div ref={scrollRef} role="presentation" className="overflow-x-hidden overflow-y-auto">
         <div
           role="presentation"
           className="relative"

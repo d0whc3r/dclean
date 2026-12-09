@@ -5,15 +5,16 @@ import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 
 import { RuleLinkNotice, ScanError } from './CleanupStates'
+import { CleanupTabs } from './CleanupTabs'
 import { useLinkedFilter } from './linked'
 import { candidatesQuery } from './queries'
 import { clearFilters } from './view'
 import { Workspace } from './Workspace'
-import { Worktrees } from './Worktrees'
 
 /**
  * The cleanup section: the filters over the list of candidates of the last scan, or the read-only
- * previews while a scan runs.
+ * previews while a scan runs. The linked worktrees of a local scan are in a second tab, so each
+ * list has the height of the window.
  */
 export function Cleanup() {
   const search = useSearch({ from: '/cleanup' })
@@ -21,6 +22,7 @@ export function Cleanup() {
   useLinkedFilter(search)
   const state = useQuery(stateQuery).data
   const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
+  const local = state?.imported === null
 
   if (state?.summary == null) {
     return <NoScan candidates={candidates} />
@@ -28,7 +30,7 @@ export function Cleanup() {
   if (candidates === undefined) {
     return <SectionPending label="Reading the build artifacts of the last scan" />
   }
-  return (
+  const workspace = (
     <div className="grid gap-4">
       <Workspace
         candidates={candidates}
@@ -41,7 +43,7 @@ export function Cleanup() {
         }
         onClearFilters={clearFilters}
       />
-      {state.imported === null && <Worktrees />}
     </div>
   )
+  return <CleanupTabs local={local} artifacts={workspace} count={candidates.length} />
 }

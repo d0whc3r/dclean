@@ -6,14 +6,9 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@dclean/ui/components/popover'
-import {
-  CheckSquare,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  PanelRightClose,
-  PanelRightOpen,
-} from 'lucide-react'
+import { CheckSquare, PanelRightClose, PanelRightOpen } from 'lucide-react'
 
+import { CollapseAllButton } from '@/components/data-table/CollapseAllButton'
 import { ColumnsMenu } from '@/components/data-table/ColumnsMenu'
 import type { DataTableModel } from '@/components/data-table/useDataTable'
 import { Choice } from '@/components/filters/FilterSelect'
@@ -118,24 +113,11 @@ export function CleanupToolbarActions({
     <>
       <Choice label="Group by" value={groupBy} options={GROUP_OPTIONS} onChange={onGroupByChange} />
       {groupBy !== 'flat' && hasGroups && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={allCollapsed ? onExpandAll : onCollapseAll}
-          aria-label={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
-        >
-          {allCollapsed ? (
-            <>
-              <ChevronsUpDown aria-hidden="true" />
-              Expand all
-            </>
-          ) : (
-            <>
-              <ChevronsDownUp aria-hidden="true" />
-              Collapse all
-            </>
-          )}
-        </Button>
+        <CollapseAllButton
+          allCollapsed={allCollapsed}
+          onExpandAll={onExpandAll}
+          onCollapseAll={onCollapseAll}
+        />
       )}
       <div className="ms-auto flex flex-wrap items-center gap-2">
         <SelectionPresetsMenu staleCount={staleCount} onPreset={onPreset} />

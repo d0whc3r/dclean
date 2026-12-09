@@ -39,6 +39,7 @@ export function Caches() {
             busy={start.isPending}
             onTrash={(path) => start.mutate([{ path, action: 'trash' }])}
             onRun={(path) => start.mutate([{ path, action: 'command' }])}
+            onExplore={(path) => void navigate({ to: '/explorer', search: { path } })}
           />
         )}
       </Card>

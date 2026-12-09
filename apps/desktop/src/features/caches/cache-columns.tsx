@@ -8,19 +8,28 @@ import { sortBySafety } from '@/lib/safety'
 
 import { CacheAction } from './CacheAction'
 import { CacheDetails, CacheSize } from './ContainerEngines'
+import { engineOf } from './engine'
 
-/** How a cache without a clean command is cleaned: nothing for a report-only match or an engine. */
+/**
+ * How a cache without a clean command is cleaned: by hand with the command of its tool, nothing
+ * for another report-only match or an engine, else a move to the Trash.
+ */
 function cleanWith(cache: Candidate): string {
+  if (cache.manual_cmd != null) {
+    return `By hand: ${cache.manual_cmd}`
+  }
   if (cache.report_only) {
     return 'Nothing: report only'
   }
-  return cache.guard?.kind === 'container_engine' ? 'Nothing' : 'Move to Trash'
+  return engineOf(cache) === null ? 'Move to Trash' : 'Nothing'
 }
 
 export interface CacheActions {
   busy: boolean
   onTrash: (path: string) => void
   onRun: (path: string) => void
+  /** Opens the folder of a cache in the Explorer. */
+  onExplore: (path: string) => void
 }
 
 export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
@@ -28,7 +37,7 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
     {
       id: 'cache',
       header: 'Cache',
-      meta: { label: 'Cache' },
+      meta: { label: 'Cache', className: 'overflow-hidden' },
       size: 200,
       minSize: 120,
       maxSize: 400,
@@ -87,8 +96,8 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       sortFn: 'text',
       enableGlobalFilter: true,
       cell: ({ row }) =>
-        row.original.clean_cmd === null ? (
-          <span className="text-muted-foreground">{cleanWith(row.original)}</span>
+        row.original.clean_cmd == null ? (
+          <span className="wrap-anywhere text-muted-foreground">{cleanWith(row.original)}</span>
         ) : (
           <span className="measured wrap-anywhere">{row.original.clean_cmd}</span>
         ),
@@ -96,7 +105,8 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
     {
       id: 'job',
       header: 'Status',
-      meta: { label: 'Status' },
+      // A job is rare and short-lived, so this column hides first.
+      meta: { label: 'Status', priority: 4 },
       size: 176,
       minSize: 96,
       maxSize: 400,
@@ -107,7 +117,8 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       id: 'action',
       header: () => <span className="sr-only">Action</span>,
       meta: { label: 'Action', className: 'flex justify-end' },
-      size: 96,
+      // The widest action: "Remove one…" and the menu button.
+      size: 208,
       enableResizing: false,
       enableHiding: false,
       enableSorting: false,

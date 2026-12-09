@@ -81,7 +81,8 @@ describe('DuplicateGroups', () => {
 
   const groups = () =>
     container.querySelectorAll('[aria-label="Duplicate groups"] section > ul > li').length
-  const status = () => container.querySelector('[role="status"].sr-only')?.textContent
+  const status = () =>
+    container.querySelector('[role="group"][aria-label="Filters"] [role="status"]')?.textContent
 
   it('shows only the groups with a path that contains the search, without case', () => {
     expect(groups()).toBe(3)

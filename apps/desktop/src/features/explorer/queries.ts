@@ -1,4 +1,4 @@
-import { api, ApiError, type PathCrumb, type TreeEntry } from '@dclean/api'
+import { api, ApiError, type TreeEntry } from '@dclean/api'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 
 import { appsQuery } from '@/features/apps/queries'
@@ -34,7 +34,8 @@ export function useFolder(node: number) {
   const crumbs = useQuery({ ...pathQuery(node), enabled: summary != null }).data ?? []
   const here = crumbs.at(-1)
   const path = here === undefined ? null : childPath(crumbs.slice(0, -1), here.name)
-  return { summary, imported: state?.imported, children, crumbs, path }
+  const pathOf = (entry: TreeEntry) => childPath(crumbs, entry.name)
+  return { summary, imported: state?.imported, children, crumbs, path, pathOf }
 }
 
 /** The entry of `path` in the last scan, for a link with a path. */
@@ -48,18 +49,18 @@ export function useLinkedEntry(path: string | undefined) {
 }
 
 /**
- * The path, the findings, and the section link of each entry of the folder of `crumbs`. An export
- * has neither: its paths are not on this machine, also when a path exists here.
+ * The path, the findings, and the section link of each entry, at the path that `pathOf` gives. An
+ * export has neither: its paths are not on this machine, also when a path exists here.
  */
 export function useEntryInfo(
-  crumbs: PathCrumb[],
+  pathOf: (entry: TreeEntry) => string,
   imported: boolean,
 ): (entry: TreeEntry) => EntryInfo {
   const candidates = useQuery(candidatesQuery).data ?? []
   const caches = useQuery(cachesQuery).data ?? []
   const apps = useQuery(appsQuery).data ?? []
   return (entry) => {
-    const path = childPath(crumbs, entry.name)
+    const path = pathOf(entry)
     if (imported) {
       return { entry, path, findings: [], link: null }
     }
@@ -70,4 +71,13 @@ export function useEntryInfo(
       link: entryLink(path, candidates, caches, apps),
     }
   }
+}
+
+/** The children of a folder read from disk now, for a folder outside the last scan. */
+export function useLiveFolder(path: string) {
+  return useQuery({
+    queryKey: ['folder', path],
+    queryFn: () => api.listFolder(path),
+    retry: false,
+  })
 }

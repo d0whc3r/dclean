@@ -1,4 +1,4 @@
-import type { Rule, RuleView, Safety } from '@dclean/api'
+import type { ItemTable, Rule, RuleView, Safety } from '@dclean/api'
 
 /** The form state of the rule editor. A list field holds one entry per line or comma. */
 export interface Draft {
@@ -15,6 +15,10 @@ export interface Draft {
   clean_cmd: string
   /** The `docs_url` of the rule file, kept as it is: the editor has no field for it. */
   docs_url: string
+  /** The `manual_cmd` of the rule file, kept as it is: the editor has no field for it. */
+  manual_cmd: string
+  /** The `[[rule.items]]` tables of the rule file, kept as they are: the editor has no field for them. */
+  items: ItemTable[]
   restore: string
   min_age_days: number
   min_size: number
@@ -39,6 +43,8 @@ export function blankDraft(): Draft {
     paths: '',
     clean_cmd: '',
     docs_url: '',
+    manual_cmd: '',
+    items: [],
     restore: '',
     min_age_days: 0,
     min_size: 0,
@@ -62,6 +68,8 @@ export function draftFromRule(rule: RuleView, mode: EditorMode): Draft {
     paths: rule.paths.join('\n'),
     clean_cmd: rule.clean_cmd ?? '',
     docs_url: rule.docs_url ?? '',
+    manual_cmd: rule.manual_cmd ?? '',
+    items: rule.items,
     restore: rule.restore,
     min_age_days: rule.min_age_days,
     min_size: rule.min_size,
@@ -115,6 +123,8 @@ export function ruleFromDraft(draft: Draft): Required<Rule> {
     paths: project ? [] : splitList(draft.paths),
     clean_cmd: optional(draft.clean_cmd),
     docs_url: optional(draft.docs_url),
+    manual_cmd: optional(draft.manual_cmd),
+    items: draft.items,
     restore: draft.restore.trim(),
     enabled: draft.enabled,
     min_age_days: draft.min_age_days,

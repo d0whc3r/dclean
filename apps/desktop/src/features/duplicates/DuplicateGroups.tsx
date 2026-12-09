@@ -15,7 +15,7 @@ import {
   type Category,
   type GroupBy,
 } from './grouping'
-import { GroupList } from './GroupList'
+import { GroupList, NoDuplicates } from './GroupList'
 import { defaultSelection, toggle } from './selection'
 
 const SHOWN = 200
@@ -43,9 +43,8 @@ export function DuplicateGroups({ found }: { found: Duplicates }) {
   const [nowSecs] = useState(() => Date.now() / 1000)
   if (found.groups.length === 0) {
     return (
-      <Card className="p-4 text-sm text-muted-foreground">
-        No duplicate files under {found.roots.join(', ')}. Lower the smallest file size to read more
-        files.
+      <Card className="p-0">
+        <NoDuplicates roots={found.roots} />
       </Card>
     )
   }

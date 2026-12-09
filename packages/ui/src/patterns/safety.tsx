@@ -31,14 +31,22 @@ const PRESSED_TINT: Record<Safety, string> = {
   dangerous: 'aria-pressed:bg-destructive/15 aria-pressed:border-destructive/40',
 }
 
-/** The safety level of an item, as a badge. */
-function SafetyBadge({ safety, className }: { safety: Safety; className?: string }) {
+/** The safety level of an item, as a badge. `children` names it otherwise, such as a worktree state. */
+function SafetyBadge({
+  safety,
+  className,
+  children,
+}: {
+  safety: Safety
+  className?: string
+  children?: React.ReactNode
+}) {
   return (
     <Badge
       variant="outline"
       className={cn('gap-2 rounded-md', DOT, DOT_COLOUR[safety], TINT[safety], className)}
     >
-      {SAFETY_LABEL[safety]}
+      {children ?? SAFETY_LABEL[safety]}
     </Badge>
   )
 }
@@ -46,10 +54,15 @@ function SafetyBadge({ safety, className }: { safety: Safety; className?: string
 /** A filter toggle for a safety level. */
 function SafetyToggle({
   safety,
+  label,
   className,
   children,
   ...props
-}: React.ComponentProps<typeof Toggle> & { safety: Safety }) {
+}: React.ComponentProps<typeof Toggle> & {
+  safety: Safety
+  /** The word on the toggle, when the level has a name of its own in a list, such as `Can go`. */
+  label?: string
+}) {
   return (
     <Toggle
       variant="outline"
@@ -62,7 +75,7 @@ function SafetyToggle({
       )}
       {...props}
     >
-      {SAFETY_LABEL[safety]}
+      {label ?? SAFETY_LABEL[safety]}
       {children}
     </Toggle>
   )

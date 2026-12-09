@@ -1,92 +1,82 @@
-import type { TreeEntry } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
+import { Link } from '@tanstack/react-router'
+import { FolderOpen, FolderX, ListFilter } from 'lucide-react'
+import type { ComponentProps } from 'react'
 
-import { ExplorerDetails } from './ExplorerDetails'
-import { ExplorerList } from './ExplorerList'
-import { ExplorerMenu } from './ExplorerMenu'
-import { Kbd, TreemapKey } from './ExplorerParts'
-import { ExplorerSelection } from './ExplorerSelection'
-import type { EntryInfo } from './findings'
-import { Treemap, type ColorBy } from './Treemap'
-import { useExplorerFolder } from './use-explorer-folder'
+import { EmptyState } from '@/components/data'
+
+import { FolderView } from './FolderView'
+
+/** The explorer of a node that the last scan does not have, for example after a new scan. */
+export function MissingFolder({
+  message,
+  title = 'This folder is not in the last scan',
+}: {
+  message: string
+  title?: string
+}) {
+  return (
+    <Card className="p-0">
+      <EmptyState
+        icon={FolderX}
+        title={title}
+        action={
+          <Link to="/explorer" search={{}} className="text-foreground/80 underline">
+            Back to the scan root
+          </Link>
+        }
+      >
+        {message}
+      </EmptyState>
+    </Card>
+  )
+}
 
 /**
- * The treemap, the list, and the details of one folder, with the menu of an entry and the
- * selection bar of the selected rows.
+ * One folder of the explorer. A folder with no entry shows an empty state, because a treemap and
+ * a list of nothing would show a blank view. When the folder has entries but the filter hides
+ * each of them, `filtered` gives their count and the way to show them.
  */
 export function ExplorerFolder({
-  entries,
-  here,
-  colorBy,
-  readOnly,
-  infoOf,
-  onOpen,
-  onUp,
-}: {
-  entries: TreeEntry[]
-  here: string
-  colorBy: ColorBy
-  readOnly: boolean
-  infoOf: (entry: TreeEntry) => EntryInfo
-  onOpen: (entry: TreeEntry) => void
-  onUp: () => void
+  filtered,
+  ...props
+}: ComponentProps<typeof FolderView> & {
+  filtered?: { total: number; onShowAll: () => void }
 }) {
-  const folder = useExplorerFolder({ entries, readOnly, infoOf, onOpen })
-  const { current, currentInfo, menu, actionsOf } = folder
-
+  if (props.entries.length > 0) {
+    return <FolderView {...props} />
+  }
+  if (filtered !== undefined && filtered.total > 0) {
+    return (
+      <Card className="p-0">
+        <EmptyState
+          icon={ListFilter}
+          title="No build artifacts in this folder"
+          action={
+            <Button variant="outline" onClick={filtered.onShowAll}>
+              Show all entries
+            </Button>
+          }
+        >
+          Artifacts only hides each of its {filtered.total} entries.
+        </EmptyState>
+      </Card>
+    )
+  }
   return (
-    <>
-      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 compact:grid-cols-1">
-        <div className="grid gap-4">
-          <Card className="p-3">
-            <Treemap
-              entries={entries}
-              label={`Treemap of the folders in ${here} by size`}
-              colorBy={colorBy}
-              activeNode={current?.node ?? null}
-              onOpen={onOpen}
-              onMenu={folder.openMenu}
-            />
-            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <TreemapKey colorBy={colorBy} entries={entries} />
-            </div>
-          </Card>
-          {currentInfo !== null && (
-            <ExplorerDetails
-              info={currentInfo}
-              actions={actionsOf(currentInfo)}
-              readOnly={readOnly}
-            />
-          )}
-        </div>
-        <Card className="overflow-hidden p-0">
-          <ExplorerList
-            entries={entries}
-            active={folder.active}
-            onActive={folder.setActive}
-            onOpen={onOpen}
-            onUp={onUp}
-            infoOf={infoOf}
-            selected={folder.selected}
-            onToggle={folder.toggle}
-            onMenu={folder.openMenu}
-            readOnly={readOnly}
-          />
-          <p className="border-t px-4 py-3 text-xs text-muted-foreground">
-            <Kbd>Up</Kbd> <Kbd>Down</Kbd> move, <Kbd>Enter</Kbd> open, <Kbd>Backspace</Kbd> up a
-            level, <Kbd>Space</Kbd> select, <Kbd>Shift F10</Kbd> actions
-          </p>
-        </Card>
-      </div>
-      <ExplorerMenu
-        name={menu?.info.entry.name ?? ''}
-        actions={menu === null ? [] : actionsOf(menu.info)}
-        anchor={menu?.anchor ?? null}
-        returnFocus={folder.returnFocus}
-        onClose={folder.closeMenu}
-      />
-      <ExplorerSelection items={folder.picked} actions={folder.candidates} onClear={folder.clear} />
-      {folder.editor}
-    </>
+    <Card className="p-0">
+      <EmptyState
+        icon={FolderOpen}
+        title="This folder is empty"
+        action={
+          <Button variant="outline" onClick={props.onUp}>
+            Up one level
+          </Button>
+        }
+      >
+        <span className="measured text-foreground/80">{props.here}</span> has no files or folders.
+      </EmptyState>
+    </Card>
   )
 }

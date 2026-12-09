@@ -1,7 +1,10 @@
 import type { AppsEnded } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
+import { Card } from '@dclean/ui/components/card'
+import { AppWindow } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { EmptyState } from '@/components/data'
 import { formatCount } from '@/lib/format'
 
 import type { AppsRun } from './apps-run'
@@ -90,4 +93,17 @@ export function AppsProgress({
     return <Running run={run} />
   }
   return run.ended.partial > 0 ? <Incomplete ended={run.ended} onShow={onShowIncomplete} /> : null
+}
+
+/** The place of the plan before an app is open, or the list of apps when the run found none. */
+export function NoApp({ found }: { found: boolean }) {
+  return (
+    <Card className="p-0">
+      <EmptyState icon={AppWindow} title={found ? 'Pick an app' : 'No apps found'}>
+        {found
+          ? 'Open an app to see what an uninstall moves to the Trash.'
+          : 'dclean found no app bundles or desktop entries in the usual app folders.'}
+      </EmptyState>
+    </Card>
+  )
 }

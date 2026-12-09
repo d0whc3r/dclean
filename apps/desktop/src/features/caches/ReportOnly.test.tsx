@@ -28,6 +28,7 @@ function candidate(patch: Partial<Candidate> = {}): Candidate {
     clean_cmd: null,
     docs_url: null,
     restore: '',
+    items: [],
     report_only: true,
     project: null,
     group: { key: '/', name: '', source: 'folder', checkout: null, reason: null },
@@ -48,10 +49,17 @@ it('offers no cleanup of a report-only match and keeps it out of the cleanable b
   act(() => {
     createRoot(host).render(
       <QueryClientProvider client={new QueryClient()}>
-        <CacheAction cache={vm} busy={false} onTrash={() => {}} onRun={() => {}} />
+        <CacheAction
+          cache={vm}
+          busy={false}
+          onTrash={() => {}}
+          onRun={() => {}}
+          onExplore={() => {}}
+        />
       </QueryClientProvider>,
     )
   })
-  expect(host.textContent).toBe('Report only')
-  expect(host.querySelector('button')).toBeNull()
+  // Only the menu of basic actions: no Run and no Trash.
+  const buttons = [...host.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
+  expect(buttons).toEqual(['More actions for VirtualBox VMs'])
 })

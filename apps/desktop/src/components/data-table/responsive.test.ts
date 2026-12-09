@@ -68,9 +68,12 @@ describe('visibleColumns', () => {
 
 describe('the columns of every table', () => {
   const tables = {
-    cleanup: { columns: candidateColumns(1, noop, '', new Map()), keep: ['select', 'size', 'job'] },
+    cleanup: {
+      columns: candidateColumns(1, noop, '', new Map()),
+      keep: ['select', 'size', 'path'],
+    },
     caches: {
-      columns: cacheColumns({ busy: false, onTrash: noop, onRun: noop }),
+      columns: cacheColumns({ busy: false, onTrash: noop, onRun: noop, onExplore: noop }),
       keep: ['size', 'action'],
     },
     apps: { columns: appColumns(noop), keep: ['name', 'total'] },

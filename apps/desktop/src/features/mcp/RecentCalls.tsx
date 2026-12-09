@@ -1,6 +1,8 @@
 import type { McpCall } from '@dclean/api'
 import { Card } from '@dclean/ui/components/card'
+import { Plug } from 'lucide-react'
 
+import { EmptyState } from '@/components/data'
 import { DataTable } from '@/components/data-table/DataTable'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
 import { useDataTable } from '@/components/data-table/useDataTable'
@@ -31,11 +33,10 @@ function CallsTable({ calls }: { calls: McpCall[] }) {
 export function RecentCalls({ calls }: { calls: McpCall[] }) {
   if (calls.length === 0) {
     return (
-      <Card className="grid gap-2 p-4">
-        <h2 className="text-lg">Recent calls</h2>
-        <p className="text-muted-foreground">
-          No MCP call yet. Register the server in Claude Code and ask it to scan a folder.
-        </p>
+      <Card className="p-0">
+        <EmptyState icon={Plug} title="No MCP call yet">
+          Register the server in Claude Code and ask it to scan a folder.
+        </EmptyState>
       </Card>
     )
   }

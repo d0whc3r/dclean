@@ -64,6 +64,7 @@ describe('the menu of an Explorer entry', () => {
       'Ignore 2 folders',
       'Show in Cleanup',
       ...FOLDER,
+      'Move the whole folder to Trash…',
     ])
     for (const name of names(menu)) {
       expect(name).not.toBe('')
@@ -150,18 +151,22 @@ describe('the menu of an Explorer entry', () => {
 
     await rightClick(row(host, 'Fixture App.app'))
     const menu = await openMenu()
-    expect(names(menu)).toEqual(['Plan uninstall in Apps', ...FOLDER])
+    expect(names(menu)).toEqual(['Plan uninstall in Apps', ...FOLDER, 'Move to Trash…'])
     await act$(() => menuItem(menu, 'Plan uninstall in Apps').click())
 
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/apps'))
     expect(router.state.location.search).toEqual({ path: `${ROOT}/Fixture App.app` })
   })
 
-  it('offers only Reveal and Copy path for a file', async () => {
+  it('offers only Reveal, Copy path, and Move to Trash for a file', async () => {
     const { host } = await renderExplorer()
 
     await rightClick(row(host, 'notes.txt'))
 
-    expect(names(await openMenu())).toEqual(['Reveal in file manager', 'Copy path'])
+    expect(names(await openMenu())).toEqual([
+      'Reveal in file manager',
+      'Copy path',
+      'Move to Trash…',
+    ])
   })
 })

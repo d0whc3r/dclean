@@ -50,9 +50,10 @@ export function FilterItem({
 }
 
 /**
- * The filters of a table in one order on every page: the search, the filters, "Clear filters",
- * then the actions at the end. "Clear filters" empties the search, calls `onClearAll`, and moves
- * the focus to the search. With `shown`, screen readers hear the number of rows that the filters show.
+ * The filters of a table in two rows on every page. The first row says what to show: the search,
+ * then the filters. The second row says what the filters show: the number of rows, "Clear
+ * filters", and the actions that change the view at its end. "Clear filters" empties the search,
+ * calls `onClearAll`, and moves the focus to the search.
  */
 export function FilterBar({
   label,
@@ -61,6 +62,7 @@ export function FilterBar({
   active = false,
   onClearAll,
   shown,
+  total,
   children,
   actions,
 }: {
@@ -74,48 +76,61 @@ export function FilterBar({
   onClearAll?: () => void
   /** The number of rows that the filters show. */
   shown?: number
+  /** The number of rows before the filters. */
+  total?: number
   children?: ReactNode
   actions?: ReactNode
 }) {
   const search = useRef<HTMLInputElement>(null)
   return (
-    <div role="group" aria-label="Filters" className="flex flex-wrap items-center gap-2">
-      <InputGroup className="w-64 narrow:w-full">
-        <InputGroupAddon>
-          <Search aria-hidden="true" />
-        </InputGroupAddon>
-        <InputGroupInput
-          ref={search}
-          type="search"
-          value={query}
-          onChange={(event) => onQuery(event.target.value)}
-          placeholder={label}
-          aria-label={label}
-          autoComplete="off"
-        />
-      </InputGroup>
-      {children}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!active && query === ''}
-        onClick={() => {
-          onQuery('')
-          onClearAll?.()
-          search.current?.focus()
-        }}
-      >
-        <X aria-hidden="true" />
-        Clear filters
-      </Button>
-      {shown !== undefined && (
-        <p role="status" className="sr-only">
-          {formatCount(shown)} shown
-        </p>
-      )}
-      {actions !== undefined && (
-        <div className="ms-auto flex flex-wrap items-center gap-2">{actions}</div>
-      )}
+    <div role="group" aria-label="Filters" className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <InputGroup className="w-72 narrow:w-full">
+          <InputGroupAddon>
+            <Search aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
+            ref={search}
+            type="search"
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+            placeholder={label}
+            aria-label={label}
+            autoComplete="off"
+          />
+        </InputGroup>
+        {children}
+      </div>
+      <div className="flex min-h-8 flex-wrap items-center gap-2">
+        {shown !== undefined && (
+          <p role="status" className="m-0 text-sm text-muted-foreground">
+            <span className="measured text-foreground">{formatCount(shown)}</span>
+            {total !== undefined && total !== shown && (
+              <>
+                {' of '}
+                <span className="measured">{formatCount(total)}</span>
+              </>
+            )}{' '}
+            shown
+          </p>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!active && query === ''}
+          onClick={() => {
+            onQuery('')
+            onClearAll?.()
+            search.current?.focus()
+          }}
+        >
+          <X aria-hidden="true" />
+          Clear filters
+        </Button>
+        {actions !== undefined && (
+          <div className="ms-auto flex flex-wrap items-center gap-2">{actions}</div>
+        )}
+      </div>
     </div>
   )
 }

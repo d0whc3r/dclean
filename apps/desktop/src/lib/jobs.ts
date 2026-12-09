@@ -59,6 +59,14 @@ const ACTION_LABEL: Record<JobAction, string> = {
   uninstall: 'Uninstalling',
   empty_trash: 'Emptying',
   duplicate: 'Trashing',
+  entry: 'Trashing',
+}
+
+const TRASH_ACTIONS: ReadonlySet<JobAction> = new Set(['trash', 'uninstall', 'duplicate', 'entry'])
+
+/** Whether a job of `action` moves its path to the Trash, so its bytes leave the disk later. */
+function movesToTrash(action: JobAction): boolean {
+  return TRASH_ACTIONS.has(action)
 }
 
 /** The decoration of a row for its newest job, or null for a row without a job. */
@@ -73,10 +81,7 @@ export function rowJob(job: Job | undefined): RowJob | null {
       return { label: ACTION_LABEL[job.action], tone: 'busy', detail: null }
     case 'done':
       return {
-        label:
-          job.action === 'trash' || job.action === 'uninstall' || job.action === 'duplicate'
-            ? 'In the Trash'
-            : 'Cleaned',
+        label: movesToTrash(job.action) ? 'In the Trash' : 'Cleaned',
         tone: 'done',
         detail: null,
       }
@@ -99,7 +104,7 @@ export function jobMessage(job: Job): string {
         ? `Running the clean command of ${name}.`
         : `Cleaning ${name}.`
     case 'done':
-      if (job.action === 'trash' || job.action === 'uninstall' || job.action === 'duplicate') {
+      if (movesToTrash(job.action)) {
         return `Moved ${name} to the Trash. Empty the Trash to free ${freed}.`
       }
       if (job.action === 'empty_trash') {
@@ -121,6 +126,7 @@ export const SIZE_QUERIES: QueryKey[] = [
   ['caches'],
   ['children'],
   ['entry-at'],
+  ['folder'],
   ['measure-selection'],
 ]
 
@@ -179,7 +185,7 @@ export function sessionJobTotals(
       activeJobs += 1
       reclaimingBytes += sizeByPath.get(job.path) ?? 0
     } else if (isEnded(job.state) && job.freed_bytes > 0) {
-      if (job.action === 'trash' || job.action === 'uninstall' || job.action === 'duplicate') {
+      if (movesToTrash(job.action)) {
         trashedBytes += job.freed_bytes
       } else {
         freedBytes += job.freed_bytes

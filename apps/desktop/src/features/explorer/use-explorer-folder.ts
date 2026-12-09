@@ -39,7 +39,7 @@ export function useExplorerFolder({
       return next
     })
   }
-  const { actionsOf, editor, candidates } = useEntryActions({
+  const { actionsOf, editor, dialog, candidates } = useEntryActions({
     readOnly,
     onOpen: (info) => onOpen(info.entry),
     onDone: deselect,
@@ -86,6 +86,7 @@ export function useExplorerFolder({
     returnFocus,
     actionsOf,
     editor,
+    dialog,
     candidates,
   }
 }

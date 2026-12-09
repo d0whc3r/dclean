@@ -40,6 +40,7 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
     paths: [],
     clean_cmd: null,
     docs_url: null,
+    items: [],
     restore: '',
     enabled: true,
     min_age_days: 0,

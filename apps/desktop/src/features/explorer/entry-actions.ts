@@ -26,8 +26,8 @@ import { actionable, type EntryInfo } from './findings'
 export interface EntryAction {
   label: string
   icon: LucideIcon
-  /** The actions on the findings come first, then the section link, then the folder. */
-  group: 'findings' | 'link' | 'folder'
+  /** The actions on the findings come first, then the section link, the folder, and the removal. */
+  group: 'findings' | 'link' | 'folder' | 'remove'
   run: () => void
   /** Why the action is off; undefined when it is on. */
   off?: string
@@ -205,6 +205,24 @@ export function folderActions({ entry, path }: EntryInfo, ops: FolderOps): Entry
       group: 'folder',
       run: () => ops.scan(path),
       off: ops.scanOff,
+    },
+  ]
+}
+
+/**
+ * Move to Trash for any entry that is not itself a finding: the finding actions move a finding.
+ * `confirm` asks first, because no rule vouches for the entry.
+ */
+export function trashAction(info: EntryInfo, confirm: (info: EntryInfo) => void): EntryAction[] {
+  if (info.findings.some((candidate) => candidate.path === info.path)) {
+    return []
+  }
+  return [
+    {
+      label: info.findings.length > 0 ? 'Move the whole folder to Trash…' : 'Move to Trash…',
+      icon: Trash2,
+      group: 'remove',
+      run: () => confirm(info),
     },
   ]
 }

@@ -4,6 +4,7 @@ import type { Safety } from '@dclean/ui/patterns/safety'
 import { type UseQueryResult, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, EyeOff, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
+import { SelectionDock } from '@/components/SelectionDock'
 import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 import { SafetySummary } from './CandidateCells'
@@ -99,56 +100,55 @@ export function SelectionBar({
   const mixedCommands = withCommand > 0 && withCommand < items.length
 
   return (
-    <div className="sticky bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-input bg-muted py-3 ps-4 pe-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <SelectionSizes items={items} />
-        {hasRisk && (
-          <div
-            role="note"
-            aria-label="Safety warning"
-            className="inline-flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs"
-          >
-            <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
-            <SafetySummary counts={safetyCounts} />
-          </div>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={onClear}>
-          Clear
+    <SelectionDock
+      onClear={onClear}
+      status={
+        <>
+          <SelectionSizes items={items} />
+          {hasRisk && (
+            <div
+              role="note"
+              aria-label="Safety warning"
+              className="inline-flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs"
+            >
+              <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+              <SafetySummary counts={safetyCounts} />
+            </div>
+          )}
+        </>
+      }
+    >
+      <Button variant="ghost" size="sm" disabled={busy} onClick={onIgnore}>
+        <EyeOff aria-hidden="true" />
+        Ignore
+      </Button>
+      {projects.length > 0 && (
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => onProtect(projects)}>
+          <Shield aria-hidden="true" />
+          {projects.length === 1
+            ? 'Protect project'
+            : `Protect ${formatCount(projects.length)} projects`}
         </Button>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={onIgnore}>
-          <EyeOff aria-hidden="true" />
-          Ignore
+      )}
+      {withCommand > 0 && (
+        <Button variant="outline" size="sm" disabled={busy} onClick={onRunCommands}>
+          <SquareTerminal aria-hidden="true" />
+          {mixedCommands ? `Run commands (${formatCount(withCommand)})` : 'Run clean commands'}
         </Button>
-        {projects.length > 0 && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onProtect(projects)}>
-            <Shield aria-hidden="true" />
-            {projects.length === 1
-              ? 'Protect project'
-              : `Protect ${formatCount(projects.length)} projects`}
-          </Button>
-        )}
-        {withCommand > 0 && (
-          <Button variant="outline" size="sm" disabled={busy} onClick={onRunCommands}>
-            <SquareTerminal aria-hidden="true" />
-            {mixedCommands ? `Run commands (${formatCount(withCommand)})` : 'Run clean commands'}
-          </Button>
-        )}
-        {mixedCommands && (
-          <Button variant="outline" size="sm" disabled={busy} onClick={onPreferCommands}>
-            <SquareTerminal aria-hidden="true" />
-            Prefer commands
-          </Button>
-        )}
-        <Button variant="destructive" size="sm" disabled={busy} onClick={onDelete}>
-          Delete permanently
+      )}
+      {mixedCommands && (
+        <Button variant="outline" size="sm" disabled={busy} onClick={onPreferCommands}>
+          <SquareTerminal aria-hidden="true" />
+          Prefer commands
         </Button>
-        <Button variant="default" size="sm" disabled={busy} onClick={onTrash}>
-          <Trash2 aria-hidden="true" />
-          Move to Trash
-        </Button>
-      </div>
-    </div>
+      )}
+      <Button variant="destructive" size="sm" disabled={busy} onClick={onDelete}>
+        Delete permanently
+      </Button>
+      <Button variant="default" size="sm" disabled={busy} onClick={onTrash}>
+        <Trash2 aria-hidden="true" />
+        Move to Trash
+      </Button>
+    </SelectionDock>
   )
 }

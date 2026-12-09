@@ -18,6 +18,7 @@ function candidate(path: string): Candidate {
     marker: 'package.json',
     clean_cmd: null,
     docs_url: null,
+    items: [],
     restore: 'npm install',
     report_only: false,
     project: null,

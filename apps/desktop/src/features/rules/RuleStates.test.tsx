@@ -54,6 +54,7 @@ function view(id: string, patch: Partial<RuleView> = {}): RuleView {
     paths: [`~/.cache/${id}`],
     clean_cmd: null,
     docs_url: null,
+    items: [],
     restore: 'The tool downloads it again.',
     enabled: true,
     min_age_days: 0,

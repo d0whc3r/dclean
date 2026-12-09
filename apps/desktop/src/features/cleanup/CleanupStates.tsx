@@ -1,9 +1,9 @@
 import { Button } from '@dclean/ui/components/button'
 import { Card } from '@dclean/ui/components/card'
 import { useNavigate } from '@tanstack/react-router'
-import { TriangleAlert } from 'lucide-react'
+import { CircleCheck, ListFilter, TriangleAlert } from 'lucide-react'
 
-import { StateBlock } from '@/components/data'
+import { EmptyState } from '@/components/data'
 import { LinkedFilter } from '@/components/LinkedFilter'
 import { ruleLinkNote } from '@/lib/links'
 import { useStartScan } from '@/lib/scan-actions'
@@ -45,24 +45,23 @@ export function ScanError({ message, root }: { message: string; root: string }) 
 export function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
   if (!filtered) {
     return (
-      <StateBlock>
-        <h2 className="text-lg">Nothing to clean</h2>
-        <p className="text-muted-foreground">
-          The last scan found no build artifacts in this folder.
-        </p>
-      </StateBlock>
+      <EmptyState icon={CircleCheck} title="Nothing to clean">
+        The last scan found no build artifacts in this folder.
+      </EmptyState>
     )
   }
   return (
-    <StateBlock>
-      <h2 className="text-lg">Nothing matches these filters</h2>
-      <p className="text-muted-foreground">
-        The safety, ecosystem, or size filters hide every item.
-      </p>
-      <Button variant="outline" onClick={onClear}>
-        Clear filters
-      </Button>
-    </StateBlock>
+    <EmptyState
+      icon={ListFilter}
+      title="Nothing matches these filters"
+      action={
+        <Button variant="outline" onClick={onClear}>
+          Clear filters
+        </Button>
+      }
+    >
+      The safety, ecosystem, or size filters hide every item.
+    </EmptyState>
   )
 }
 

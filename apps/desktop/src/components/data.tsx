@@ -1,4 +1,5 @@
 import { cn } from '@dclean/ui/lib/utils'
+import type { LucideIcon } from 'lucide-react'
 import type * as React from 'react'
 
 import { ecoColor, ecoName } from '@/lib/ecosystems'
@@ -14,7 +15,7 @@ export function Swatch({ color, className }: { color: string; className?: string
   )
 }
 
-/** A rule or ecosystem name with its colour swatch. */
+/** A rule or ecosystem name with its colour swatch, on one line: a cell narrower than the name cuts it. */
 export function RuleCell({
   ecosystem,
   children,
@@ -22,10 +23,13 @@ export function RuleCell({
   ecosystem: string | null
   children?: React.ReactNode
 }) {
+  const name = children ?? ecoName(ecosystem)
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+    <span className="inline-flex max-w-full items-center gap-2 whitespace-nowrap">
       <Swatch color={ecoColor(ecosystem)} />
-      {children ?? ecoName(ecosystem)}
+      <span className="min-w-0 truncate" title={typeof name === 'string' ? name : undefined}>
+        {name}
+      </span>
     </span>
   )
 }
@@ -79,12 +83,22 @@ export function ShortPath({
       tabIndex={focusable ? 0 : undefined}
       className="flex min-w-0 font-mono text-[0.9em] text-foreground/80 group-focus-within/row:block group-focus-within/row:wrap-anywhere"
     >
-      <span className={cn('truncate', ON_FOCUS)}>
+      {/* The start shrinks to its ellipsis, never to a lone letter; the last two names shorten
+          only in a cell narrower than they are. */}
+      <span className={cn('truncate', head === '' ? 'min-w-0' : 'min-w-[3ch]', ON_FOCUS)}>
         <Dimmed text={head} dim={Math.min(shared, head.length)} />
       </span>
-      <span className={cn('shrink-0 whitespace-nowrap', ON_FOCUS)}>
-        <Dimmed text={dir} dim={Math.min(Math.max(shared - head.length, 0), dir.length)} />
-        <b className="font-medium text-foreground">{name}</b>
+      <span
+        className={cn(
+          'flex min-w-0 shrink-0 whitespace-nowrap',
+          head === '' ? 'max-w-full' : 'max-w-[calc(100%-3ch)]',
+          ON_FOCUS,
+        )}
+      >
+        <span className="min-w-0 truncate group-focus-within/row:inline">
+          <Dimmed text={dir} dim={Math.min(Math.max(shared - head.length, 0), dir.length)} />
+        </span>
+        <b className="shrink-0 font-medium text-foreground">{name}</b>
       </span>
     </span>
   )
@@ -93,4 +107,35 @@ export function ShortPath({
 /** A block for an empty, loading, or failed state of a view. */
 export function StateBlock({ className, ...props }: React.ComponentProps<'div'>) {
   return <div className={cn('grid justify-items-start gap-3 px-6 py-10', className)} {...props} />
+}
+
+/**
+ * The state of a list or a view with nothing to show: an icon, what is missing, one sentence on
+ * why or what to do, and the action that helps, such as Clear filters.
+ */
+export function EmptyState({
+  icon: Icon,
+  title,
+  children,
+  action,
+  className,
+}: {
+  icon: LucideIcon
+  title: string
+  children: React.ReactNode
+  action?: React.ReactNode
+  className?: string
+}) {
+  return (
+    <StateBlock className={cn('justify-items-center gap-2 py-12 text-center', className)}>
+      <span className="mb-1 grid size-10 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
+        <Icon aria-hidden="true" className="size-5" />
+      </span>
+      <h2 className="text-lg">{title}</h2>
+      <p className="max-w-prose text-balance text-muted-foreground">{children}</p>
+      {action !== undefined && (
+        <div className="mt-2 flex flex-wrap justify-center gap-2">{action}</div>
+      )}
+    </StateBlock>
+  )
 }

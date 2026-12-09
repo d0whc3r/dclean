@@ -1,12 +1,12 @@
 import type { PathCrumb, TreeEntry } from '@dclean/api'
-import { Card } from '@dclean/ui/components/card'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 import { Segmented } from '@dclean/ui/patterns/segmented'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { Fragment } from 'react'
 
-import { RuleCell, StateBlock } from '@/components/data'
+import { RuleCell } from '@/components/data'
+import { KeyHints } from '@/components/KeyHints'
 import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 
 import type { ColorBy } from './Treemap'
@@ -68,27 +68,17 @@ export function TreemapKey({ colorBy, entries }: { colorBy: ColorBy; entries: Tr
   )
 }
 
-export function Kbd({ children }: { children: string }) {
-  return (
-    <kbd className="rounded border border-input bg-muted px-1 py-0.5 font-mono text-xs text-foreground/80">
-      {children}
-    </kbd>
-  )
-}
+const KEYS = [
+  { keys: ['Up', 'Down'], action: 'move' },
+  { keys: ['Enter'], action: 'open' },
+  { keys: ['Backspace'], action: 'up a level' },
+  { keys: ['Space'], action: 'select' },
+  { keys: ['Shift F10'], action: 'actions' },
+] as const
 
-/** The explorer of a node that the last scan does not have, for example after a new scan. */
-export function MissingFolder({ message }: { message: string }) {
-  return (
-    <Card className="p-0">
-      <StateBlock>
-        <h2 className="text-lg">This folder is not in the last scan</h2>
-        <p className="text-muted-foreground">{message}</p>
-        <Link to="/explorer" search={{}} className="text-foreground/80 underline">
-          Back to the scan root
-        </Link>
-      </StateBlock>
-    </Card>
-  )
+/** The keys of the list of entries, under it. */
+export function ExplorerKeys() {
+  return <KeyHints hints={KEYS} className="border-t px-4 py-3" />
 }
 
 const COLOR_OPTIONS = [

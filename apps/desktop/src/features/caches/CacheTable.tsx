@@ -1,8 +1,9 @@
 import type { Candidate } from '@dclean/api'
 import { Skeleton } from '@dclean/ui/components/skeleton'
+import { HardDrive } from 'lucide-react'
 import { useMemo } from 'react'
 
-import { StateBlock } from '@/components/data'
+import { EmptyState } from '@/components/data'
 import { DataTable } from '@/components/data-table/DataTable'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
 import { useDataTable } from '@/components/data-table/useDataTable'
@@ -21,9 +22,12 @@ interface CacheTableProps extends CacheActions {
 const PINNING = { start: [], end: ['action'] }
 
 /** The tool caches that exist on this machine, largest first, with a search and a column menu. */
-export function CacheTable({ caches, current, busy, onTrash, onRun }: CacheTableProps) {
+export function CacheTable({ caches, current, busy, onTrash, onRun, onExplore }: CacheTableProps) {
   'use no memo'
-  const columns = useMemo(() => cacheColumns({ busy, onTrash, onRun }), [busy, onTrash, onRun])
+  const columns = useMemo(
+    () => cacheColumns({ busy, onTrash, onRun, onExplore }),
+    [busy, onTrash, onRun, onExplore],
+  )
   const model = useDataTable({
     id: 'caches',
     rows: caches,
@@ -54,11 +58,8 @@ export function CachesPending() {
 
 export function NoCaches() {
   return (
-    <StateBlock>
-      <h2 className="text-lg">No tool caches found</h2>
-      <p className="text-muted-foreground">
-        None of the cache folders that the rules name exist on this machine.
-      </p>
-    </StateBlock>
+    <EmptyState icon={HardDrive} title="No tool caches found">
+      None of the cache folders that the rules name exist on this machine.
+    </EmptyState>
   )
 }

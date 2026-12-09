@@ -95,7 +95,7 @@ export function GroupedCandidateTable({
 
   return (
     <div role="table" aria-label="Grouped cleanable folders" aria-rowcount={flatRows.length}>
-      <div ref={scrollRef} role="presentation" className="overflow-auto">
+      <div ref={scrollRef} role="presentation" className="overflow-x-hidden overflow-y-auto">
         <div role="rowgroup" className="relative" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((virtualItem) => {
             const row = flatRows[virtualItem.index]

@@ -1,7 +1,6 @@
 import { Card } from '@dclean/ui/components/card'
 import { useMemo } from 'react'
 
-import { StateBlock } from '@/components/data'
 import { DataTable } from '@/components/data-table/DataTable'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
 import { useDataTable } from '@/components/data-table/useDataTable'
@@ -63,21 +62,6 @@ export function AppTable({
         )}
       </p>
       <DataTable label="Installed apps" model={model} rowHeight={52} current={current} />
-    </Card>
-  )
-}
-
-export function NoApp({ found }: { found: boolean }) {
-  return (
-    <Card className="p-0">
-      <StateBlock>
-        <h2 className="text-lg">{found ? 'Pick an app' : 'No apps found'}</h2>
-        <p className="text-muted-foreground">
-          {found
-            ? 'Open an app to see what an uninstall moves to the Trash.'
-            : 'dclean found no app bundles or desktop entries in the usual app folders.'}
-        </p>
-      </StateBlock>
     </Card>
   )
 }

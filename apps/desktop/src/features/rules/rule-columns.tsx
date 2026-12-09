@@ -95,7 +95,7 @@ export function ruleColumns(
       sortFn: 'text',
       enableGlobalFilter: true,
       cell: ({ row }) => (
-        <span className="inline-flex items-center gap-1">
+        <span className="flex min-w-0 items-center gap-1">
           <RuleCell ecosystem={row.original.ecosystem}>{row.original.name}</RuleCell>
           <RuleHint rule={row.original} onOpen={onDetails} />
         </span>
@@ -145,14 +145,15 @@ export function ruleColumns(
       id: 'found',
       header: 'Found now',
       meta: { label: 'Found now', className: 'flex justify-end measured' },
-      size: 160,
-      minSize: 128,
+      // The widest value: the count, the size, and "report only".
+      size: 224,
+      minSize: 208,
       maxSize: 320,
       accessorFn: (rule) => rule.found_bytes,
       sortFn: 'basic',
       sortDescFirst: true,
       cell: ({ row }) => (
-        <span className="text-right">
+        <span className="min-w-0 truncate text-right">
           <Found rule={row.original} />
         </span>
       ),

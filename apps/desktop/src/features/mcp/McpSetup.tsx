@@ -22,6 +22,8 @@ import { CircleCheck, CircleDashed, Copy } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
+import { copyText } from '@/lib/clipboard'
+
 import { formatTime } from './mcp-data'
 import { mcpClientsQuery } from './queries'
 
@@ -31,15 +33,6 @@ const DETECTED: Record<McpDetectState, string> = {
   no_file: 'No config file',
   unreadable: 'Cannot read',
   not_checked: 'Not checked',
-}
-
-async function copy(text: string, what: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast(`Copied the ${what}.`)
-  } catch {
-    toast('The clipboard is not available.')
-  }
 }
 
 function CopyBlock({ text, what }: { text: string; what: string }) {
@@ -52,7 +45,7 @@ function CopyBlock({ text, what }: { text: string; what: string }) {
         variant="ghost"
         size="sm"
         aria-label={`Copy the ${what}`}
-        onClick={() => void copy(text, what)}
+        onClick={() => void copyText(text, what)}
       >
         <Copy aria-hidden="true" /> Copy
       </Button>

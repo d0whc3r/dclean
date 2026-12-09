@@ -33,6 +33,7 @@ export function TableToolbar<T extends RowData>({
       active={active}
       onClearAll={onClearAll}
       shown={table.getFilteredRowModel().rows.length}
+      total={table.getCoreRowModel().rows.length}
       actions={<ColumnsMenu model={model} />}
     >
       {children}

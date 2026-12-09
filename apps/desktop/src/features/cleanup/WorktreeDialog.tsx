@@ -9,10 +9,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@dclean/ui/components/alert-dialog'
+import { Button } from '@dclean/ui/components/button'
 import { Checkbox } from '@dclean/ui/components/checkbox'
+import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { PathText } from '@/components/data'
+import { SelectionDock } from '@/components/SelectionDock'
 import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 /**
@@ -80,5 +83,52 @@ export function WorktreeDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+/**
+ * The selection bar of the worktree table while finished worktrees are selected, and the
+ * confirmation that its Remove button opens.
+ */
+export function WorktreeSelection({
+  chosen,
+  onClear,
+  onRemove,
+}: {
+  /** The selected finished worktrees. */
+  chosen: readonly Worktree[]
+  onClear: () => void
+  onRemove: (paths: string[], deleteBranch: boolean) => void
+}) {
+  const [confirming, setConfirming] = useState<readonly Worktree[]>([])
+  return (
+    <>
+      {chosen.length > 0 && (
+        <SelectionDock
+          onClear={onClear}
+          status={
+            <p role="status" className="text-sm">
+              <span className="measured">{formatCount(chosen.length)}</span> selected,{' '}
+              <span className="measured">{formatBytes(sumSizes(chosen))}</span> on disk
+            </p>
+          }
+        >
+          <Button size="sm" onClick={() => setConfirming(chosen)}>
+            <Trash2 aria-hidden="true" />
+            Remove {formatCount(chosen.length)} selected
+          </Button>
+        </SelectionDock>
+      )}
+      <WorktreeDialog
+        items={confirming}
+        onClose={() => setConfirming([])}
+        onRemove={(deleteBranch) =>
+          onRemove(
+            confirming.map((w) => w.path),
+            deleteBranch,
+          )
+        }
+      />
+    </>
   )
 }

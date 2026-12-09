@@ -12,9 +12,11 @@ import {
   findingActions,
   folderActions,
   linkActions,
+  trashAction,
   type EntryAction,
 } from './entry-actions'
 import type { EntryInfo } from './findings'
+import { useTrashEntry } from './trash-entry'
 
 async function copyPath(path: string) {
   try {
@@ -44,6 +46,7 @@ export function useEntryActions({
   const candidates = useCandidateActions(onDone)
   const rule = useRuleFromFolder()
   const scan = useStartScan()
+  const trash = useTrashEntry()
   const reveal = useMutation({
     mutationFn: (path: string) => api.revealPath(path),
     onError: (error) => toast(`The file manager did not open: ${error.message}`),
@@ -69,9 +72,10 @@ export function useEntryActions({
         ruleOff: rule.pending ? 'The rule draft is loading' : undefined,
         scanOff: scan.isPending ? 'The scan is starting' : undefined,
       }),
+      ...trashAction(info, trash.confirm),
     ]
     return readOnly ? actions.map((action) => ({ ...action, off: READ_ONLY })) : actions
   }
 
-  return { actionsOf, editor: rule.editor, candidates }
+  return { actionsOf, editor: rule.editor, dialog: trash.dialog, candidates }
 }
