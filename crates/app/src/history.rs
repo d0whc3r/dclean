@@ -9,6 +9,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
+use rusqlite_migration::{M, Migrations};
 
 mod alerts;
 mod analysis;
@@ -19,9 +20,20 @@ use dclean_core::Safety;
 
 use crate::{HistoryEntry, HistoryFilter, HistoryMethod, rfc3339};
 
-/// The version of [`SCHEMA`] in `user_version`. Raise it on each change of the schema: dclean
-/// deletes a history.db with another version and creates it again.
-const SCHEMA_VERSION: usize = 6;
+/// The schema of `history.db`, one migration for each version in `user_version`. Append an
+/// `M::up` for each change of the schema, and never edit a migration that a release applied.
+const MIGRATIONS: &[M<'static>] = &[
+    M::up(SCHEMA),
+    M::up(""),
+    M::up(""),
+    M::up(""),
+    M::up(""),
+    M::up(""),
+];
+
+/// The first `user_version` that [`MIGRATIONS`] can migrate. An older file moves to
+/// `history.db.bak`.
+const BASELINE: usize = 6;
 
 const SCHEMA: &str = "
     CREATE TABLE events (
@@ -108,21 +120,19 @@ impl Store {
     /// Opens `<dir>/history.db`. When it cannot, it logs the error to stderr and keeps the
     /// history in memory for the life of the process.
     pub fn open(dir: &Path) -> Self {
+        let migrations = Migrations::from_slice(MIGRATIONS);
         let file = dir.join("history.db");
         let db = std::fs::create_dir_all(dir)
             .map_err(|e| e.to_string())
-            .and_then(|()| {
-                replace_other_version(&file)?;
-                Connection::open(&file)
-                    .and_then(|c| prepare(c, true))
-                    .map_err(|e| e.to_string())
-            })
+            .and_then(|()| open_file(&file, &migrations))
             .or_else(|e| {
                 eprintln!(
                     "dclean: cannot open {}: {e}; the history of this run stays in memory",
                     file.display()
                 );
-                Connection::open_in_memory().and_then(|c| prepare(c, false))
+                Connection::open_in_memory()
+                    .map_err(|e| e.to_string())
+                    .and_then(|c| prepare(c, false, &migrations))
             })
             .inspect_err(|e| eprintln!("dclean: no history in this run: {e}"))
             .ok();
@@ -254,28 +264,73 @@ impl Store {
     pub fn open_memory() -> Self {
         Self {
             db: Connection::open_in_memory()
-                .and_then(|c| prepare(c, false))
+                .map_err(|e| e.to_string())
+                .and_then(|c| prepare(c, false, &Migrations::from_slice(MIGRATIONS)))
                 .ok(),
         }
     }
 }
 
-/// Deletes `file` when it holds a schema other than [`SCHEMA_VERSION`], so that [`prepare`]
-/// creates it again. dclean keeps no history of an older schema.
-fn replace_other_version(file: &Path) -> Result<(), String> {
-    if !file.exists() {
-        return Ok(());
+/// Opens `file` and migrates it to the latest version. Before a pending migration it writes
+/// `history.db.bak`. It moves a file older than [`BASELINE`] to `history.db.bak`, and refuses a
+/// file from a newer dclean without a change. `history.db.lock` keeps two processes from
+/// migrating at the same time.
+fn open_file(file: &Path, migrations: &Migrations<'_>) -> Result<Connection, String> {
+    let lock = std::fs::File::create(file.with_extension("db.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    if file.exists() {
+        let db = Connection::open(file).map_err(|e| e.to_string())?;
+        let version = migrations
+            .current_version(&db)
+            .map(usize::from)
+            .map_err(|e| e.to_string())?;
+        let pending = migrations
+            .pending_migrations(&db)
+            .map_err(|e| e.to_string())?;
+        let bak = file.with_extension("db.bak");
+        if pending < 0 {
+            return Err(format!(
+                "history schema {version} is from a newer dclean; the file stays as it is"
+            ));
+        } else if (1..BASELINE).contains(&version) {
+            backup(&db, &bak)?;
+            drop(db);
+            remove_db(file)?;
+            eprintln!(
+                "dclean: {} has history schema {version}, older than {BASELINE}; it moved to {} and is created again",
+                file.display(),
+                bak.display()
+            );
+        } else if version > 0 && pending > 0 {
+            backup(&db, &bak)?;
+            eprintln!(
+                "dclean: {} has history schema {version}; a copy is in {} before the migration",
+                file.display(),
+                bak.display()
+            );
+        }
     }
-    let version: usize = Connection::open(file)
-        .and_then(|db| db.pragma_query_value(None, "user_version", |r| r.get(0)))
-        .map_err(|e| e.to_string())?;
-    if version == 0 || version == SCHEMA_VERSION {
-        return Ok(());
+    Connection::open(file)
+        .map_err(|e| e.to_string())
+        .and_then(|c| prepare(c, true, migrations))
+}
+
+/// Writes a copy of `db`, with the rows in its WAL, to `bak`, in place of an older copy. The older
+/// copy stays when the copy fails.
+fn backup(db: &Connection, bak: &Path) -> Result<(), String> {
+    let tmp = bak.with_extension("bak.tmp");
+    let copy_err = |e: &dyn std::fmt::Display| format!("cannot copy to {}: {e}", bak.display());
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(copy_err(&e)),
+        _ => {}
     }
-    eprintln!(
-        "dclean: {} has history schema {version}, not {SCHEMA_VERSION}; it is deleted and created again",
-        file.display()
-    );
+    db.execute("VACUUM INTO ?1", [tmp.display().to_string()])
+        .map_err(|e| copy_err(&e))?;
+    std::fs::rename(&tmp, bak).map_err(|e| copy_err(&e))
+}
+
+/// Removes the database `file` and its WAL files.
+fn remove_db(file: &Path) -> Result<(), String> {
     for suffix in ["", "-wal", "-shm"] {
         let path = format!("{}{suffix}", file.display());
         match std::fs::remove_file(&path) {
@@ -288,19 +343,20 @@ fn replace_other_version(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Sets WAL mode (for a file) and creates the schema in an empty database.
-fn prepare(db: Connection, file: bool) -> Result<Connection, rusqlite::Error> {
+/// Sets WAL mode (for a file) and applies the pending migrations in one transaction.
+fn prepare(
+    mut db: Connection,
+    file: bool,
+    migrations: &Migrations<'_>,
+) -> Result<Connection, String> {
     // The app, `dclean web`, the CLI, and the MCP server can write at the same time.
-    db.busy_timeout(Duration::from_secs(5))?;
+    db.busy_timeout(Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     if file {
-        db.pragma_update(None, "journal_mode", "WAL")?;
+        db.pragma_update(None, "journal_mode", "WAL")
+            .map_err(|e| e.to_string())?;
     }
-    let version: usize = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version == 0 {
-        db.execute_batch(&format!(
-            "BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
-        ))?;
-    }
+    migrations.to_latest(&mut db).map_err(|e| e.to_string())?;
     Ok(db)
 }
 
@@ -421,7 +477,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(mode, "wal");
-        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(version, MIGRATIONS.len());
     }
 
     #[test]
@@ -478,29 +534,220 @@ mod tests {
         );
     }
 
+    fn user_version(file: &Path) -> usize {
+        Connection::open(file)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap()
+    }
+
+    fn event_paths(file: &Path) -> Vec<String> {
+        let db = Connection::open(file).unwrap();
+        let mut stmt = db.prepare("SELECT path FROM events ORDER BY id").unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// A folder with a history.db at the latest version that holds one cleanup of `/a`.
+    fn dir_with_one_row(name: &str) -> std::path::PathBuf {
+        let dir = temp_dir(name);
+        Store::open(&dir).record(&cleanup(Path::new("/a"), HistoryMethod::Trash, None));
+        dir
+    }
+
+    fn with_extra(extra: &'static str) -> Migrations<'static> {
+        let mut ms = MIGRATIONS.to_vec();
+        ms.push(M::up(extra));
+        Migrations::new(ms)
+    }
+
     #[test]
-    fn history_records_into_a_new_db_that_replaces_an_older_schema() {
-        let dir = temp_dir("replace");
+    fn history_migration_new_file_gets_the_latest_version_without_a_bak() {
+        let dir = temp_dir("migration-new");
+        drop(Store::open(&dir));
+        let version = user_version(&dir.join("history.db"));
+        let bak = dir.join("history.db.bak").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!((version, bak), (MIGRATIONS.len(), false));
+    }
+
+    #[test]
+    fn history_migration_current_file_keeps_its_rows_without_a_bak() {
+        let dir = dir_with_one_row("migration-current");
+        let listed = Store::open(&dir).list(&HistoryFilter::default()).unwrap();
+        let bak = dir.join("history.db.bak").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!((listed.len(), bak), (1, false));
+    }
+
+    #[test]
+    fn history_migration_old_file_moves_to_bak_and_a_new_db_is_created() {
+        let dir = temp_dir("migration-old");
         std::fs::create_dir_all(&dir).unwrap();
         let old = Connection::open(dir.join("history.db")).unwrap();
-        old.execute_batch("CREATE TABLE events (id INTEGER PRIMARY KEY); PRAGMA user_version = 3;")
-            .unwrap();
+        old.execute_batch(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY); INSERT INTO events VALUES (7); PRAGMA user_version = 3;",
+        )
+        .unwrap();
         drop(old);
 
         let store = Store::open(&dir);
         store.record(&cleanup(Path::new("/a"), HistoryMethod::Trash, None));
-        let version: usize = store
-            .db
-            .as_ref()
-            .unwrap()
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .unwrap();
-        let all = store.list(&HistoryFilter::default()).unwrap();
+        let listed = store.list(&HistoryFilter::default()).unwrap();
         drop(store);
+        let version = user_version(&dir.join("history.db"));
+        let bak = dir.join("history.db.bak");
+        let bak_version = user_version(&bak);
+        let bak_rows: i64 = Connection::open(&bak)
+            .unwrap()
+            .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+            .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(version, SCHEMA_VERSION);
-        assert_eq!(all.len(), 1, "the new database records");
+        assert_eq!(
+            (version, listed.len(), bak_version, bak_rows),
+            (MIGRATIONS.len(), 1, 3, 1)
+        );
+    }
+
+    #[test]
+    fn history_migration_pending_writes_a_bak_then_migrates_and_keeps_the_rows() {
+        let dir = dir_with_one_row("migration-pending");
+        let file = dir.join("history.db");
+        let migrations = with_extra("ALTER TABLE events ADD COLUMN note TEXT;");
+        let db = open_file(&file, &migrations).unwrap();
+        let note: Option<String> = db
+            .query_row("SELECT note FROM events", [], |r| r.get(0))
+            .unwrap();
+        drop(db);
+        let bak = dir.join("history.db.bak");
+        let result = (
+            user_version(&file),
+            event_paths(&file),
+            user_version(&bak),
+            event_paths(&bak),
+            note,
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            result,
+            (
+                MIGRATIONS.len() + 1,
+                vec!["/a".to_owned()],
+                MIGRATIONS.len(),
+                vec!["/a".to_owned()],
+                None
+            )
+        );
+    }
+
+    #[test]
+    fn history_migration_newer_file_stays_unchanged_and_the_history_is_unavailable() {
+        let dir = dir_with_one_row("migration-newer");
+        let file = dir.join("history.db");
+        Connection::open(&file)
+            .unwrap()
+            .pragma_update(None, "user_version", 99)
+            .unwrap();
+        let before = std::fs::read(&file).unwrap();
+
+        let error = open_file(&file, &Migrations::from_slice(MIGRATIONS)).unwrap_err();
+        let store = Store::open(&dir);
+        store.record(&cleanup(Path::new("/b"), HistoryMethod::Trash, None));
+        let listed = store.list(&HistoryFilter::default()).unwrap();
+        drop(store);
+        let after = std::fs::read(&file).unwrap();
+        let bak = dir.join("history.db.bak").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(error.contains("newer dclean"), "{error}");
+        assert!(before == after, "the file changed");
+        assert_eq!(
+            (listed.len(), listed[0].path.as_str(), bak),
+            (1, "/b", false),
+            "the history of the run stays in memory"
+        );
+    }
+
+    /// A folder with a history.db at version 3 that holds one row in `events`.
+    fn dir_with_old_file(name: &str) -> std::path::PathBuf {
+        let dir = temp_dir(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        Connection::open(dir.join("history.db"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE events (id INTEGER PRIMARY KEY, path TEXT); INSERT INTO events (path) VALUES ('/old'); PRAGMA user_version = 3;",
+            )
+            .unwrap();
+        dir
+    }
+
+    #[test]
+    fn history_migration_old_file_stays_when_the_bak_cannot_be_written() {
+        let dir = dir_with_old_file("migration-old-no-bak");
+        let file = dir.join("history.db");
+        std::fs::create_dir_all(dir.join("history.db.bak/inside")).unwrap();
+
+        let error = open_file(&file, &Migrations::from_slice(MIGRATIONS)).err();
+        let result = (file.exists(), user_version(&file), event_paths(&file));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(error.is_some(), "the copy fails");
+        assert_eq!(result, (true, 3, vec!["/old".to_owned()]));
+    }
+
+    #[test]
+    fn history_migration_pending_replaces_an_existing_bak() {
+        let dir = dir_with_one_row("migration-pending-bak");
+        let file = dir.join("history.db");
+        let bak = dir.join("history.db.bak");
+        std::fs::write(&bak, "an older copy").unwrap();
+
+        let migrations = with_extra("ALTER TABLE events ADD COLUMN note TEXT;");
+        drop(open_file(&file, &migrations).unwrap());
+        let result = (user_version(&bak), event_paths(&bak));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(result, (MIGRATIONS.len(), vec!["/a".to_owned()]));
+    }
+
+    #[test]
+    fn history_migration_failed_rolls_back_and_keeps_the_rows_and_the_bak() {
+        let dir = dir_with_one_row("migration-failed");
+        let file = dir.join("history.db");
+        let migrations =
+            with_extra("ALTER TABLE events ADD COLUMN note TEXT; CREATE TABLE events (x);");
+
+        let error = open_file(&file, &migrations).err();
+        let bak = dir.join("history.db.bak");
+        let result = (user_version(&file), event_paths(&file), event_paths(&bak));
+        let columns: i64 = Connection::open(&file)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('events') WHERE name = 'note'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(error.is_some(), "the migration fails");
+        assert_eq!(
+            (result, columns),
+            (
+                (
+                    MIGRATIONS.len(),
+                    vec!["/a".to_owned()],
+                    vec!["/a".to_owned()]
+                ),
+                0
+            )
+        );
     }
 
     #[test]

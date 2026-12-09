@@ -59,6 +59,7 @@ The app supports macOS and Linux. Windows is out of scope: the scanner uses `std
 - `dclean web` listens on 127.0.0.1 only and needs its session token. Keep the Host check.
 - In `src/rules/`, a rule with a `[rule.disposition]` table is checked against the official documentation of its tool; the paths and clean commands of the other rules are not yet. Check a rule, and record its disposition, before you switch it on or enable deletion for it. A rule for persistent data, such as a VM disk, only reports: `command_only = true` with no `clean_cmd`.
 - Use the `ratatui-tui` skill for a terminal UI and `rust-best-practices` for Rust.
+- To change the schema of `history.db`, append an `M::up` to `MIGRATIONS` in `crates/app/src/history.rs`. Never edit a migration that a release applied.
 - Mark a deliberate shortcut with a `ponytail:` comment that names its limit and the upgrade path.
 
 ## Skills

@@ -10,6 +10,7 @@ dclean-apps.workspace = true
 dclean-core.workspace = true
 rayon.workspace = true
 rusqlite.workspace = true
+rusqlite_migration.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
