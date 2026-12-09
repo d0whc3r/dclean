@@ -24,7 +24,7 @@ export function Mcp() {
       <ViewHead id="mcp-h" title="MCP">
         {mcpHeadline(stats)}
       </ViewHead>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4 max-xl:grid-cols-1">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4 compact:grid-cols-1">
         <Panel title="Settings">
           <McpSettings config={status.config} />
         </Panel>

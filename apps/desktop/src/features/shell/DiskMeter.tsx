@@ -46,12 +46,12 @@ export function DiskMeter({ state }: { state: AppState }) {
         data-tone={tone}
       >
         <HardDrive aria-hidden="true" className={ICON_CLASS[tone]} />
-        <span className="max-w-20 truncate measured text-muted-foreground max-sm:hidden">
+        <span className="max-w-20 truncate measured text-muted-foreground narrow:hidden">
           {label}
         </span>
         <span
           aria-hidden="true"
-          className="h-1.5 w-14 overflow-hidden rounded-full bg-border max-lg:hidden"
+          className="h-1.5 w-14 overflow-hidden rounded-full bg-border compact:hidden"
         >
           <span
             style={{ width: `${pct}%` }}

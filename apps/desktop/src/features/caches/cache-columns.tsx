@@ -1,7 +1,7 @@
 import type { Candidate } from '@dclean/api'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
-import { PathText, RuleCell } from '@/components/data'
+import { ShortPath, RuleCell } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { RowJobCell } from '@/components/JobStatus'
 import { sortBySafety } from '@/lib/safety'
@@ -74,7 +74,7 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       accessorFn: (cache) => cache.path,
       sortFn: 'text',
       enableGlobalFilter: true,
-      cell: ({ row }) => <PathText path={row.original.path} />,
+      cell: ({ row }) => <ShortPath path={row.original.path} />,
     },
     {
       id: 'clean',

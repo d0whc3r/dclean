@@ -45,8 +45,8 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
       {notice}
       <div
         className={
-          ws.inspectorOpen
-            ? 'grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-4 max-xl:grid-cols-1'
+          ws.inspectorShown
+            ? 'grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-4 compact:grid-cols-1'
             : 'grid grid-cols-1 items-start gap-4'
         }
       >
@@ -65,11 +65,13 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
           onCurrent={ws.onCurrent}
           onClearFilters={onClearFilters}
         />
-        {ws.inspectorOpen &&
+        {ws.inspectorShown &&
           (item === undefined ? (
             <NoCurrent />
           ) : (
             <Inspector
+              open={ws.drawerOpen}
+              onClose={ws.onCloseDrawer}
               candidate={item}
               busy={busy}
               onTrash={() => cleanItems([item], 'trash')}

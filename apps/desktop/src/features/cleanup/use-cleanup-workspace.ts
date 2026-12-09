@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 
 import { analysisQuery } from '@/features/analysis/queries'
+import { useWidthStep } from '@/lib/width-step'
 
 import {
   applySelectionPreset,
@@ -23,8 +24,17 @@ export function useCleanupWorkspace(candidates: Candidate[], linked: string | nu
   const [groupBy, setGroupBy] = useState<GroupBy>('flat')
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const [inspectorOpen, setInspectorOpen] = useState(true)
+  // Below the wide step the inspector is a drawer, which a click on a row opens.
+  const wide = useWidthStep() === 'wide'
+  const [drawerOpen, setDrawerOpen] = useState(linked !== null && !wide)
 
-  const onCurrent = useCallback((path: string) => setCurrent(path), [])
+  const onCurrent = useCallback(
+    (path: string) => {
+      setCurrent(path)
+      setDrawerOpen(!wide)
+    },
+    [wide],
+  )
   const { rowSelection } = useCleanupView()
 
   const analysis = useQuery({ ...analysisQuery({}), throwOnError: false }).data
@@ -94,6 +104,10 @@ export function useCleanupWorkspace(candidates: Candidate[], linked: string | nu
     visiblePrefix,
     rowSelection,
     inspectorOpen,
+    // The toggle is only at the wide step; below it the drawer always has the inspector.
+    inspectorShown: inspectorOpen || !wide,
+    drawerOpen,
+    onCloseDrawer: () => setDrawerOpen(false),
     onCurrent,
     onGroupByChange,
     onToggleGroup,

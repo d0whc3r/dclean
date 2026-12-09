@@ -33,6 +33,19 @@ export function splitPath(path: string): { dir: string; name: string } {
   return { dir: path.slice(0, index + 1), name: path.slice(index + 1) }
 }
 
+/**
+ * A path in two parts for a shortening in the middle: the `head`, which gives way first, and the
+ * `tail`, the last `keep` names, which stays in view.
+ */
+export function middlePath(path: string, keep = 2): { head: string; tail: string } {
+  const parts = path.split('/')
+  const cut = Math.max(parts.length - keep, 0)
+  return {
+    head: cut > 0 ? `${parts.slice(0, cut).join('/')}/` : '',
+    tail: parts.slice(cut).join('/'),
+  }
+}
+
 export function sumSizes(items: readonly { size: number }[]): number {
   return items.reduce((total, item) => total + item.size, 0)
 }

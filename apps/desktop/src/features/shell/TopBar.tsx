@@ -18,7 +18,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
   const stopping = useScanStopping()
 
   return (
-    <header className="flex h-14 items-center gap-4 border-b bg-muted px-6">
+    <header className="flex h-14 items-center gap-4 border-b bg-muted px-6 narrow:gap-2 narrow:px-4">
       <Link
         to="/"
         aria-label="dclean overview"
@@ -27,7 +27,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
         dclean
       </Link>
       <ScopeDialog root={state.root} onScan={(root) => start.mutate(root)} />
-      <div role="status" aria-live="polite" className="min-w-0 text-muted-foreground max-md:hidden">
+      <div role="status" aria-live="polite" className="min-w-0 text-muted-foreground">
         <ScanStatus
           state={state}
           progress={progress}
@@ -35,7 +35,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
           onStop={() => cancel.mutate()}
         />
       </div>
-      <div className="ms-auto flex items-center gap-2">
+      <div className="ms-auto flex shrink-0 items-center gap-2">
         <DiskMeter state={state} />
         <JobsPanel />
         <ThemeSwitch />
@@ -46,7 +46,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
           onClick={() => start.mutate(state.root)}
         >
           <RefreshCw aria-hidden="true" />
-          Rescan
+          <span className="narrow:sr-only">Rescan</span>
         </Button>
       </div>
     </header>

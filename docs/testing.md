@@ -32,7 +32,7 @@ Each dclean test checks behavior that a user or a caller sees, through a public 
 | CLI | `crates/cli/tests/*.rs`: the `dclean` binary | None. A temporary HOME and `XDG_CONFIG_HOME`. |
 | Core and app | Public functions on temporary folders | None. |
 
-The web journeys use the rules in `apps/desktop/e2e/fixture.ts`. The `flaky` rule fails until a file `ok` exists, and the `slow` rule runs `sleep 60` so that a test can cancel it. The fixture also writes the app "Fixture App" for the Apps view.
+The web journeys use the rules in `apps/desktop/e2e/fixture.ts`. The `flaky` rule fails until a file `ok` exists, and the `slow` rule runs `sleep 60` so that a test can cancel it. The fixture also writes the app "Fixture App" for the Apps view. A spec that sets `test.use({ holdGit: true })` gets a `git` that sleeps and a Git repository in `web`, so a scan stays running until Stop.
 
 ## Rules for a new test
 

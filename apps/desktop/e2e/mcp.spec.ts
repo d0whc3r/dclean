@@ -29,5 +29,6 @@ test('the MCP switch writes config.toml, and the MCP tab lists the recent calls'
   const calls = page.getByRole('table', { name: 'Recent MCP calls' })
   await expect(calls.getByText('list_rules')).toBeVisible()
   await expect(calls.getByText('Succeeded')).toBeVisible()
-  await expect(page.getByText(/The last call was list_rules on /u)).toBeVisible()
+  // The headline of the tab names the last call too; this is the line of the setup step.
+  await expect(page.getByText(/^The last call was list_rules on /u)).toBeVisible()
 })

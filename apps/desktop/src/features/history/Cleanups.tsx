@@ -21,7 +21,7 @@ function CleanupsTable({ entries }: { entries: HistoryEntry[] }) {
     initialSort: SORT_BY_TIME,
   })
   return (
-    <Card className="grid gap-3 p-4">
+    <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
       <TableToolbar model={model} label="Filter by path or action" />
       <DataTable label="Cleanups" model={model} rowHeight={44} />
     </Card>

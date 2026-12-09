@@ -1,9 +1,9 @@
 import type { InstalledApp } from '@dclean/api'
-import { Card } from '@dclean/ui/components/card'
 import { Skeleton } from '@dclean/ui/components/skeleton'
 import { useQuery } from '@tanstack/react-query'
 
 import { Boundary } from '@/components/Failure'
+import { SidePanel } from '@/components/SidePanel'
 import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { PlanTable } from './PlanTable'
@@ -38,13 +38,16 @@ function PlanBody({ app }: { app: InstalledApp }) {
   )
 }
 
-/** The dry run of the uninstall of `app`: the app and its leftovers, a selection, and Uninstall. */
-export function PlanPanel({ app }: { app: InstalledApp }) {
+/**
+ * The dry run of the uninstall of `app`: the app and its leftovers, a selection, and Uninstall.
+ * Below the wide step it is a drawer, which `onClose` closes.
+ */
+export function PlanPanel({ app, onClose }: { app: InstalledApp; onClose: () => void }) {
   return (
-    <Card role="region" aria-label="Uninstall plan" className="grid gap-4 p-4">
+    <SidePanel title="Uninstall plan" open onClose={onClose} className="grid gap-4 p-4">
       <Boundary resetKey={app.id}>
         <PlanBody app={app} />
       </Boundary>
-    </Card>
+    </SidePanel>
   )
 }

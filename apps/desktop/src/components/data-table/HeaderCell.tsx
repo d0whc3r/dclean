@@ -1,18 +1,24 @@
 import { cn } from '@dclean/ui/lib/utils'
-import { FlexRender, type Header, type RowData } from '@tanstack/react-table'
+import { FlexRender, type Column, type Header, type RowData } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp } from 'lucide-react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 
+import { ariaSort } from './columns'
 import type { Features } from './features'
 
 /** The width change of one arrow key press on a resize handle, in pixels. */
 const STEP = 16
 const BIG_STEP = 64
 
-/** The sort button of a header. Shift with a click or Enter adds the column to the sort. */
-function SortButton<T extends RowData>({ header }: { header: Header<Features, T> }) {
+/** The sort button of a column. Shift with a click or Enter adds the column to the sort. */
+export function SortButton<T extends RowData>({
+  column,
+  children,
+}: {
+  column: Column<Features, T>
+  children: ReactNode
+}) {
   'use no memo'
-  const { column } = header
   const sorted = column.getIsSorted()
   const index = column.getSortIndex()
   const Arrow = sorted === 'asc' ? ArrowUp : ArrowDown
@@ -23,7 +29,7 @@ function SortButton<T extends RowData>({ header }: { header: Header<Features, T>
       title="Sort. Shift adds this column to the sort."
       className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
     >
-      <FlexRender header={header} />
+      {children}
       <Arrow aria-hidden="true" className={cn('size-3', sorted === false && 'opacity-0')} />
       {index > 0 && (
         <span className="measured text-[0.65rem]">
@@ -77,15 +83,19 @@ function ResizeHandle<T extends RowData>({ header }: { header: Header<Features, 
 export function HeaderCell<T extends RowData>({ header }: { header: Header<Features, T> }) {
   'use no memo'
   const { column } = header
-  const sorted = column.getIsSorted()
-  const primary = sorted !== false && column.getSortIndex() === 0
   return (
     <span
       role="columnheader"
-      aria-sort={primary ? `${sorted}ending` : undefined}
+      aria-sort={ariaSort(column)}
       className={cn('relative px-3', column.columnDef.meta?.className)}
     >
-      {column.getCanSort() ? <SortButton header={header} /> : <FlexRender header={header} />}
+      {column.getCanSort() ? (
+        <SortButton column={column}>
+          <FlexRender header={header} />
+        </SortButton>
+      ) : (
+        <FlexRender header={header} />
+      )}
       {column.getCanResize() && <ResizeHandle header={header} />}
     </span>
   )

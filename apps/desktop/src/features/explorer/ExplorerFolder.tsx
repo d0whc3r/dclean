@@ -36,7 +36,7 @@ export function ExplorerFolder({
 
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-xl:grid-cols-1">
+      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 compact:grid-cols-1">
         <div className="grid gap-4">
           <Card className="p-3">
             <Treemap

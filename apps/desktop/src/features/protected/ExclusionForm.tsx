@@ -40,7 +40,7 @@ export function ExclusionForm({
       <Input
         aria-label="Path"
         placeholder="/path/to/folder or ~/folder"
-        className="w-96 measured max-md:w-full"
+        className="w-96 measured narrow:w-full"
         value={draft.path}
         onChange={(event) => onDraft({ ...draft, path: event.target.value })}
       />

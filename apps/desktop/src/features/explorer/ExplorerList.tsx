@@ -1,12 +1,12 @@
 import type { TreeEntry } from '@dclean/api'
 import { cn } from '@dclean/ui/lib/utils'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useCallback, useRef } from 'react'
 import type * as React from 'react'
 
 import { useFillHeight } from '@/components/data-table/fill-height'
 import { Boundary } from '@/components/Failure'
 
+import { useExplorerColumns } from './explorer-columns'
 import { CELL, COLUMNS, ExplorerRow, ROW_HEIGHT } from './ExplorerRow'
 import type { EntryInfo } from './findings'
 import { pointAnchor, type MenuAnchor } from './menu-anchor'
@@ -71,8 +71,7 @@ function ExplorerGrid(props: ExplorerListProps) {
   // The virtualizer changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
   const { entries, active, onActive, onOpen, onUp, infoOf, selected, onToggle, onMenu } = props
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const scrollElement = useCallback(() => scrollRef.current, [])
+  const { hidden, tracks, scrollRef, scrollElement } = useExplorerColumns()
   useFillHeight(scrollElement)
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
@@ -133,8 +132,9 @@ function ExplorerGrid(props: ExplorerListProps) {
       onClick={onPointer}
       onContextMenu={onPointer}
       className="rounded-t-xl focus-visible:outline-offset-[-2px]"
+      style={{ ['--tracks' as string]: tracks }}
     >
-      <ExplorerHeader />
+      <ExplorerHeader hidden={hidden} />
       <div ref={scrollRef} role="presentation" className="overflow-auto">
         <div
           role="presentation"
@@ -159,6 +159,7 @@ function ExplorerGrid(props: ExplorerListProps) {
                 checked={selected.has(entry.node)}
                 readOnly={props.readOnly}
                 onToggle={() => onToggle(entry)}
+                hidden={hidden}
                 onMenu={(anchor) => {
                   onActive(row.index)
                   onMenu(entry, anchor)
@@ -172,8 +173,8 @@ function ExplorerGrid(props: ExplorerListProps) {
   )
 }
 
-/** The column headers of the Explorer grid. */
-function ExplorerHeader() {
+/** The column headers of the Explorer grid, without the columns that the width hides. */
+function ExplorerHeader({ hidden }: { hidden: Partial<Record<string, boolean>> }) {
   return (
     <div
       role="row"
@@ -189,15 +190,19 @@ function ExplorerHeader() {
       <span role="columnheader" className={cn(CELL, 'text-right')}>
         Size
       </span>
-      <span role="columnheader" className={CELL}>
-        Share
-      </span>
+      {hidden.share !== false && (
+        <span role="columnheader" className={CELL}>
+          Share
+        </span>
+      )}
       <span role="columnheader" className={cn(CELL, 'text-right')}>
         Cleanable
       </span>
-      <span role="columnheader" className={CELL}>
-        Findings
-      </span>
+      {hidden.findings !== false && (
+        <span role="columnheader" className={CELL}>
+          Findings
+        </span>
+      )}
       <span role="columnheader">
         <span className="sr-only">Actions</span>
       </span>

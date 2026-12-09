@@ -31,7 +31,7 @@ export function Summary({
   const trashBytes = trash?.bytes ?? 0
   const reading = sizeParts(artifactBytes + cacheBytes + trashBytes)
   return (
-    <Card className="grid content-start gap-4 p-4 max-xl:col-span-full">
+    <Card className="grid content-start gap-4 p-4 compact:col-span-full">
       <h1 className="text-lg text-foreground/80">You can get back</h1>
       <p className="flex items-baseline gap-2 font-mono text-[clamp(3rem,6vw,4.5rem)] leading-none tracking-[-0.04em] tabular-nums">
         {reading.value}

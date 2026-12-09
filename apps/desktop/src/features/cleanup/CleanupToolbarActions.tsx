@@ -144,6 +144,7 @@ export function CleanupToolbarActions({
           variant="outline"
           size="sm"
           onClick={onToggleInspector}
+          className="compact:hidden"
           aria-pressed={inspectorOpen}
           aria-label={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
         >
@@ -152,7 +153,7 @@ export function CleanupToolbarActions({
           ) : (
             <PanelRightOpen aria-hidden="true" />
           )}
-          <span className="max-sm:sr-only">Inspector</span>
+          <span className="narrow:sr-only">Inspector</span>
         </Button>
       </div>
     </>

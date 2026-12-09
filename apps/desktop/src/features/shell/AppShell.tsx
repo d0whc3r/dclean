@@ -2,6 +2,8 @@ import { Toaster } from '@dclean/ui/components/sonner'
 import { TooltipProvider } from '@dclean/ui/components/tooltip'
 import { useEffect } from 'react'
 
+import { useMeasuredStep, WidthStepContext } from '@/lib/width-step'
+
 import { Shell } from './Shell'
 import { offerUpdate } from './update'
 
@@ -13,9 +15,15 @@ export function AppShell() {
   useEffect(() => {
     void offerUpdate()
   }, [])
+  // The main content takes the whole width of the window, so this box measures its width step.
+  const width = useMeasuredStep()
   return (
     <TooltipProvider delay={400}>
-      <Shell />
+      <WidthStepContext value={width.step}>
+        <div ref={width.ref} data-step={width.step}>
+          <Shell />
+        </div>
+      </WidthStepContext>
       <Toaster position="bottom-center" duration={TOAST_MS} />
     </TooltipProvider>
   )

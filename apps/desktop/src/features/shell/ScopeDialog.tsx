@@ -63,7 +63,8 @@ export function ScopeDialog({
         render={
           <Button
             variant="outline"
-            className="min-w-0"
+            className="min-w-0 shrink"
+            title={root}
             aria-label={`Change the folder to scan, now ${root}`}
           />
         }

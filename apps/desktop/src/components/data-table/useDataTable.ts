@@ -10,6 +10,8 @@ import {
 } from '@tanstack/react-table'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { useWidthStep } from '@/lib/width-step'
+
 import { columnSize, visibleColumns } from './columns'
 import { features, type DataColumn, type Features } from './features'
 import { loadSaved, saveState, type SavedState } from './saved-state'
@@ -37,12 +39,14 @@ export interface DataTableModel<T extends RowData> {
   scrollElement: () => HTMLDivElement | null
   /** The columns that are hidden because the container is too narrow for them. */
   narrow: Partial<Record<string, boolean>>
+  /** The app is at the narrow width step: the table shows one card per row. */
+  cards: boolean
 }
 
 const NO_PINNING: ColumnPinningState = { start: [], end: [] }
 
 /** The width of the scroll container, measured when it mounts and on each resize. */
-function useWidth() {
+export function useWidth() {
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY)
   const element = useRef<HTMLDivElement | null>(null)
   const scrollRef = useCallback((node: HTMLDivElement | null) => {
@@ -90,6 +94,7 @@ export function useDataTable<T extends RowData>(props: DataTableOptions<T>): Dat
   'use no memo'
   const { id, rows, columns, getRowId, initialSort = [], pinning = NO_PINNING, options } = props
   const { width, scrollRef, scrollElement } = useWidth()
+  const step = useWidthStep()
   const { saved, on } = useSavedState(id, initialSort)
   const visibility: Partial<Record<string, boolean>> = saved.columnVisibility
   const chosen = columns.filter((column) => visibility[column.id] !== false)
@@ -100,6 +105,7 @@ export function useDataTable<T extends RowData>(props: DataTableOptions<T>): Dat
       priority: column.meta.priority,
     })),
     width,
+    step,
   )
   const table = useTable({
     features,
@@ -123,5 +129,5 @@ export function useDataTable<T extends RowData>(props: DataTableOptions<T>): Dat
     onColumnVisibilityChange: on('columnVisibility'),
     onColumnOrderChange: on('columnOrder'),
   })
-  return { table, scrollRef, scrollElement, narrow }
+  return { table, scrollRef, scrollElement, narrow, cards: step === 'narrow' }
 }

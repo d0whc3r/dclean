@@ -1,7 +1,7 @@
 import type { HistoryEntry } from '@dclean/api'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
-import { PathText } from '@/components/data'
+import { ShortPath } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { formatBytes } from '@/lib/format'
 
@@ -35,7 +35,7 @@ export const COLUMNS: DataColumn<HistoryEntry>[] = [
     sortFn: 'text',
     enableGlobalFilter: true,
     enableResizing: false,
-    cell: ({ row }) => <PathText path={row.original.path} />,
+    cell: ({ row }) => <ShortPath path={row.original.path} focusable />,
   },
   {
     id: 'action',
@@ -55,7 +55,10 @@ export const COLUMNS: DataColumn<HistoryEntry>[] = [
           <span className="text-destructive">{METHOD[row.original.method]}, failed</span>
         )}
         {row.original.command !== null && (
-          <span className="truncate font-mono text-xs text-muted-foreground">
+          <span
+            className="truncate font-mono text-xs text-muted-foreground"
+            title={row.original.command}
+          >
             {row.original.command}
           </span>
         )}

@@ -75,7 +75,7 @@ export function AnalysisSummary({
       <h2 id="analysis-summary-h" className="sr-only">
         Summary
       </h2>
-      <dl className="m-0 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-6 max-lg:grid-cols-1">
+      <dl className="m-0 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-6 narrow:grid-cols-1">
         <Stat
           name="Can be freed now"
           value={rules === undefined ? '…' : formatBytes(artifacts + caches)}

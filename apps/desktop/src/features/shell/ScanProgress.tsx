@@ -40,7 +40,7 @@ export function ScanProgress({
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <div className="grid min-w-0 text-sm">
+      <div className="grid min-w-0 text-sm narrow:hidden">
         <span className="truncate">
           <span className="text-foreground">{PHASES[progress?.phase ?? 'tree']}</span>
           <PhaseItems progress={progress} />:{' '}
@@ -52,7 +52,10 @@ export function ScanProgress({
         </span>
         {progress !== null && <PathText path={progress.current} className="truncate text-xs" />}
       </div>
-      <div aria-hidden="true" className="h-1 w-24 shrink-0 overflow-hidden rounded-sm bg-border">
+      <div
+        aria-hidden="true"
+        className="h-1 w-24 shrink-0 overflow-hidden rounded-sm bg-border narrow:hidden"
+      >
         <div className="h-full w-2/5 animate-sweep bg-info" />
       </div>
       <Button variant="ghost" size="sm" disabled={stopping} onClick={onStop}>
@@ -78,16 +81,24 @@ export function ScanStatus({
     return <ScanProgress progress={progress} stopping={stopping} onStop={onStop} />
   }
   if (state.error !== null) {
-    return <span className="truncate text-destructive">The scan stopped: {state.error}</span>
+    return (
+      <span className="block truncate text-destructive narrow:sr-only" title={state.error}>
+        The scan stopped: {state.error}
+      </span>
+    )
   }
   if (state.summary === null) {
-    return <span>No scan yet</span>
+    return <span className="narrow:sr-only">No scan yet</span>
   }
+  const incomplete = state.summary.unreadable > 0 ? ', so the totals are incomplete' : ''
   return (
-    <span>
+    <span
+      className="block truncate narrow:sr-only"
+      title={`${formatCount(state.summary.entries)} entries scanned, ${formatCount(state.summary.unreadable)} unreadable${incomplete}`}
+    >
       <span className="measured">{formatCount(state.summary.entries)}</span> entries scanned,{' '}
       <span className="measured">{formatCount(state.summary.unreadable)}</span> unreadable
-      {state.summary.unreadable > 0 && ', so the totals are incomplete'}
+      {incomplete}
     </span>
   )
 }

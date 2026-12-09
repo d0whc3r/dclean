@@ -34,8 +34,8 @@ export function Apps() {
       </ViewHead>
       <AppsProgress run={run} onShowIncomplete={() => setFilter({ ...filter, incomplete: true })} />
       {/* The list keeps the width the user drags it to; the plan takes the rest. */}
-      <div className="flex items-start gap-4 max-xl:flex-col">
-        <div className="w-[55%] max-w-[75%] min-w-80 resize-x overflow-auto max-xl:w-full max-xl:max-w-none max-xl:resize-none">
+      <div className="flex items-start gap-4 compact:flex-col">
+        <div className="w-[55%] max-w-[75%] min-w-80 resize-x overflow-auto compact:w-full compact:max-w-none compact:resize-none">
           <AppTable
             apps={filterApps(appRows(apps, run.sizes), filter)}
             measured={run.ended !== null}
@@ -45,11 +45,16 @@ export function Apps() {
             onOpen={onOpen}
           />
         </div>
-        <div className="min-w-0 flex-1 max-xl:w-full">
+        {/* Below the wide step the plan is a drawer, so "Pick an app" would only push the page down. */}
+        <div className={`min-w-0 flex-1 compact:w-full ${apps.length > 0 ? 'compact:hidden' : ''}`}>
           {open === undefined ? (
             <NoApp found={apps.length > 0 || run.ended === null} />
           ) : (
-            <PlanPanel key={open.id} app={open} />
+            <PlanPanel
+              key={open.id}
+              app={open}
+              onClose={() => void navigate({ search: { path: undefined } })}
+            />
           )}
         </div>
       </div>

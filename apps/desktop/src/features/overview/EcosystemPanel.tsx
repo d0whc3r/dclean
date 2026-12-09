@@ -66,7 +66,7 @@ export function EcosystemPanel({
           {rows.map((row) => (
             <li
               key={row.ecosystem}
-              className="grid grid-cols-[9rem_minmax(0,1fr)_6.5rem_5rem] items-center gap-3 max-md:grid-cols-[7rem_minmax(0,1fr)_5.5rem]"
+              className="grid grid-cols-[9rem_minmax(0,1fr)_6.5rem_5rem] items-center gap-3 narrow:grid-cols-[7rem_minmax(0,1fr)_5.5rem]"
             >
               <Link
                 to={row.art > 0 ? '/cleanup' : '/caches'}
@@ -98,7 +98,7 @@ export function EcosystemPanel({
                 )}
               </span>
               <span className="text-right measured">{formatBytes(row.art + row.cache)}</span>
-              <span className="text-right text-xs text-muted-foreground max-md:hidden">
+              <span className="text-right text-xs text-muted-foreground narrow:hidden">
                 {percent(row.art + row.cache, sum)}
               </span>
             </li>

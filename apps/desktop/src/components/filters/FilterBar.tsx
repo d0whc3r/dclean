@@ -80,7 +80,7 @@ export function FilterBar({
   const search = useRef<HTMLInputElement>(null)
   return (
     <div role="group" aria-label="Filters" className="flex flex-wrap items-center gap-2">
-      <InputGroup className="w-64 max-md:w-full">
+      <InputGroup className="w-64 narrow:w-full">
         <InputGroupAddon>
           <Search aria-hidden="true" />
         </InputGroupAddon>

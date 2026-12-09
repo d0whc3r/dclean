@@ -1,7 +1,7 @@
 import type { PlanItem } from '@dclean/api'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 
-import { PathText } from '@/components/data'
+import { ShortPath } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { RowJobCell } from '@/components/JobStatus'
 import { formatBytes } from '@/lib/format'
@@ -46,7 +46,7 @@ export const PLAN_COLUMNS: DataColumn<PlanItem>[] = [
     sortFn: 'text',
     cell: ({ row }) => (
       <>
-        <PathText path={row.original.path} />
+        <ShortPath path={row.original.path} />
         {row.original.needs_root && (
           <span className="block text-xs text-muted-foreground">
             Needs an administrator. dclean does not run root actions yet.

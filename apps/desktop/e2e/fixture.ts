@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve as resolvePath } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -62,6 +62,20 @@ export interface Workspace {
   projects: string
   /** `~/dupes`: two photos and two documents with the same content, outside the scan. */
   dupes: string
+  /** A folder that goes first on the PATH of `dclean`, set by `holdGit`. */
+  bin?: string
+}
+
+/**
+ * Makes the scan wait: `web` becomes a Git repository and `git` sleeps, so the scan stays in the
+ * matching phase until the git timeout of dclean or a Stop.
+ */
+function holdGitIn(ws: Workspace) {
+  mkdirSync(join(ws.projects, 'web/.git'))
+  const bin = join(ws.root, 'bin')
+  write(join(bin, 'git'), '#!/bin/sh\nexec sleep 60\n')
+  chmodSync(join(bin, 'git'), 0o755)
+  ws.bin = bin
 }
 
 /** A HOME with four projects, and the config that scans `scanRoot`. */
@@ -129,6 +143,7 @@ export interface Server {
 function envOf(ws: Workspace): NodeJS.ProcessEnv {
   return {
     ...process.env,
+    PATH: ws.bin === undefined ? process.env.PATH : `${ws.bin}:${process.env.PATH}`,
     HOME: join(ws.root, 'home'),
     XDG_CONFIG_HOME: join(ws.root, 'config'),
     XDG_DATA_HOME: join(ws.root, 'home/.local/share'),
@@ -206,10 +221,13 @@ export function callMcpTool(ws: Workspace, tool: string): Promise<string> {
 }
 
 /** Each test gets its own workspace and server, and opens the UI on the Overview. */
-export const test = base.extend<{ ws: Workspace; server: Server }>({
-  // oxlint-disable-next-line no-empty-pattern -- Playwright reads the fixtures from this pattern.
-  ws: async ({}, provide) => {
+export const test = base.extend<{ holdGit: boolean; ws: Workspace; server: Server }>({
+  holdGit: [false, { option: true }],
+  ws: async ({ holdGit }, provide) => {
     const ws = makeWorkspace()
+    if (holdGit) {
+      holdGitIn(ws)
+    }
     await provide(ws)
     rmSync(ws.root, { recursive: true, force: true })
   },

@@ -270,7 +270,8 @@ export async function renderExplorer(
 /** The grid row of `name`. */
 export function row(host: HTMLElement, name: string): HTMLElement {
   const found = [...host.querySelectorAll<HTMLElement>('[role="row"][data-index]')].find(
-    (r) => r.querySelector('[role="gridcell"]:nth-child(2)')?.textContent === name,
+    // The first title in the name cell is the name; folded findings can follow it.
+    (r) => r.querySelector('[role="gridcell"]:nth-child(2) [title]')?.textContent === name,
   )
   if (found === undefined) {
     throw new Error(`no row ${name}`)

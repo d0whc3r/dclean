@@ -69,7 +69,7 @@ export const COLUMNS: DataColumn<McpCall>[] = [
   {
     id: 'trashed',
     header: 'Trash',
-    meta: { label: 'Moved to the Trash', className: 'flex justify-end measured', priority: 2 },
+    meta: { label: 'Moved to the Trash', className: 'flex justify-end measured' },
     size: 96,
     minSize: 80,
     maxSize: 200,

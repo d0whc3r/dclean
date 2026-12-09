@@ -3,12 +3,12 @@ import { Checkbox } from '@dclean/ui/components/checkbox'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react'
 
-import { RuleCell, Swatch } from '@/components/data'
+import { RuleCell, ShortPath, Swatch } from '@/components/data'
 import { RowJobCell } from '@/components/JobStatus'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, formatCount } from '@/lib/format'
 
-import { AgeBadge, CandidateSize, DimmedPath, Proof, SafetySummary } from './CandidateCells'
+import { AgeBadge, CandidateSize, Proof, SafetySummary } from './CandidateCells'
 import {
   bulkSelectable,
   GUARDED_TITLE,
@@ -18,7 +18,7 @@ import {
 } from './grouping'
 
 const CHECKOUT_ROW =
-  'absolute inset-x-0 top-0 flex items-center gap-2 border-b bg-muted/20 py-1.5 ps-10 pe-4 text-xs text-muted-foreground'
+  'group/row absolute inset-x-0 top-0 flex items-center gap-2 border-b bg-muted/20 py-1.5 ps-10 pe-4 text-xs text-muted-foreground'
 
 /** What decides a project group, for a person. */
 function sourceText(group: CandidateGroup): string | null {
@@ -40,7 +40,7 @@ const GROUP_ROW =
   'absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-muted/40 px-4 py-2 hover:bg-muted/70'
 
 const ITEM_ROW =
-  'absolute inset-x-0 top-0 grid grid-cols-[40px_112px_180px_104px_minmax(160px,1fr)_auto] items-center border-b py-2 ps-6 pe-3 hover:bg-muted/50 data-[selected=true]:bg-info/15 aria-[current=true]:outline aria-[current=true]:outline-1 aria-[current=true]:outline-offset-[-1px] aria-[current=true]:outline-info'
+  'group/row absolute inset-x-0 top-0 grid grid-cols-[40px_112px_180px_104px_minmax(160px,1fr)_auto] items-center border-b py-2 ps-6 pe-3 hover:bg-muted/50 data-[selected=true]:bg-info/15 aria-[current=true]:outline aria-[current=true]:outline-1 aria-[current=true]:outline-offset-[-1px] aria-[current=true]:outline-info'
 
 export function GroupHeaderRow({
   group,
@@ -102,7 +102,7 @@ export function GroupHeaderRow({
         {group.ecosystem !== null && <Swatch color={ecoColor(group.ecosystem)} />}
         <span className="truncate font-medium text-foreground">{group.label}</span>
         {displaySubtitle !== null && (
-          <span className="hidden truncate font-mono text-xs text-muted-foreground/70 sm:inline">
+          <span className="truncate font-mono text-xs text-muted-foreground/70 narrow:hidden">
             {displaySubtitle}
           </span>
         )}
@@ -112,14 +112,14 @@ export function GroupHeaderRow({
         </span>
         {sourceText(group) !== null && (
           <span
-            className="hidden shrink-0 text-xs text-muted-foreground lg:inline"
+            className="shrink-0 text-xs text-muted-foreground compact:hidden"
             title={group.reason ?? undefined}
           >
             {sourceText(group)}
           </span>
         )}
       </button>
-      <div className="hidden shrink-0 md:block">
+      <div className="shrink-0 narrow:hidden">
         <SafetySummary counts={group.safetyCounts} />
       </div>
       <div className="grid shrink-0 justify-items-end gap-1">
@@ -165,7 +165,7 @@ export function CheckoutRow({
       <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
       <span role="cell" className="min-w-0 flex-1 truncate">
         <span className="sr-only">Checkout </span>
-        <DimmedPath path={checkout.path} prefix={sharedPrefix} />
+        <ShortPath path={checkout.path} prefix={sharedPrefix} />
       </span>
       <span role="cell" className="shrink-0">
         <span className="measured">{formatCount(n)}</span> {n === 1 ? 'item' : 'items'}
@@ -243,8 +243,8 @@ export function GroupedCandidateRow({
           aria-label={`Show the details of ${candidate.path}`}
           className="flex w-full cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:content-['']"
         >
-          <span className="line-clamp-2 min-w-0 flex-1">
-            <DimmedPath path={candidate.path} prefix={sharedPrefix} />
+          <span className="min-w-0 flex-1">
+            <ShortPath path={candidate.path} prefix={sharedPrefix} />
           </span>
           {ageDays !== null && <AgeBadge days={ageDays} />}
         </button>

@@ -26,7 +26,7 @@ export function Overview() {
   const { activeJobs, reclaimingBytes, freedBytes, trashedBytes } = session
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 max-xl:grid-cols-2 max-md:grid-cols-1">
+    <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 compact:grid-cols-2 narrow:grid-cols-1">
       <AlertBanner alerts={alerts} />
       <IncompleteScan summary={state.summary} />
       <Summary

@@ -19,7 +19,7 @@ function CallsTable({ calls }: { calls: McpCall[] }) {
     initialSort: SORT_BY_TIME,
   })
   return (
-    <Card className="grid gap-3 p-4">
+    <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
       <h2 className="text-lg">Recent calls</h2>
       <TableToolbar model={model} label="Filter by tool, arguments, or result" />
       <DataTable label="Recent MCP calls" model={model} rowHeight={40} />

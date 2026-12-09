@@ -4,6 +4,10 @@
 
 @source '../../../packages/ui/src';
 
+/* The width steps of the main content, which the shell writes to data-step (src/lib/width-step.ts). */
+@custom-variant compact (&:where([data-step='medium'] *, [data-step='narrow'] *));
+@custom-variant narrow (&:where([data-step='narrow'] *));
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

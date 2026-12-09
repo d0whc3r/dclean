@@ -1,7 +1,6 @@
-import { Card } from '@dclean/ui/components/card'
-
 import { Swatch } from '@/components/data'
 import { Boundary } from '@/components/Failure'
+import { SidePanel } from '@/components/SidePanel'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, splitPath } from '@/lib/format'
 
@@ -43,17 +42,25 @@ function InspectorBody(props: InspectorProps) {
   )
 }
 
-/** The details of the current item: what it is, the marker that proves it, and the actions. */
-export function Inspector(props: InspectorProps) {
+/**
+ * The details of the current item: what it is, the marker that proves it, and the actions. Below
+ * the wide step it is a drawer, which shows while `open`.
+ */
+export function Inspector({
+  open,
+  onClose,
+  ...props
+}: InspectorProps & { open: boolean; onClose: () => void }) {
   return (
-    <Card
-      role="region"
-      aria-label="Selected item"
-      className="sticky top-[calc(6.5rem+1rem)] grid gap-4 p-4 max-xl:static"
+    <SidePanel
+      title="Selected item"
+      open={open}
+      onClose={onClose}
+      className="sticky top-[calc(6.5rem+1rem)] grid gap-4 p-4"
     >
       <Boundary resetKey={props.candidate.path}>
         <InspectorBody {...props} />
       </Boundary>
-    </Card>
+    </SidePanel>
   )
 }

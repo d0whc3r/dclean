@@ -45,7 +45,9 @@ async function copy(text: string, what: string) {
 function CopyBlock({ text, what }: { text: string; what: string }) {
   return (
     <div className="flex items-start justify-between gap-2 rounded-lg border bg-muted py-1 ps-3 pe-1">
-      <pre className="min-w-0 overflow-x-auto py-1 font-mono text-sm text-info">{text}</pre>
+      <pre className="min-w-0 flex-1 py-1 font-mono text-sm wrap-anywhere whitespace-pre-wrap text-info">
+        {text}
+      </pre>
       <Button
         variant="ghost"
         size="sm"
@@ -72,7 +74,7 @@ function Step({ title, done, children }: { title: string; done: boolean; childre
           {done ? 'Done' : 'To do'}
         </span>
       </span>
-      <div className="col-start-2 grid gap-2 text-sm">{children}</div>
+      <div className="col-start-2 grid grid-cols-[minmax(0,1fr)] gap-2 text-sm">{children}</div>
     </li>
   )
 }
@@ -180,11 +182,12 @@ function ClientSetup({ client }: { client: McpClient }) {
         <>
           <p>
             {client.command === null ? 'Add this to' : 'The command writes this to'}{' '}
-            <span className="font-mono">{file.macos_path}</span>
+            <span className="font-mono wrap-anywhere">{file.macos_path}</span>
             {file.linux_path !== file.macos_path && (
               <>
                 {' '}
-                on macOS, or <span className="font-mono">{file.linux_path}</span> on Linux
+                on macOS, or <span className="font-mono wrap-anywhere">{file.linux_path}</span> on
+                Linux
               </>
             )}{' '}
             ({file.format.toUpperCase()}, {file.scope} scope):
@@ -229,7 +232,7 @@ export function McpSetup({ status, stats }: { status: McpStatus; stats: McpStats
   const client = clients?.find((c) => c.id === id)
   const last = stats.last_call
   return (
-    <ol className="grid gap-4">
+    <ol className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Step title="1. Turn on the server" done={status.config.enabled === true}>
         <p>
           {status.config.enabled === true
@@ -244,7 +247,7 @@ export function McpSetup({ status, stats }: { status: McpStatus; stats: McpStats
           <div
             role="group"
             aria-label="MCP client"
-            className="grid grid-cols-2 gap-1 max-sm:grid-cols-1"
+            className="grid grid-cols-2 gap-1 narrow:grid-cols-1"
           >
             {clients.map((c) => (
               <Button

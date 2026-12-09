@@ -135,7 +135,7 @@ export function AnalysisCharts({
   form: AnalysisForm
 }) {
   return (
-    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] items-start gap-4 max-xl:grid-cols-1">
+    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] items-start gap-4 compact:grid-cols-1">
       <SpacePanel rules={rules} />
       <ChangePanel diff={diff} form={form} />
       <FreedPanel data={data} />

@@ -2,12 +2,12 @@ import type { Candidate } from '@dclean/api'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
-import { RuleCell } from '@/components/data'
+import { RuleCell, ShortPath } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
 import { RowJobCell } from '@/components/JobStatus'
 import { sortBySafety } from '@/lib/safety'
 
-import { AgeBadge, CandidateSize, DimmedPath, Proof } from './CandidateCells'
+import { AgeBadge, CandidateSize, Proof } from './CandidateCells'
 import { columnFilter } from './filters'
 import { GUARDED_TITLE, staleDaysFor } from './grouping'
 
@@ -50,8 +50,8 @@ function pathColumn(
           aria-label={`Show the details of ${row.original.path}`}
           className="flex w-full cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:content-['']"
         >
-          <span className="line-clamp-2 min-w-0 flex-1">
-            <DimmedPath path={row.original.path} prefix={sharedPrefix} />
+          <span className="min-w-0 flex-1">
+            <ShortPath path={row.original.path} prefix={sharedPrefix} />
           </span>
           {ageDays !== null && <AgeBadge days={ageDays} />}
         </button>

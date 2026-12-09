@@ -34,7 +34,7 @@ export function CacheTable({ caches, current, busy, onTrash, onRun }: CacheTable
   })
   return (
     <Boundary>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <TableToolbar model={model} label="Filter by cache, path, or command" />
         <DataTable label="Tool caches" model={model} rowHeight={56} current={current} />
       </div>

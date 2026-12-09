@@ -56,7 +56,7 @@ export function RuleTable({
     options: { state: { rowSelection: selection }, onRowSelectionChange: onSelection },
   })
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <TableToolbar
         model={model}
         label="Filter by rule, path, or command"

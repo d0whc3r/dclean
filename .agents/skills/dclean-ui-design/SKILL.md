@@ -22,6 +22,8 @@ Read `design/mockup/` for the approved look. The tokens are in `packages/ui/src/
 ## Desktop density
 
 - Design for a window of 1280 px and more, and keep it usable at 768 px. The views use CSS grid with `minmax(0, 1fr)` tracks, so a wide table never pushes its card out of the window.
+- Adapt a layout to the width step of the main content (`src/lib/width-step.ts`: wide, medium, narrow) with the `compact:` (medium or narrow) and `narrow:` variants of `index.css`, not with a media query. Below the wide step, side panels stack, and the Cleanup inspector and the Apps plan open in `SidePanel`, a drawer, and the Explorer details stack below the treemap, because they follow the row that the arrow keys move.
+- Give each DataTable column that can go a `priority` (a higher number hides first). A hidden column shows its value on a second line of the row, and at the narrow step each row is a card. Sizes, the selection check box, and the main action have no priority. Show a path in a table cell with `ShortPath`, which shortens it in the middle.
 - Use the `text-sm` body size in tables and panels. Put numbers in the `measured` class and align them right.
 - Show a path with `PathText` from `apps/desktop/src/components/data.tsx`: the folder dim, the last name in the ink color. Never cut the last name.
 - Put the main number of a view in its `ViewHead` sentence, for example "4.2 GiB freed by 12 cleanups".

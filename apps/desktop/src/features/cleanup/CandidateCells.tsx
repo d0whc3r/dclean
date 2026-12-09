@@ -2,7 +2,7 @@ import type { Candidate } from '@dclean/api'
 import type { Safety } from '@dclean/ui/patterns/safety'
 
 import { ecoColor, SAFETY_COLOR } from '@/lib/ecosystems'
-import { formatBytes, formatCount, splitPath } from '@/lib/format'
+import { formatBytes, formatCount } from '@/lib/format'
 
 const SAFETY_LABEL: Record<Safety, string> = {
   safe: 'Safe',
@@ -39,22 +39,6 @@ export function CandidateSize({ candidate, largest }: { candidate: Candidate; la
           }}
         />
       </span>
-    </span>
-  )
-}
-
-/**
- * Renders `path` with the shared `prefix` dimmed so the project and artifact folder stand out.
- */
-export function DimmedPath({ path, prefix }: { path: string; prefix: string }) {
-  const { dir, name } = splitPath(path)
-  const hasPrefix = prefix.length > 0 && dir.startsWith(prefix)
-  const restDir = hasPrefix ? dir.slice(prefix.length) : dir
-  return (
-    <span className="font-mono text-[0.9em] wrap-anywhere">
-      {hasPrefix && <span className="text-muted-foreground/60">{prefix}</span>}
-      <span className="text-foreground/80">{restDir}</span>
-      <b className="font-medium text-foreground">{name}</b>
     </span>
   )
 }
