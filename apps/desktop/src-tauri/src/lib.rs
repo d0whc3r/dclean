@@ -39,19 +39,16 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn get_state(app: State<'_, App>) -> Result<AppState, AppError> {
     blocking(&app, |a| Ok(a.get_state())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn start_scan(app: State<'_, App>, root: Option<String>) -> Result<(), AppError> {
     blocking(&app, move |a| a.start_scan(root)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn cancel_scan(app: State<'_, App>) -> Result<(), AppError> {
     blocking(&app, |a| {
         a.cancel_scan();
@@ -61,55 +58,46 @@ async fn cancel_scan(app: State<'_, App>) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_children(app: State<'_, App>, node: u32) -> Result<Vec<TreeEntry>, AppError> {
     blocking(&app, move |a| a.list_children(node)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn node_path(app: State<'_, App>, node: u32) -> Result<Vec<PathCrumb>, AppError> {
     blocking(&app, move |a| a.node_path(node)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn reveal_path(app: State<'_, App>, path: String) -> Result<(), AppError> {
     blocking(&app, move |a| a.reveal_path(&path)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn open_rule_docs(app: State<'_, App>, id: String) -> Result<(), AppError> {
     blocking(&app, move |a| a.open_rule_docs(&id)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn rule_details(app: State<'_, App>, id: String) -> Result<RuleDetails, AppError> {
     blocking(&app, move |a| a.rule_details(&id)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn entry_at(app: State<'_, App>, path: String) -> Result<TreeEntry, AppError> {
     blocking(&app, move |a| a.entry_at(&path)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_candidates(app: State<'_, App>) -> Result<Vec<Candidate>, AppError> {
     blocking(&app, App::list_candidates).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_caches(app: State<'_, App>) -> Result<Vec<Candidate>, AppError> {
     blocking(&app, App::list_caches).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn measure_selection(
     app: State<'_, App>,
     paths: Vec<String>,
@@ -118,13 +106,11 @@ async fn measure_selection(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_rules(app: State<'_, App>) -> Result<Vec<RuleView>, AppError> {
     blocking(&app, App::list_rules).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn clean(
     app: State<'_, App>,
     paths: Vec<String>,
@@ -134,25 +120,21 @@ async fn clean(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn run_clean_command(app: State<'_, App>, path: String) -> Result<CommandOutput, AppError> {
     blocking(&app, move |a| a.run_clean_command(&path)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_worktrees(app: State<'_, App>) -> Result<Vec<Worktree>, AppError> {
     blocking(&app, |a| Ok(a.list_worktrees())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn check_worktree_prs(app: State<'_, App>) -> Result<Vec<Worktree>, AppError> {
     blocking(&app, App::check_worktree_prs).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn clean_worktrees(
     app: State<'_, App>,
     paths: Vec<String>,
@@ -162,43 +144,36 @@ async fn clean_worktrees(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn start_jobs(app: State<'_, App>, items: Vec<JobRequest>) -> Result<Vec<Job>, AppError> {
     blocking(&app, move |a| Ok(a.start_jobs(items))).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_jobs(app: State<'_, App>) -> Result<Vec<Job>, AppError> {
     blocking(&app, |a| Ok(a.list_jobs())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn cancel_job(app: State<'_, App>, id: u32) -> Result<(), AppError> {
     blocking(&app, move |a| a.cancel_job(id)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_apps(app: State<'_, App>) -> Result<Vec<InstalledApp>, AppError> {
     blocking(&app, |a| Ok(a.list_apps())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn start_apps(app: State<'_, App>) -> Result<(), AppError> {
     blocking(&app, App::start_apps).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn orphan_leftovers(app: State<'_, App>) -> Result<OrphanReport, AppError> {
     blocking(&app, |a| Ok(a.orphan_leftovers())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn find_duplicates(
     app: State<'_, App>,
     roots: Vec<String>,
@@ -212,7 +187,6 @@ async fn find_duplicates(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn resume_duplicates(
     app: State<'_, App>,
     roots: Vec<String>,
@@ -226,31 +200,26 @@ async fn resume_duplicates(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn pause_duplicates(app: State<'_, App>) -> Result<(), AppError> {
     blocking(&app, App::pause_duplicates).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn cancel_duplicates(app: State<'_, App>) -> Result<(), AppError> {
     blocking(&app, App::cancel_duplicates).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn paused_duplicates(app: State<'_, App>) -> Result<Option<PausedDuplicates>, AppError> {
     blocking(&app, App::paused_duplicates).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn plan_uninstall(app: State<'_, App>, id: String) -> Result<Plan, AppError> {
     blocking(&app, move |a| a.plan_uninstall(&id)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn exclude_paths(
     app: State<'_, App>,
     paths: Vec<String>,
@@ -260,13 +229,11 @@ async fn exclude_paths(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_exclusions(app: State<'_, App>) -> Result<ExclusionList, AppError> {
     blocking(&app, |a| Ok(a.list_exclusions())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn edit_exclusion(
     app: State<'_, App>,
     from: Option<Exclusion>,
@@ -280,43 +247,36 @@ async fn edit_exclusion(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn undo_exclusions(app: State<'_, App>, change: ExclusionChange) -> Result<(), AppError> {
     blocking(&app, move |a| a.undo_exclusions(&change)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn set_rule_enabled(app: State<'_, App>, id: String, enabled: bool) -> Result<(), AppError> {
     blocking(&app, move |a| a.set_rule_enabled(&id, enabled)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn save_rule(app: State<'_, App>, rule: Rule) -> Result<(), AppError> {
     blocking(&app, move |a| a.save_rule(&rule)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn delete_rule(app: State<'_, App>, id: String) -> Result<(), AppError> {
     blocking(&app, move |a| a.delete_rule(&id)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn approve_rule(app: State<'_, App>, id: String) -> Result<(), AppError> {
     blocking(&app, move |a| a.approve_rule(&id)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn test_rule(app: State<'_, App>, rule: Rule) -> Result<RuleTest, AppError> {
     blocking(&app, move |a| a.test_rule(&rule)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn export_rules(
     app: State<'_, App>,
     ids: Vec<String>,
@@ -326,7 +286,6 @@ async fn export_rules(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn export_scan(
     app: State<'_, App>,
     path: Option<String>,
@@ -335,19 +294,16 @@ async fn export_scan(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn open_scan_export(app: State<'_, App>, text: String) -> Result<AppState, AppError> {
     blocking(&app, move |a| a.open_scan_export(&text)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn rule_draft_from(app: State<'_, App>, path: String) -> Result<Rule, AppError> {
     blocking(&app, move |a| a.rule_draft_from(&path)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn preview_rule_import(
     app: State<'_, App>,
     text: String,
@@ -356,7 +312,6 @@ async fn preview_rule_import(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn import_rules(
     app: State<'_, App>,
     text: String,
@@ -366,25 +321,21 @@ async fn import_rules(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn get_config(app: State<'_, App>) -> Result<ConfigView, AppError> {
     blocking(&app, |a| Ok(a.get_config())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn disk_usage(app: State<'_, App>, path: Option<String>) -> Result<DiskUsage, AppError> {
     blocking(&app, move |a| a.disk_usage(path.as_deref())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn trash_status(app: State<'_, App>, refresh: bool) -> Result<TrashStatus, AppError> {
     blocking(&app, move |a| Ok(a.trash_status(refresh))).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn history(
     app: State<'_, App>,
     filter: Option<HistoryFilter>,
@@ -393,7 +344,6 @@ async fn history(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn analysis(
     app: State<'_, App>,
     filter: Option<AnalysisFilter>,
@@ -402,37 +352,31 @@ async fn analysis(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn scan_diff(app: State<'_, App>, root: Option<String>) -> Result<ScanDiff, AppError> {
     blocking(&app, move |a| a.scan_diff(root.as_deref())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn check_alerts(app: State<'_, App>, root: Option<String>) -> Result<AlertCheck, AppError> {
     blocking(&app, move |a| a.check_alerts(root.as_deref())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn mcp_status(app: State<'_, App>) -> Result<McpStatus, AppError> {
     blocking(&app, |a| Ok(a.mcp_status())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn set_mcp_config(app: State<'_, App>, mcp: McpConfig) -> Result<(), AppError> {
     blocking(&app, move |a| a.set_mcp_config(mcp)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn mcp_clients(app: State<'_, App>) -> Result<Vec<McpClient>, AppError> {
     blocking(&app, |_| Ok(dclean_app::mcp_clients())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn plan_mcp_client_write(
     app: State<'_, App>,
     client: String,
@@ -441,7 +385,6 @@ async fn plan_mcp_client_write(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn write_mcp_client(
     app: State<'_, App>,
     client: String,
@@ -451,43 +394,36 @@ async fn write_mcp_client(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn mcp_stats(app: State<'_, App>) -> Result<McpStats, AppError> {
     blocking(&app, |a| a.mcp_stats()).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn mcp_calls(app: State<'_, App>, limit: u32) -> Result<Vec<McpCall>, AppError> {
     blocking(&app, move |a| a.mcp_calls(limit)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<FolderList, AppError> {
     blocking(&app, move |_| dclean_app::list_folders(path.as_deref())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn scan_roots(app: State<'_, App>) -> Result<Vec<ScanRoot>, AppError> {
     blocking(&app, |a| Ok(a.scan_roots())).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn add_scan_root(app: State<'_, App>, path: String) -> Result<Vec<ScanRoot>, AppError> {
     blocking(&app, move |a| a.add_scan_root(&path)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn remove_scan_root(app: State<'_, App>, path: String) -> Result<Vec<ScanRoot>, AppError> {
     blocking(&app, move |a| a.remove_scan_root(&path)).await
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn report_ui_state(app: State<'_, App>, state: GuiState) -> Result<(), AppError> {
     blocking(&app, move |a| {
         a.report_ui_state(state);
@@ -607,7 +543,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(specta.invoke_handler())
         .setup(move |app| {
-            specta.mount_events(app);
+            specta.mount_events(app)?;
             let state = App::load(emitter(app.handle().clone())).map_err(|e| e.message)?;
             match state.serve_gui_link() {
                 Ok(Some(link)) => {

@@ -46,7 +46,7 @@ export function spaceTitle(rules: readonly { name: string; bytes: number }[]): s
 
 export function changeTitle(bars: readonly Bar[], diff: ScanDiff): string {
   const top = bars.toSorted((a, b) => b.value - a.value)[0]
-  const since = diff.previous_at === null ? '' : ` since ${shortDay(diff.previous_at)}`
+  const since = diff.previous_at == null ? '' : ` since ${shortDay(diff.previous_at)}`
   if (top === undefined) {
     return `Nothing changed${since}`
   }
@@ -183,7 +183,7 @@ export function grew(
   if (diff === undefined) {
     return { value: '…', note: 'Reading the scans.' }
   }
-  if (diff.cleanable === null) {
+  if (diff.cleanable == null) {
     return { value: 'not yet', note: diff.reason ?? 'Scan again later to compare.' }
   }
   const scoped = form.ecosystem !== '' || form.project.trim() !== ''

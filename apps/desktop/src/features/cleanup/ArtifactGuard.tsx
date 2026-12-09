@@ -59,7 +59,7 @@ export function ArtifactGuard({ guard }: { guard: Guard | null }) {
       return (
         <div role="note" className={`${NOTE} border-primary/40 bg-primary/10`}>
           <p className="m-0 text-foreground">
-            {deviceSupportNote(guard.family, guard.version, guard.newest)}
+            {deviceSupportNote(guard.family, guard.version ?? null, guard.newest)}
           </p>
         </div>
       )

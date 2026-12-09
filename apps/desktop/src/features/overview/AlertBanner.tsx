@@ -34,7 +34,7 @@ export function AlertBanner({ alerts }: { alerts: Alert[] | undefined }) {
 function Scope({ alert }: { alert: Alert }) {
   switch (alert.scope) {
     case 'ecosystem': {
-      return <>the {ecoName(alert.key)} artifacts</>
+      return <>the {ecoName(alert.key ?? null)} artifacts</>
     }
     case 'project': {
       return (
@@ -82,8 +82,8 @@ function Review({ alert }: { alert: Alert }) {
 
 function threshold(alert: Alert): string {
   const parts = [
-    alert.growth_bytes === null ? null : `+${formatBytes(alert.growth_bytes)}`,
-    alert.growth_percent === null ? null : `+${alert.growth_percent}%`,
+    alert.growth_bytes == null ? null : `+${formatBytes(alert.growth_bytes)}`,
+    alert.growth_percent == null ? null : `+${alert.growth_percent}%`,
   ]
   return parts.filter((p) => p !== null).join(' or ')
 }

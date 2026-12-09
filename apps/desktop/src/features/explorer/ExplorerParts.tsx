@@ -55,7 +55,7 @@ export function TreemapKey({ colorBy, entries }: { colorBy: ColorBy; entries: Tr
   }
   const ecosystems = new Set(
     entries.flatMap((entry) =>
-      entry.cleanable_bytes > 0 && entry.ecosystem !== null ? [entry.ecosystem] : [],
+      entry.cleanable_bytes > 0 && entry.ecosystem != null ? [entry.ecosystem] : [],
     ),
   )
   return (

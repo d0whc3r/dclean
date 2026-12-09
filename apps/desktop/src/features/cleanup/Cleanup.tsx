@@ -35,7 +35,7 @@ export function Cleanup() {
         linked={linked ?? null}
         notice={
           <>
-            {state.error !== null && <ScanError message={state.error} root={state.root} />}
+            {state.error != null && <ScanError message={state.error} root={state.root} />}
             <RuleLinkNotice rule={search.rule} />
           </>
         }

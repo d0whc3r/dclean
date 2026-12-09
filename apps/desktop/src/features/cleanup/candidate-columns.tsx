@@ -130,7 +130,7 @@ export function candidateColumns(
       cell: ({ row }) => (
         <>
           <RuleCell ecosystem={row.original.ecosystem}>{row.original.rule_name}</RuleCell>
-          <Proof marker={row.original.marker} />
+          <Proof marker={row.original.marker ?? null} />
         </>
       ),
     },

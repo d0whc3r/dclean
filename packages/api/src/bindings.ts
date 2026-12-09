@@ -77,6 +77,42 @@ export const events = {
 	appEvent: makeEvent<AppEvent, AppEvent>("app_event"),
 };
 
+/** Built-in Tauri events */
+export const tauriEvents = {
+	/** A window was resized. Payload: the new inner size, in physical pixels. */
+	windowResized: makeEvent<{ width: number; height: number }>("tauri://resize"),
+	/** A window moved. Payload: the new outer position, in physical pixels. */
+	windowMoved: makeEvent<{ x: number; y: number }>("tauri://move"),
+	/** The user requested that a window close. */
+	windowCloseRequested: makeEvent<null>("tauri://close-requested"),
+	/** A window was destroyed. */
+	windowDestroyed: makeEvent<null>("tauri://destroyed"),
+	/** A window gained focus. */
+	windowFocus: makeEvent<null>("tauri://focus"),
+	/** A window lost focus. */
+	windowBlur: makeEvent<null>("tauri://blur"),
+	/** The scale factor of the monitor a window is on changed. Payload: the new scale factor and inner size, in physical pixels. */
+	windowScaleFactorChanged: makeEvent<{ scaleFactor: number; size: { width: number; height: number } }>("tauri://scale-change"),
+	/** The system or window theme changed. */
+	windowThemeChanged: makeEvent<"light" | "dark">("tauri://theme-changed"),
+	/** A window was created. */
+	windowCreated: makeEvent<{ label: string }>("tauri://window-created"),
+	/** A window's event loop was suspended. Mobile only. */
+	windowSuspended: makeEvent<null>("tauri://suspended"),
+	/** A window's event loop was resumed. Mobile only. */
+	windowResumed: makeEvent<null>("tauri://resumed"),
+	/** A webview was created. */
+	webviewCreated: makeEvent<{ label: string }>("tauri://webview-created"),
+	/** The user dragged files onto a window. Payload: the dragged paths and the pointer position. */
+	dragEnter: makeEvent<{ paths: string[]; position: { x: number; y: number } }>("tauri://drag-enter"),
+	/** The user is moving dragged files over a window. Payload: the pointer position. */
+	dragOver: makeEvent<{ position: { x: number; y: number } }>("tauri://drag-over"),
+	/** The user dropped files onto a window. Payload: the dropped paths and the pointer position. */
+	dragDrop: makeEvent<{ paths: string[]; position: { x: number; y: number } }>("tauri://drag-drop"),
+	/** The drag operation left a window or was cancelled. */
+	dragLeave: makeEvent<null>("tauri://drag-leave"),
+};
+
 /* Constants */
 export const MAX_EXPORT_BYTES = 268435456 as const;
 
@@ -86,16 +122,16 @@ export type Alert = {
 	rule_id: string,
 	scope: AlertScope,
 	/**  The ecosystem of the rule, or its project path with `~/` expanded. */
-	key: string | null,
+	key?: string | null,
 	/**  Bytes in the baseline scan and in the newest scan. */
 	baseline: number,
 	current: number,
 	change: number,
 	/**  Null when the baseline is zero. */
-	percent: number | null,
+	percent?: number | null,
 	/**  The thresholds of the rule. */
-	growth_bytes: number | null,
-	growth_percent: number | null,
+	growth_bytes?: number | null,
+	growth_percent?: number | null,
 	/**  The command that shows what grew. */
 	command: string,
 };
@@ -107,10 +143,10 @@ export type Alert = {
 export type AlertCheck = {
 	root: string,
 	/**  RFC 3339 times of the two scans; null when the scan does not exist. */
-	current_at: string | null,
-	baseline_at: string | null,
+	current_at?: string | null,
+	baseline_at?: string | null,
 	/**  Why nothing was compared; then `alerts` is empty. */
-	reason: string | null,
+	reason?: string | null,
 	alerts: Alert[],
 };
 
@@ -182,25 +218,25 @@ export type AppSize = {
 	 *  The bundle, the flatpak app folder, or the snap files. `None` for a plain desktop entry,
 	 *  whose files a system package spreads over the system.
 	 */
-	app_bytes: number | null,
+	app_bytes?: number | null,
 	/**  The high and medium confidence leftovers. */
 	leftover_bytes: number,
 	/**
 	 *  Why the sizes are incomplete: the first folder or entry that cannot be read, a leftover
 	 *  folder that cannot be listed first. `None` when every entry was read.
 	 */
-	partial: PartialReason | null,
+	partial?: PartialReason | null,
 };
 
 export type AppState = {
 	root: string,
 	scanning: boolean,
-	summary: ScanSummary | null,
-	error: string | null,
+	summary?: ScanSummary | null,
+	error?: string | null,
 	/**  How the last scan ended; null before the first scan and while a scan runs. */
-	outcome: ScanOutcome | null,
+	outcome?: ScanOutcome | null,
 	/**  The scan export that the results come from; null for a scan of this machine. */
-	imported: ImportedScan | null,
+	imported?: ImportedScan | null,
 };
 
 export type AppsEnded = {
@@ -249,10 +285,10 @@ export type Candidate = {
 	rule_name: string,
 	ecosystem: string,
 	safety: Safety,
-	marker: string | null,
-	clean_cmd: string | null,
+	marker?: string | null,
+	clean_cmd?: string | null,
 	/**  The official page of the tool that documents `clean_cmd`. */
-	docs_url: string | null,
+	docs_url?: string | null,
 	restore: string,
 	/**
 	 *  The rule only reports this match: it offers no cleanup, and its bytes stay out of the
@@ -260,7 +296,7 @@ export type Candidate = {
 	 */
 	report_only: boolean,
 	/**  The project folder of a project candidate; null for a global cache. */
-	project: string | null,
+	project?: string | null,
 	/**
 	 *  The project group: the Git repository and the checkout that hold the candidate, else the
 	 *  folder of its marker, else its parent folder. Grouping and totals by project use `key`.
@@ -271,19 +307,19 @@ export type Candidate = {
 	 *  check could not run. Xcode DeviceSupport version or archive: its version or identity and
 	 *  whether dclean keeps it. Null for another global cache and a worktree entry.
 	 */
-	guard: Guard | null,
+	guard?: Guard | null,
 };
 
 export type CleanResult = {
 	path: string,
 	ok: boolean,
 	freed_bytes: number,
-	error: string | null,
+	error?: string | null,
 };
 
 export type CommandOutput = {
 	command: string,
-	status: number | null,
+	status?: number | null,
 	stdout: string,
 	stderr: string,
 };
@@ -317,9 +353,9 @@ export type ContainerEngine = {
 	/**  `docker` or `podman`. */
 	cli: string,
 	/**  The Docker context or the Podman connection; null for the engine of a CLI without one. */
-	name: string | null,
+	name?: string | null,
 	/**  For example `unix:///var/run/docker.sock`. */
-	endpoint: string | null,
+	endpoint?: string | null,
 	state: EngineState,
 	/**  Empty unless `state` is `ok`. */
 	categories: StorageCategory[],
@@ -328,7 +364,7 @@ export type ContainerEngine = {
 	 *  the endpoint (`-H`) or connection (`--connection`) of the list, and `system prune --force`.
 	 *  Null unless `state` is `ok` and the rule has a clean command.
 	 */
-	clean_args: string[] | null,
+	clean_args?: string[] | null,
 };
 
 /**  The bytes freed on one day (UTC). */
@@ -353,7 +389,7 @@ export type Delta = {
 	/**  `current - previous`: negative when the value went down. */
 	change: number,
 	/**  The change as a percent of `previous`; null when `previous` is 0. */
-	percent: number | null,
+	percent?: number | null,
 };
 
 export type DeltaStatus = 
@@ -368,7 +404,7 @@ export type DiskUsage = {
 	free_bytes: number,
 	mount: string,
 	/**  The local snapshots of the volume; `None` when the filesystem has no snapshot analysis. */
-	local_snapshots: number | null,
+	local_snapshots?: number | null,
 };
 
 /**
@@ -533,7 +569,7 @@ export type ExclusionEntry = {
 	recursive: boolean,
 	state: PathState,
 	/**  The other protected path that already covers this one, when there is one. */
-	covered_by: string | null,
+	covered_by?: string | null,
 };
 
 export type ExclusionList = {
@@ -548,10 +584,10 @@ export type ExclusionList = {
  *  link carries them in `GuiRequest::SetFilter` and `GuiState::filter`.
  */
 export type Filter = {
-	query: string | null,
-	safety: Safety[] | null,
-	ecosystem: string | null,
-	min_bytes: number | null,
+	query?: string | null,
+	safety?: Safety[] | null,
+	ecosystem?: string | null,
+	min_bytes?: number | null,
 };
 
 /**  A sub-folder in a [`FolderList`]. */
@@ -566,7 +602,7 @@ export type Folder = {
 export type FolderList = {
 	path: string,
 	/**  `None` at `/`. */
-	parent: string | null,
+	parent?: string | null,
 	folders: Folder[],
 };
 
@@ -608,7 +644,7 @@ export type Guard =
  *  A version folder of an Xcode DeviceSupport folder of the OS `family`. `version` is null
  *  when dclean cannot read it from the folder name. dclean keeps the newest version.
  */
-({ kind: "device_support"; family: string; version: string | null; newest: boolean }) & { count?: never; examples?: never; reason?: never; scope?: never; tool?: never } | 
+({ kind: "device_support"; family: string; version?: string | null; newest: boolean }) & { count?: never; examples?: never; reason?: never; scope?: never; tool?: never } | 
 /**  An Xcode archive, which dclean only lists. */
 {
 	kind: "archive",
@@ -620,7 +656,7 @@ export type Guard =
 
 export type GuiRequest = { cmd: "state" } | 
 /**  `section` is the id of a section of the UI, one of [`GuiState::sections`]. */
-{ cmd: "navigate"; section: string } | { cmd: "set_filter"; filter: Filter } | { cmd: "select"; paths: string[] } | { cmd: "rescan"; root: string | null };
+{ cmd: "navigate"; section: string } | { cmd: "set_filter"; filter: Filter } | { cmd: "select"; paths: string[] } | { cmd: "rescan"; root?: string | null };
 
 /**  What the app shows now. */
 export type GuiState = {
@@ -631,7 +667,7 @@ export type GuiState = {
 	root: string,
 	scanning: boolean,
 	/**  The filters on screen; `None` when no section reports them. */
-	filter: Filter | null,
+	filter?: Filter | null,
 	/**  Number of candidates that the filters show. */
 	shown: number,
 	selected: string[],
@@ -651,15 +687,15 @@ export type HistoryEntry = {
 	method: HistoryMethod,
 	freed_bytes: number,
 	ok: boolean,
-	error: string | null,
+	error?: string | null,
 	rule_id: string,
 	ecosystem: string,
 	/**  The project folder of a project candidate; null for a global cache. */
-	project: string | null,
+	project?: string | null,
 	/**  The safety level of the rule when the cleanup ran. */
 	safety: Safety,
 	/**  The exact command of a cleanup by command; null for the Trash and delete. */
-	command: string | null,
+	command?: string | null,
 };
 
 /**  The filters of `history`. A missing or null field does not filter. */
@@ -691,7 +727,7 @@ export type InstalledApp = {
 	/**  The bundle id on macOS, the name of the desktop file without `.desktop` on Linux. */
 	id: string,
 	name: string,
-	version: string | null,
+	version?: string | null,
 	/**  The `*.app` bundle or the `*.desktop` file. */
 	path: string,
 	source: Source,
@@ -699,7 +735,7 @@ export type InstalledApp = {
 	 *  The package of its manager: the flatpak id, the snap name, the cask token, or the dpkg,
 	 *  rpm, or pacman package.
 	 */
-	package: string | null,
+	package?: string | null,
 	scope: Scope,
 };
 
@@ -709,7 +745,7 @@ export type Job = {
 	action: JobAction,
 	state: JobState,
 	freed_bytes: number,
-	error: string | null,
+	error?: string | null,
 	/**  The last lines of a clean command, stdout and stderr together. */
 	output: string[],
 };
@@ -743,7 +779,7 @@ export type McpCall = {
 	/**  A short summary of the arguments, such as the paths or the app id. */
 	args: string,
 	ok: boolean,
-	error: string | null,
+	error?: string | null,
 	/**  The bytes that the call moved to the Trash. */
 	trashed_bytes: number,
 };
@@ -755,8 +791,8 @@ export type McpClient = {
 	/**  The official docs page of its MCP setup. */
 	docs_url: string,
 	/**  The CLI command that adds dclean, with the full path of the binary. */
-	command: string | null,
-	file: McpClientFile | null,
+	command?: string | null,
+	file?: McpClientFile | null,
 	detected: McpDetected,
 };
 
@@ -805,8 +841,8 @@ export type McpDetectState = "registered" | "not_registered" |
 export type McpDetected = {
 	state: McpDetectState,
 	/**  The file that dclean read. */
-	path: string | null,
-	reason: string | null,
+	path?: string | null,
+	reason?: string | null,
 };
 
 export type McpScope = 
@@ -820,7 +856,7 @@ export type McpStats = {
 	calls: number,
 	errors: number,
 	trashed_bytes: number,
-	last_call: McpCall | null,
+	last_call?: McpCall | null,
 	/**  The most called tool first. */
 	tools: McpToolStats[],
 	/**  The oldest day first. */
@@ -861,7 +897,7 @@ export type McpWritePlan = {
 	/**  The changed lines with two lines of context: `+` added, ` ` kept. */
 	diff: string,
 	/**  The copy of the file before the write; null when the file is new. */
-	backup: string | null,
+	backup?: string | null,
 };
 
 export type Method = "trash" | "delete";
@@ -933,7 +969,7 @@ export type Plan = {
 	/**  The app first, then by confidence and size. */
 	items: PlanItem[],
 	/**  The package manager command that removes a flatpak or a snap. dclean does not run it. */
-	command: string | null,
+	command?: string | null,
 	/**  A process of the app runs now. */
 	running: boolean,
 	/**  The leftover folders that cannot be listed, so the plan can miss leftovers in them. */
@@ -951,7 +987,7 @@ export type PlanItem = {
 	dev: number,
 	ino: number,
 	/**  Why its size is incomplete. `None` when every entry was read. */
-	partial: PartialReason | null,
+	partial?: PartialReason | null,
 };
 
 /**
@@ -968,9 +1004,9 @@ export type ProjectGroup = {
 	name: string,
 	source: GroupSource,
 	/**  The checkout folder (main or linked worktree) that holds the candidate; null without Git. */
-	checkout: string | null,
+	checkout?: string | null,
 	/**  Why there is no Git identity, when the Git metadata is missing, unreadable, or invalid. */
-	reason: string | null,
+	reason?: string | null,
 };
 
 /**  What the scan could not do with an entry. */
@@ -1033,7 +1069,7 @@ export type Rule = {
 	 *  within one level, and a `**` component matches zero or more levels.
 	 */
 	paths?: string[],
-	clean_cmd: string | null,
+	clean_cmd?: string | null,
 	/**  The official page of the tool that documents `clean_cmd`. */
 	docs_url?: string | null,
 	/**  How the content comes back after a cleanup, shown to the user. */
@@ -1078,7 +1114,7 @@ export type RuleFailures = {
 	rule_id: string,
 	failures: number,
 	cleanups: number,
-	last_error: string | null,
+	last_error?: string | null,
 	last_path: string,
 };
 
@@ -1088,9 +1124,9 @@ export type RuleImportCheck = {
 	name: string,
 	status: RuleImportStatus,
 	/**  The origin of the rule with the same id that the import replaces. */
-	replaces: RuleOrigin | null,
+	replaces?: RuleOrigin | null,
 	/**  Why the rule cannot be imported, only for `invalid`. */
-	reason: string | null,
+	reason?: string | null,
 };
 
 export type RuleImportStatus = "new" | "replaces" | "invalid";
@@ -1122,7 +1158,7 @@ export type RulePath = {
 	/**  The path as the rule writes it. */
 	path: string,
 	/**  The absolute path or glob on this machine; `None` for a path that the rule check refuses. */
-	expanded: string | null,
+	expanded?: string | null,
 	/**  True when the path, or an entry that the glob names, exists. */
 	exists: boolean,
 };
@@ -1161,15 +1197,15 @@ export type RuleView = {
 	summary: string,
 	/**  What the safety level means for the space of the rule. */
 	safety_note: string,
-	description: string | null,
+	description?: string | null,
 	ecosystem: string,
 	safety: Safety,
 	kind: RuleKind,
 	markers: string[],
 	dirs: string[],
 	paths: string[],
-	clean_cmd: string | null,
-	docs_url: string | null,
+	clean_cmd?: string | null,
+	docs_url?: string | null,
 	restore: string,
 	enabled: boolean,
 	min_age_days: number,
@@ -1178,14 +1214,14 @@ export type RuleView = {
 	command_only: boolean,
 	origin: RuleOrigin,
 	/**  The file in `rules.d` that defines the rule; `None` for a built-in rule. */
-	file: string | null,
+	file?: string | null,
 	/**
 	 *  True when dclean only reports the matches: the rule cleans only with its command, and it
 	 *  has none. The matches stay out of the cleanable totals.
 	 */
 	report_only: boolean,
 	/**  The check of the rule against the official documentation of its tool. */
-	disposition: Disposition | null,
+	disposition?: Disposition | null,
 	found_bytes: number,
 	found_count: number,
 	/**  What the last scan and the last cache measure say about the rule. */
@@ -1214,14 +1250,14 @@ export type ScanConfig = {
 export type ScanDiff = {
 	root: string,
 	/**  RFC 3339 times of the two scans; null when the scan does not exist. */
-	current_at: string | null,
-	previous_at: string | null,
+	current_at?: string | null,
+	previous_at?: string | null,
 	/**  Why there is no comparison; then the totals are null and the groups are empty. */
-	reason: string | null,
+	reason?: string | null,
 	/**  Why the numbers can come from a change of the rules and not of the disk. */
-	caution: string | null,
-	total: Delta | null,
-	cleanable: Delta | null,
+	caution?: string | null,
+	total?: Delta | null,
+	cleanable?: Delta | null,
 	/**  Largest change first. */
 	by_ecosystem: GroupDelta[],
 	by_project: GroupDelta[],
@@ -1392,7 +1428,7 @@ export type TreeEntry = {
 	descendants: number,
 	cleanable_bytes: number,
 	/**  The ecosystem of the rule when this entry is a candidate. */
-	ecosystem: string | null,
+	ecosystem?: string | null,
 };
 
 /**  An entry that the scan could not read. Its size is not in the totals. */
@@ -1412,7 +1448,7 @@ export type UnreadableReason =
 export type Worktree = {
 	path: string,
 	/**  The branch checked out, without `refs/heads/`; null for a detached head. */
-	branch: string | null,
+	branch?: string | null,
 	/**  The commit checked out. */
 	head: string,
 	/**  The main repository: its folder, or the folder of a bare repository. */
@@ -1462,10 +1498,10 @@ export type WorktreeState =
 
 /**  What the `Info.plist` or the date folder of an Xcode archive tells. */
 export type XcodeArchive = {
-	name: string | null,
-	version: string | null,
-	build: string | null,
-	date: string | null,
+	name?: string | null,
+	version?: string | null,
+	build?: string | null,
+	date?: string | null,
 };
 
 /* Tauri Specta runtime */

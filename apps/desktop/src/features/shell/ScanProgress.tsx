@@ -87,7 +87,7 @@ export function ScanStatus({
       </span>
     )
   }
-  if (state.summary === null) {
+  if (state.summary == null) {
     return <span className="narrow:sr-only">No scan yet</span>
   }
   const incomplete = state.summary.unreadable > 0 ? ', so the totals are incomplete' : ''

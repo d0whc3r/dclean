@@ -100,13 +100,13 @@ export function withFilter(filters: CleanupFilters, id: string, value?: unknown)
 /** The filters after a `set_filter` command of the GUI link: a null field keeps its filter. */
 export function mergeFilter(filters: CleanupFilters, filter: Filter): CleanupFilters {
   let next: CleanupFilters = { ...filters, globalFilter: filter.query ?? filters.globalFilter }
-  if (filter.safety !== null) {
+  if (filter.safety != null) {
     next = withFilter(next, FILTER_COLUMN.safety, filter.safety)
   }
-  if (filter.ecosystem !== null) {
+  if (filter.ecosystem != null) {
     next = withFilter(next, FILTER_COLUMN.ecosystem, filter.ecosystem || undefined)
   }
-  if (filter.min_bytes !== null) {
+  if (filter.min_bytes != null) {
     next = withFilter(next, FILTER_COLUMN.minBytes, filter.min_bytes || undefined)
   }
   return next

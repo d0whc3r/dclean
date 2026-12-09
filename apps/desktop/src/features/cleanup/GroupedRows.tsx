@@ -231,7 +231,7 @@ export function GroupedCandidateRow({
       </span>
       <span role="cell" className="min-w-0 px-2">
         <RuleCell ecosystem={candidate.ecosystem}>{candidate.rule_name}</RuleCell>
-        <Proof marker={candidate.marker} />
+        <Proof marker={candidate.marker ?? null} />
       </span>
       <span role="cell" className="px-2">
         <SafetyBadge safety={candidate.safety} />

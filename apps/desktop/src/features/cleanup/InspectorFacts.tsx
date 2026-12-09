@@ -71,7 +71,7 @@ export function CommandDocs({ ruleId }: { ruleId: string }) {
 
 /** What the inspected item is, how safe it is, how it comes back, and its clean command. */
 export function InspectorFacts({ candidate }: { candidate: Candidate }) {
-  const project = candidate.project === null ? null : splitPath(candidate.project).name
+  const project = candidate.project == null ? null : splitPath(candidate.project).name
   const cloudOnly = candidate.size === 0 && candidate.size_notes.includes('cloud_only')
 
   return (
@@ -116,7 +116,7 @@ export function InspectorFacts({ candidate }: { candidate: Candidate }) {
         <SafetyBadge safety={candidate.safety} />
       </Fact>
       <Fact term="How it comes back">{candidate.restore}</Fact>
-      {candidate.clean_cmd !== null && (
+      {candidate.clean_cmd != null && (
         <Fact term="Official clean command">
           <span className="grid gap-1">
             <CleanCommand command={candidate.clean_cmd} />

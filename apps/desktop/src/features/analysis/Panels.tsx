@@ -175,7 +175,7 @@ export function DaysTable({ data }: { data: Analysis }) {
 function change(d: Delta): string {
   const sign = signOf(d.change)
   const bytes = signed(d.change)
-  return d.percent === null ? bytes : `${bytes} (${sign}${Math.abs(d.percent).toFixed(0)}%)`
+  return d.percent == null ? bytes : `${bytes} (${sign}${Math.abs(d.percent).toFixed(0)}%)`
 }
 
 /** "gone" says only that the scan did not find it: it can be cleaned, moved, or renamed. */
@@ -227,7 +227,7 @@ export function ScanDiffView({ diff }: { diff: ScanDiff | undefined }) {
   if (diff === undefined) {
     return <p className="text-muted-foreground">Reading the scans.</p>
   }
-  if (diff.reason !== null || diff.cleanable === null || diff.total === null) {
+  if (diff.reason != null || diff.cleanable == null || diff.total == null) {
     return <p className="text-muted-foreground">{diff.reason}</p>
   }
   return (

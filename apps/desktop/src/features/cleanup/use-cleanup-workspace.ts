@@ -60,7 +60,7 @@ export function useCleanupWorkspace(candidates: Candidate[], linked: string | nu
   const allCollapsed = groups.length > 0 && groups.every((group) => collapsed.has(group.key))
   const staleCount = visible.filter(
     (candidate) =>
-      candidate.project !== null &&
+      candidate.project != null &&
       (staleProjects.get(candidate.project) ?? 0) >= STALE_DAYS_THRESHOLD,
   ).length
 

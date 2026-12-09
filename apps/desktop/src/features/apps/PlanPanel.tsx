@@ -29,7 +29,7 @@ function PlanBody({ app }: { app: InstalledApp }) {
         <PlanTable
           app={app}
           items={plan.items}
-          command={plan.command}
+          command={plan.command ?? null}
           running={plan.running}
           unreadableDirs={plan.unreadable_dirs}
         />

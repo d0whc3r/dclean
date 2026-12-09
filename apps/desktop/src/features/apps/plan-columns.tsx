@@ -52,7 +52,7 @@ export const PLAN_COLUMNS: DataColumn<PlanItem>[] = [
             Needs an administrator. dclean does not run root actions yet.
           </span>
         )}
-        {row.original.partial !== null && (
+        {row.original.partial != null && (
           <span className="block text-xs text-muted-foreground">
             Size is at least this: {partialSentence(row.original.partial)}
           </span>

@@ -25,7 +25,7 @@ export const GUARDED_TITLE = 'dclean does not select it: open the details to see
  * an Xcode DeviceSupport version or archive.
  */
 export function bulkSelectable(candidate: Candidate): boolean {
-  return !candidate.report_only && (candidate.guard === null || candidate.guard.kind === 'clear')
+  return !candidate.report_only && (candidate.guard == null || candidate.guard.kind === 'clear')
 }
 
 /** Why dclean offers no cleanup of a match that its rule only reports. */
@@ -91,7 +91,7 @@ function groupMeta(candidate: Candidate, mode: Exclude<GroupBy, 'flat'>): GroupM
         subtitle: key,
         ecosystem: null,
         source,
-        reason,
+        reason: reason ?? null,
       }
     }
     case 'ecosystem':
@@ -141,7 +141,7 @@ export function buildGroups(
     group.totalSize += candidate.size
     group.safetyCounts[candidate.safety] += 1
     const path = mode === 'project' ? candidate.group.checkout : null
-    if (path !== null) {
+    if (path != null) {
       let checkout = group.checkouts.find((c) => c.path === path)
       if (checkout === undefined) {
         checkout = { path, items: [], totalSize: 0 }
@@ -267,7 +267,7 @@ export function applySelectionPreset(
         selectable
           .filter(
             (item) =>
-              item.project !== null &&
+              item.project != null &&
               (staleProjects.get(item.project) ?? 0) >= STALE_DAYS_THRESHOLD,
           )
           .map((item) => [item.path, true as const]),
@@ -289,7 +289,7 @@ export function staleDaysFor(
   candidate: Candidate,
   staleProjects: ReadonlyMap<string, number>,
 ): number | null {
-  if (candidate.project === null) {
+  if (candidate.project == null) {
     return null
   }
   return staleProjects.get(candidate.project) ?? null

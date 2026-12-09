@@ -19,7 +19,7 @@ const CHAR_W = 7
 
 function tileColor(entry: TreeEntry, colorBy: ColorBy): string {
   if (colorBy === 'eco') {
-    return ecoColor(entry.cleanable_bytes > 0 ? entry.ecosystem : null)
+    return ecoColor(entry.cleanable_bytes > 0 ? (entry.ecosystem ?? null) : null)
   }
   const share = entry.size > 0 ? Math.min(1, entry.cleanable_bytes / entry.size) : 0
   return `color-mix(in oklab, var(--color-primary) ${Math.round(share * 100)}%, var(--color-mark-other))`

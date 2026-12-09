@@ -200,7 +200,7 @@ export function useCandidateActions(onDone: Deselect = deselect) {
         paths: projects,
         kind: 'protect',
         deselectPaths: items
-          .filter((candidate) => candidate.project !== null && projects.includes(candidate.project))
+          .filter((candidate) => candidate.project != null && projects.includes(candidate.project))
           .map((candidate) => candidate.path),
       }),
   }

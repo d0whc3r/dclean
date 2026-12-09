@@ -172,16 +172,16 @@ function ClientSetup({ client }: { client: McpClient }) {
         . {detected.path !== null && `${DETECTED[detected.state]}: ${detected.path}.`}
         {detected.reason !== null && ` ${detected.reason}.`}
       </p>
-      {client.command !== null && (
+      {client.command != null && (
         <>
           <p>Run this command:</p>
           <CopyBlock text={client.command} what="command" />
         </>
       )}
-      {file !== null && (
+      {file != null && (
         <>
           <p>
-            {client.command === null ? 'Add this to' : 'The command writes this to'}{' '}
+            {client.command == null ? 'Add this to' : 'The command writes this to'}{' '}
             <span className="font-mono wrap-anywhere">{file.macos_path}</span>
             {file.linux_path !== file.macos_path && (
               <>
@@ -196,7 +196,7 @@ function ClientSetup({ client }: { client: McpClient }) {
           {file.writable && detected.state !== 'registered' && <AddToClient client={client} />}
         </>
       )}
-      {client.command === null && file === null && (
+      {client.command == null && file === null && (
         <p>
           Its docs do not give one config file. Add a stdio server named dclean that runs the full
           path of dclean with the argument mcp.
@@ -217,7 +217,7 @@ function linkNote({ config, link_live }: McpStatus): string {
 }
 
 function connection(last: McpStats['last_call']): string {
-  if (last === null) {
+  if (last == null) {
     return 'No call yet. Restart the client and ask it to list the dclean rules.'
   }
   const failed = last.ok ? '' : ', and it failed'

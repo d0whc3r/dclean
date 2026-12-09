@@ -34,7 +34,7 @@ function InspectorBody(props: InspectorProps) {
           </>
         )}
       </div>
-      <ArtifactGuard guard={candidate.guard} />
+      <ArtifactGuard guard={candidate.guard ?? null} />
       <InspectorFacts candidate={candidate} />
       <hr className="m-0 border-0 border-t" />
       <InspectorActions {...props} />

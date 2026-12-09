@@ -30,8 +30,8 @@ trash = "5.4"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 rmcp = { version = "3.12", features = ["server", "transport-io", "macros"] }
 schemars = "1"
-tauri = "2.12"
-specta = { version = "=2.0.0-rc.28", features = ["derive", "serde_json"] }
+tauri = "2.13"
+specta = { version = "=2.0.0-rc.29", features = ["derive", "serde_json1"] }
 axum = "0.8"
 getrandom = "0.4"
 rust-embed = { version = "8.14", features = ["interpolate-folder-path", "mime-guess"] }

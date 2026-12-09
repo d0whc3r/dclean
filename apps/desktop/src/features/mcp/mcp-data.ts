@@ -50,7 +50,7 @@ export function formatTime(at: string): string {
 /** The sentence under the title of the MCP tab: the totals and the last call. */
 export function mcpHeadline(stats: McpStats): string {
   const last = stats.last_call
-  if (last === null) {
+  if (last == null) {
     return 'No AI client called the MCP server yet.'
   }
   return `${formatCount(stats.calls)} calls by AI clients, ${formatCount(stats.errors)} failed. ${formatBytes(stats.trashed_bytes)} moved to the Trash through MCP. The last call was ${last.tool} on ${formatTime(last.at)}${last.ok ? '' : ', and it failed'}.`

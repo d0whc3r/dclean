@@ -26,7 +26,7 @@ export interface InspectorActionsProps {
  */
 export function InspectorActions(props: InspectorActionsProps) {
   const { candidate } = props
-  const project = candidate.project === null ? null : splitPath(candidate.project).name
+  const project = candidate.project == null ? null : splitPath(candidate.project).name
   const { job, active } = usePathJob(candidate.path)
   const busy = props.busy || active
   const refusal = candidate.report_only ? REPORT_ONLY : xcodeRefusal(candidate)
@@ -66,7 +66,7 @@ export function InspectorActions(props: InspectorActionsProps) {
           Ignore this folder
         </Button>
         <NewRuleFromFolder path={candidate.path} variant="ghost" className="w-full justify-start" />
-        {candidate.project !== null && (
+        {candidate.project != null && (
           <Button
             variant="ghost"
             className="w-full justify-start"
