@@ -13,7 +13,7 @@ At start, the app checks the latest GitHub release. When a newer version exists,
 
 ## Start a scan
 
-Start a scan from the top bar. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan). The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
+Start a scan from the top bar with **Rescan**. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan). The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
 
 ## Pick the theme
 
@@ -28,6 +28,9 @@ The UI follows the light or dark theme of the system. To pick another theme, use
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |
 | Apps | The installed apps with their size, leftovers, total, scope, and kind, and the uninstall plan of each app: the app and its leftovers. System apps are hidden until you select the System chip, and dclean never removes them. |
+| Duplicates | The groups of files with the same content, so that you can move copies to the Trash. |
+| Analysis | The space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations, from the history of the cleanups. |
+| Protected | The protected and ignored paths. Read [Protect and ignore folders](/dclean/guides/protect-and-ignore/). |
 | Rules | The built-in rules and your rules, with what each rule found. You can switch a rule on or off. |
 | History | The cleanups of the app, the CLI, and the MCP server, kept between runs. |
 | MCP | The MCP settings, the setup command, the calls of AI clients by tool and by day, and the recent calls. Read [Use dclean from an AI client](/dclean/guides/mcp/). |

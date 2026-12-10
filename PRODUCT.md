@@ -4,7 +4,7 @@
 
 ## Platform
 
-Native desktop app (Rust, GPUI through the `gpui-kit` crate) for macOS and Linux, with a CLI and terminal UI from the same core. Design mockups are HTML; the GPUI build implements them.
+Desktop app (a Tauri shell with a React UI) for macOS and Linux, with a CLI, a terminal UI, and a web UI (`dclean web`) from the same core. The desktop app and the web UI run the same React UI.
 
 ## Users
 

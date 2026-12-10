@@ -14,7 +14,9 @@ The Rust core does the work. Each surface is a thin layer on it. The same React 
 | `dclean-core` | `crates/core` | The scanner, the disk usage tree, the rules, the config, and cleanup. No UI code. |
 | `dclean-app` | `crates/app` | Every operation of the UI, once. `docs/api.md` is its contract. |
 | `dclean-server` | `crates/server` | The HTTP transport of `dclean-app` for `dclean web`, with the built UI in the binary. |
-| `dclean` | `crates/cli` | The CLI: `scan`, `caches`, `rules`, `config`, `web`, and `mcp`. |
+| `dclean-apps` | `crates/apps` | The installed apps, their leftovers, the uninstall plan, and its move to the Trash. |
+| `dclean-tui` | `crates/tui` | The terminal UI of `dclean tui`. It links `dclean-app` in process. |
+| `dclean` | `crates/cli` | The CLI over `dclean-app`: `scan`, `clean`, `caches`, `rules`, `history`, `df`, `config`, `web`, `tui`, `mcp`, `apps`, and more. `dclean --help` lists all. |
 | `dclean-mcp` | `crates/mcp` | The MCP stdio server that `dclean mcp` starts. |
 | `dclean-desktop` | `apps/desktop/src-tauri` | The Tauri transport of `dclean-app`. |
 

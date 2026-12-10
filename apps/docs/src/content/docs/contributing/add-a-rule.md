@@ -30,5 +30,6 @@ The tables of built-in rules on this site read the files of `crates/core/src/rul
 ## Rules for rules
 
 - A project rule needs a marker that proves the project, for example `Cargo.toml` next to `target`.
+- Check the rule against the official documentation of its tool, and record the result in a `[rule.disposition]` table, before the rule ships on.
 - Do not add a rule that can remove source code or user data.
 - In your pull request, link the page of the tool documentation that describes the folder or the clean command.
