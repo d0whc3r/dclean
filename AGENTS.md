@@ -44,7 +44,9 @@ The MCP server starts only when `[mcp] enabled = true`. It can read, propose rul
 
 ## CI and releases
 
-- **Quality** (`.github/workflows/quality.yml`): the JavaScript and Rust checks on `ubuntu-latest`. When GitHub cannot start a hosted job, the same jobs run again on the self-hosted runner (labels `self-hosted, linux, x64, disk-cleanup, oci`). The repository variable `CI_SELF_HOSTED=true` sends every job to the self-hosted runner. `.github/ci/Containerfile` is the image of that runner.
+- **Runners**: every job of every workflow runs on the self-hosted runner (labels `self-hosted, linux, x64, disk-cleanup, oci`), never on a GitHub-hosted runner. `.github/ci/Containerfile` is the image of that runner. A PR from a fork does not run Quality.
+- **Quality** (`.github/workflows/quality.yml`): one job runs `make ci` and the Playwright journeys.
+- **Docs** (`.github/workflows/docs.yml`): builds the docs site. It does not deploy, because GitHub Pages needs a public repository.
 - **Release** (`.github/workflows/release.yml`): release-please opens the release PR from the conventional commits of the whole repository (`feat:` bumps the minor version, `fix:` the patch) and, when it is merged, creates the tag `vX.Y.Z` and the GitHub release. A job of the same run adds the matching `Cargo.lock` to the release PR. The same run builds and attaches the CLI for Linux and macOS, the AppImage and deb, and the macOS app. All the builds run on Linux; the macOS ones use cargo-zigbuild and a macOS SDK. The `updater` job then signs the macOS `.app.tar.gz` files and the AppImage with the secret `TAURI_SIGNING_PRIVATE_KEY` and attaches `latest.json`, which the desktop updater reads. `dclean update` replaces the CLI from the same release. `release-please-config.json` and `.release-please-manifest.json` hold the config.
 
 ## Platforms

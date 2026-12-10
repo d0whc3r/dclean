@@ -1,22 +1,14 @@
 name: Rust setup
-description: The system packages, pnpm, the Rust toolchain, the linker, and the build cache of a Quality Rust job.
+description: pnpm, the Rust toolchain, the linker, and the build cache of a Quality Rust job.
 
 inputs:
   cache-key:
-    description: The shared key of the Rust build cache. Each job keeps its own, because clippy and the tests build different artifacts.
+    description: The shared key of the Rust build cache.
     required: true
 
 runs:
   using: composite
   steps:
-    # Official Tauri prerequisites for Debian and Ubuntu: https://v2.tauri.app/start/prerequisites/
-    # The self-hosted image (.github/ci/Containerfile) already has them.
-    - name: Install the Tauri system packages
-      if: runner.environment == 'github-hosted'
-      shell: bash
-      run: |
-        sudo apt-get update
-        xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
     - uses: pnpm/setup@v3
       with:
         cache: true
