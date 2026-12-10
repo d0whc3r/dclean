@@ -23,9 +23,11 @@ env:
   HUSKY: '0'
   TAG: ${{ inputs.tag }}
 
+# ponytail: GitHub-hosted while the self-hosted runner is not registered in the public repository.
+# Set runs-on back to [self-hosted, linux, x64, dclean, oci] when it is online again.
 jobs:
   linux:
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write
@@ -35,6 +37,14 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
+      # The self-hosted runner image has these packages; a GitHub-hosted runner installs them.
+      - &apt
+        name: Install the system packages of the build
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
+          sudo apt-get install -y --no-install-recommends xorriso
       - &pnpm
         uses: pnpm/setup@v3
         with:
@@ -99,7 +109,7 @@ jobs:
         run: sccache --show-stats
 
   macos:
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write
@@ -109,6 +119,7 @@ jobs:
       MACOS_SDK_URL: https://github.com/joseluisq/macosx-sdks/releases/download/14.5/MacOSX14.5.sdk.tar.xz
     steps:
       - *checkout
+      - *apt
       - *pnpm
       - name: Install Rust targets
         run: |

@@ -9,17 +9,27 @@ name: Release
 on:
   push:
     branches: [main]
+  # Builds and attaches the files of a tag that exists already, for example after a failed build.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to build, such as v0.2.0
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# ponytail: GitHub-hosted while the self-hosted runner is not registered in the public repository.
+# Set runs-on back to [self-hosted, linux, x64, dclean, oci] when it is online again.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release-please:
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -54,7 +64,7 @@ jobs:
 
   build:
     needs: release-please
-    if: ${{ needs.release-please.outputs.tag != '' }}
+    if: ${{ !cancelled() && (inputs.tag || needs.release-please.outputs.tag) != '' }}
     uses: ./.github/workflows/release-build.yml
     permissions:
       contents: write
@@ -62,22 +72,23 @@ jobs:
       MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
       MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
     with:
-      tag: ${{ needs.release-please.outputs.tag }}
+      tag: ${{ inputs.tag || needs.release-please.outputs.tag }}
 
   # tauri-plugin-updater reads latest.json of the latest release. This job signs the desktop
   # bundles that the builds uploaded and writes the manifest, so the builds never see the key.
   updater:
     needs: [release-please, build]
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
     env:
-      TAG: ${{ needs.release-please.outputs.tag }}
+      TAG: ${{ inputs.tag || needs.release-please.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag }}
+          ref: ${{ inputs.tag || needs.release-please.outputs.tag }}
           persist-credentials: false
       - uses: pnpm/setup@v3
         with:

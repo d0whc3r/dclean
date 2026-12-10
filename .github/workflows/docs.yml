@@ -25,9 +25,11 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# ponytail: GitHub-hosted while the self-hosted runner is not registered in the public repository.
+# Set runs-on back to [self-hosted, linux, x64, dclean, oci] when it is online again.
 jobs:
   build:
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +47,7 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       pages: write
