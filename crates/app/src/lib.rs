@@ -7,6 +7,28 @@ mod duplicates;
 mod editor;
 mod exclusions;
 mod folders;
+/// The same helper as `write_script` in dclean-core, whose test code this crate cannot use.
+/// Writes the executable script `path` through a child `sh`. When a test writes the file
+/// itself, a fork of another test thread can inherit the open file, and the exec of the
+/// script then fails with ETXTBSY on Linux.
+#[cfg(test)]
+pub(crate) fn write_script(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "cannot write {path:?}");
+}
+
 #[cfg(test)]
 mod group_tests;
 mod gui_link;
@@ -3091,7 +3113,6 @@ mod tests {
     /// `colima` answers `system df` with the fixture and `system prune` with `prune`; `stopped`
     /// fails. Returns the folder, the app, the fake, and the endpoint of `colima`.
     fn engine_setup(name: &str, prune: &str) -> (PathBuf, App, PathBuf, String) {
-        use std::os::unix::fs::PermissionsExt;
         let (dir, _, app) = cache_setup(name);
         let df = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -3109,18 +3130,17 @@ mod tests {
             })
             .join("\n");
         let docker = dir.join("docker");
-        std::fs::write(
+        crate::write_script(
             &docker,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$*\" >> '{calls}'\n\
                  if [ \"$1\" = context ]; then echo '{contexts}'; exit 0; fi\n\
                  case \"$2 $3 $4\" in\n*colima.sock\\ system\\ df) cat '{df}';;\n\
                  *colima.sock\\ system\\ prune) {prune};;\n*) exit 1;;\nesac\n",
                 calls = dir.join("calls").display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
+
         app.lock().engine_clis = Some(EngineClis {
             docker: Some(docker.clone()),
             podman: None,

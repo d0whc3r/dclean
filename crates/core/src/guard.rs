@@ -426,15 +426,13 @@ mod tests {
 
     #[test]
     fn artifact_tracked_never_runs_the_fsmonitor_of_the_repository() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = temp("fsmonitor");
         let repo_dir = dir.join("repo");
         fs::create_dir_all(&repo_dir).unwrap();
         repo(&repo_dir);
         let fired = dir.join("fired");
         let hook = dir.join("hook.sh");
-        fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", fired.display())).unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::write_script(&hook, &format!("#!/bin/sh\ntouch '{}'\n", fired.display()));
         git(
             &repo_dir,
             &["config", "core.fsmonitor", &hook.display().to_string()],

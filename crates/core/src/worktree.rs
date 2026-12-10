@@ -443,14 +443,11 @@ mod tests {
 
     /// A `git` that runs `body` for the git subcommand `sub` and the real git for the others.
     pub(super) fn fake_git(dir: &Path, sub: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let script = dir.join(format!("git-{sub}"));
-        fs::write(
+        crate::write_script(
             &script,
-            format!("#!/bin/sh\ncase \"$*\" in *\" {sub} \"*) {body};; esac\nexec git \"$@\"\n"),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            &format!("#!/bin/sh\ncase \"$*\" in *\" {sub} \"*) {body};; esac\nexec git \"$@\"\n"),
+        );
         script
     }
 

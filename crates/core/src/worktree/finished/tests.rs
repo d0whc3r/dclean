@@ -229,16 +229,13 @@ fn worktree_state_is_unknown_when_the_cancel_stops_git() {
 
 /// A `gh` that exits `auth` for `gh auth token` and runs `pr` for `gh pr list`.
 fn fake_gh(dir: &Path, auth: &str, pr: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let script = dir.join("gh");
-    fs::write(
+    crate::write_script(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\ncase \"$1 $2\" in\n\"auth token\") exit {auth};;\n\"pr list\") {pr};;\nesac\n"
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     script
 }
 

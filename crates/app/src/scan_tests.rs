@@ -1,7 +1,6 @@
 //! The end of a scan: Stop and Rescan in each phase, the progress inside each phase, and the
 //! history write after `scan_ended`.
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
 
@@ -51,12 +50,10 @@ fn setup_with(name: &str, found_delay: Duration) -> (PathBuf, App, Events) {
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let file = dir.join(name);
     let pids = dir.join("pids");
-    std::fs::write(
+    crate::write_script(
         &file,
-        format!("#!/bin/sh\necho $$ >> '{}'\n{body}\n", pids.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("#!/bin/sh\necho $$ >> '{}'\n{body}\n", pids.display()),
+    );
     file
 }
 

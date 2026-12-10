@@ -539,7 +539,6 @@ fn candidate(engine: ContainerEngine, rule: &Rule) -> Candidate {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
 
     use super::*;
@@ -564,12 +563,10 @@ mod tests {
     fn fake_cli(dir: &Path, name: &str, body: &str) -> PathBuf {
         let file = dir.join(name);
         let calls = dir.join("calls");
-        fs::write(
+        crate::write_script(
             &file,
-            format!("#!/bin/sh\necho \"$*\" >> '{}'\n{body}\n", calls.display()),
-        )
-        .unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            &format!("#!/bin/sh\necho \"$*\" >> '{}'\n{body}\n", calls.display()),
+        );
         file
     }
 

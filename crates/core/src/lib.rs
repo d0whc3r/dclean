@@ -13,6 +13,27 @@ mod user_rules;
 mod worktree;
 mod xcode;
 
+/// Writes the executable script `path` through a child `sh`. When a test writes the file
+/// itself, a fork of another test thread can inherit the open file, and the exec of the
+/// script then fails with ETXTBSY on Linux.
+#[cfg(test)]
+pub(crate) fn write_script(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success(), "cannot write {path:?}");
+}
+
 use std::path::{Path, PathBuf};
 
 pub use clean::{

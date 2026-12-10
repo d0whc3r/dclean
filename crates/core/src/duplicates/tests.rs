@@ -499,6 +499,9 @@ fn found_after(name: &str, change: fn(&Path)) -> (Duplicates, u64) {
     fs::write(dir.join("c"), "same contenT").unwrap();
     let mut cache = HashCache::default();
     let (first, _) = find_with(&dir, &mut cache, &NO_STOP, |_| {});
+    // Linux takes ctime from a clock that moves in steps of 1 to 10 ms. Without the wait, a
+    // change in the same step as the first find keeps the ctime that the cache holds.
+    std::thread::sleep(std::time::Duration::from_millis(20));
     change(&dir);
 
     let (second, reports) = find_with(&dir, &mut cache, &NO_STOP, |_| {});
