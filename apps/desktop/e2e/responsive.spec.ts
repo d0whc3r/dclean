@@ -13,7 +13,7 @@ type Ready = ['heading' | 'table' | 'grid', string]
 /** Each section by its path, with the role and the name of what shows once it has loaded. */
 const SECTIONS: { path: string; ready: Ready }[] = [
   { path: '/', ready: ['heading', 'You can get back'] },
-  { path: '/explorer', ready: ['grid', 'Folders and files, largest first'] },
+  { path: '/explorer', ready: ['table', 'Folders and files, largest first'] },
   { path: '/cleanup', ready: ['table', 'Cleanable folders'] },
   { path: '/caches', ready: ['heading', 'Tool caches'] },
   { path: '/apps', ready: ['table', 'Installed apps'] },
@@ -169,8 +169,8 @@ for (const width of [...WIDTHS, 1280]) {
   test(`the Explorer list shows the folder names at ${width} px`, async ({ page, server }) => {
     await page.setViewportSize({ width, height: 900 })
     await scan(page)
-    await open(page, server.url, '/explorer', ['grid', 'Folders and files, largest first'])
-    const grid = page.getByRole('grid', { name: 'Folders and files, largest first' })
+    await open(page, server.url, '/explorer', ['table', 'Folders and files, largest first'])
+    const grid = page.getByRole('table', { name: 'Folders and files, largest first' })
     await expect(grid.getByText('api', { exact: true })).toBeVisible()
     const name = await grid.getByRole('columnheader', { name: 'Name' }).boundingBox()
     expect(name?.width).toBeGreaterThan(160)

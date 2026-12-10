@@ -6,10 +6,8 @@ import { formatBytes } from '@/lib/format'
 import {
   CHILDREN,
   ROOT,
-  grid,
   names,
   openMenu,
-  pressKey,
   renderExplorer,
   rightClick,
   row,
@@ -36,7 +34,7 @@ afterEach(() => {
 })
 
 function cells(r: HTMLElement): string[] {
-  return [...r.querySelectorAll('[role="gridcell"]')].map((cell) => cell.textContent.trim())
+  return [...r.querySelectorAll('[role="cell"]')].map((cell) => cell.textContent.trim())
 }
 
 function details(host: HTMLElement): HTMLElement {
@@ -80,23 +78,20 @@ describe('the details panel of the Explorer', () => {
 
   it('follows the current row and offers the same actions as its menu', async () => {
     const { host } = await renderExplorer()
-    await pressKey(grid(host), 'ArrowDown')
+    await rightClick(row(host, 'api'))
+    const menu = names(await openMenu())
 
     const panel = details(host)
     expect(panel.textContent).toContain('Rust (Cargo)')
     expect(panel.textContent).toContain('Caution')
     const actions = [...panel.querySelectorAll('button')].map((b) => b.textContent.trim())
-    await rightClick(row(host, 'api'))
-    expect(actions).toEqual(names(await openMenu()))
+    expect(actions).toEqual(menu)
   })
 
   it('says when an entry has no findings', async () => {
     const { host } = await renderExplorer()
-    const list = grid(host)
 
-    await pressKey(list, 'ArrowDown')
-    await pressKey(list, 'ArrowDown')
-    await pressKey(list, 'ArrowDown')
+    await rightClick(row(host, 'Fixture App.app'))
 
     expect(details(host).textContent).toContain('No findings in this folder.')
   })

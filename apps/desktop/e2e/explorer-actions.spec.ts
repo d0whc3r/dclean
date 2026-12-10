@@ -13,7 +13,7 @@ test('the menu of a folder with findings moves it to the Trash, and the tree dro
   // the moved folder is a 256 KiB fixture. CI runs the suite on Linux, inside the HOME.
   await scan(page)
   await page.getByRole('link', { name: /^Explorer/u }).click()
-  const grid = page.getByRole('grid', { name: 'Folders and files, largest first' })
+  const grid = page.getByRole('table', { name: 'Folders and files, largest first' })
   await grid.getByRole('row').filter({ hasText: 'web' }).click()
   const folder = grid.getByRole('row').filter({ hasText: 'node_modules' })
 

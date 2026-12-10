@@ -4,7 +4,7 @@ import { Card } from '@dclean/ui/components/card'
 import { ExplorerDetails } from './ExplorerDetails'
 import { ExplorerList } from './ExplorerList'
 import { ExplorerMenu } from './ExplorerMenu'
-import { ExplorerKeys, TreemapKey } from './ExplorerParts'
+import { TreemapKey } from './ExplorerParts'
 import { ExplorerSelection } from './ExplorerSelection'
 import type { EntryInfo } from './findings'
 import { Treemap, type ColorBy } from './Treemap'
@@ -21,7 +21,6 @@ export function FolderView({
   readOnly,
   infoOf,
   onOpen,
-  onUp,
 }: {
   entries: TreeEntry[]
   here: string
@@ -29,7 +28,6 @@ export function FolderView({
   readOnly: boolean
   infoOf: (entry: TreeEntry) => EntryInfo
   onOpen: (entry: TreeEntry) => void
-  onUp: () => void
 }) {
   const folder = useExplorerFolder({ entries, readOnly, infoOf, onOpen })
   const { current, currentInfo, menu, actionsOf } = folder
@@ -65,14 +63,12 @@ export function FolderView({
             active={folder.active}
             onActive={folder.setActive}
             onOpen={onOpen}
-            onUp={onUp}
             infoOf={infoOf}
             selected={folder.selected}
             onToggle={folder.toggle}
             onMenu={folder.openMenu}
             readOnly={readOnly}
           />
-          <ExplorerKeys />
         </Card>
       </div>
       <ExplorerMenu

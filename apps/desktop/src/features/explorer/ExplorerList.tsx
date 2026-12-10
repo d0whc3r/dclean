@@ -16,7 +16,6 @@ interface ExplorerListProps {
   active: number
   onActive: (index: number) => void
   onOpen: (entry: TreeEntry) => void
-  onUp: () => void
   /** The path, the findings, and the section link of an entry. */
   infoOf: (entry: TreeEntry) => EntryInfo
   /** The nodes of the selected rows. */
@@ -27,34 +26,6 @@ interface ExplorerListProps {
   readOnly: boolean
 }
 
-type GridKey = 'down' | 'up' | 'open' | 'parent' | 'select' | 'menu'
-
-const KEYS: Partial<Record<string, GridKey>> = {
-  ArrowDown: 'down',
-  ArrowUp: 'up',
-  Enter: 'open',
-  Backspace: 'parent',
-  ' ': 'select',
-  ContextMenu: 'menu',
-}
-
-/** What a key does in the grid; Shift F10 opens the menu as the menu key does. */
-function gridKey(event: React.KeyboardEvent): GridKey | undefined {
-  return event.key === 'F10' && event.shiftKey ? 'menu' : KEYS[event.key]
-}
-
-/** Enter opens the current row, Space selects it, and the menu key opens its actions. */
-function rowKey(key: GridKey, current: TreeEntry, props: ExplorerListProps) {
-  const row = document.getElementById(`explorer-row-${props.active}`)
-  if (key === 'open') {
-    props.onOpen(current)
-  } else if (key === 'select') {
-    props.onToggle(current)
-  } else if (key === 'menu' && row !== null) {
-    props.onMenu(current, row)
-  }
-}
-
 /** The index of the row of a mouse event. */
 function rowAt(event: React.MouseEvent): number {
   const row =
@@ -63,14 +34,13 @@ function rowAt(event: React.MouseEvent): number {
 }
 
 /**
- * The children of the current folder as a keyboard grid: Up and Down move, Enter opens, Backspace
- * goes up a level, Space selects, and Shift F10 or the menu key opens the actions. Only the rows in
- * view are in the DOM.
+ * The children of the current folder: a click opens a row, and a right click or the row button
+ * opens its actions. Only the rows in view are in the DOM.
  */
 function ExplorerGrid(props: ExplorerListProps) {
   // The virtualizer changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
-  const { entries, active, onActive, onOpen, onUp, infoOf, selected, onToggle, onMenu } = props
+  const { entries, active, onActive, onOpen, infoOf, selected, onToggle, onMenu } = props
   const { hidden, tracks, scrollRef, scrollElement } = useExplorerColumns()
   useFillHeight(scrollElement)
   // oxlint-disable-next-line react/incompatible-library
@@ -82,28 +52,6 @@ function ExplorerGrid(props: ExplorerListProps) {
   })
   const largest = entries[0]?.size ?? 1
   const total = entries.reduce((sum, entry) => sum + entry.size, 0)
-
-  function move(index: number) {
-    const next = Math.max(0, Math.min(entries.length - 1, index))
-    onActive(next)
-    virtualizer.scrollToIndex(next)
-  }
-
-  function onKeyDown(event: React.KeyboardEvent) {
-    const key = gridKey(event)
-    const current = entries[active]
-    if (key === undefined) {
-      return
-    }
-    event.preventDefault()
-    if (key === 'down' || key === 'up') {
-      move(active + (key === 'down' ? 1 : -1))
-    } else if (key === 'parent') {
-      onUp()
-    } else if (current !== undefined) {
-      rowKey(key, current, props)
-    }
-  }
 
   // One handler for the clicks and right clicks of every row, so the rows stay plain rows.
   function onPointer(event: React.MouseEvent) {
@@ -122,16 +70,16 @@ function ExplorerGrid(props: ExplorerListProps) {
   }
 
   return (
+    // A click on a row opens it. The keyboard reaches the same through the checkbox and the
+    // Actions button of each row, whose menu holds Open in Explorer.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
     <div
-      role="grid"
+      role="table"
       aria-label="Folders and files, largest first"
       aria-rowcount={entries.length + 1}
-      aria-activedescendant={entries.length > 0 ? `explorer-row-${active}` : undefined}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
       onClick={onPointer}
       onContextMenu={onPointer}
-      className="rounded-t-xl focus-visible:outline-offset-[-2px]"
+      className="rounded-t-xl"
       style={{ ['--tracks' as string]: tracks }}
     >
       <ExplorerHeader hidden={hidden} />
@@ -173,7 +121,7 @@ function ExplorerGrid(props: ExplorerListProps) {
   )
 }
 
-/** The column headers of the Explorer grid, without the columns that the width hides. */
+/** The column headers of the Explorer list, without the columns that the width hides. */
 function ExplorerHeader({ hidden }: { hidden: Partial<Record<string, boolean>> }) {
   return (
     <div

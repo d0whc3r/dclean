@@ -6,12 +6,10 @@ import {
   act$,
   bodies,
   button,
-  grid,
   must,
   names,
   openMenu,
   ops,
-  pressKey,
   renderExplorer,
   rightClick,
   row,
@@ -69,21 +67,6 @@ describe('the menu of an Explorer entry', () => {
     for (const name of names(menu)) {
       expect(name).not.toBe('')
     }
-  })
-
-  it('opens from the keyboard on the current row, with Shift F10 and the menu key', async () => {
-    const { host } = await renderExplorer()
-    const list = grid(host)
-
-    await pressKey(list, 'ArrowDown')
-    await pressKey(list, 'F10', { shiftKey: true })
-    const menu = await openMenu()
-    expect(menu.getAttribute('aria-label')).toBe('Actions for api')
-    await pressKey(menu, 'Escape')
-    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull())
-
-    await pressKey(list, 'ContextMenu')
-    expect((await openMenu()).getAttribute('aria-label')).toBe('Actions for api')
   })
 
   it('opens from the button of a row, and runs the clean command of the rule', async () => {

@@ -186,8 +186,8 @@ export function bodies(calls: Call[], op: string): Record<string, unknown>[] {
   return calls.filter((call) => call.op === op).map((call) => call.body)
 }
 
-export function grid(host: HTMLElement): HTMLElement {
-  return must(host.querySelector<HTMLElement>('[role="grid"]'), 'grid')
+export function table(host: HTMLElement): HTMLElement {
+  return must(host.querySelector<HTMLElement>('[role="table"]'), 'table')
 }
 
 /** The same answer to each request. */
@@ -286,7 +286,7 @@ export async function renderExplorer(
 export function row(host: HTMLElement, name: string): HTMLElement {
   const found = [...host.querySelectorAll<HTMLElement>('[role="row"][data-index]')].find(
     // The first title in the name cell is the name; folded findings can follow it.
-    (r) => r.querySelector('[role="gridcell"]:nth-child(2) [title]')?.textContent === name,
+    (r) => r.querySelector('[role="cell"]:nth-child(2) [title]')?.textContent === name,
   )
   if (found === undefined) {
     throw new Error(`no row ${name}`)
@@ -323,12 +323,6 @@ export function rightClick(target: Element) {
     target.dispatchEvent(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
     )
-  })
-}
-
-export function pressKey(target: Element, key: string, init: KeyboardEventInit = {}) {
-  return act$(() => {
-    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }))
   })
 }
 

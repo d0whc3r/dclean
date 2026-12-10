@@ -40,9 +40,11 @@ export function MissingFolder({
  */
 export function ExplorerFolder({
   filtered,
+  onUp,
   ...props
 }: ComponentProps<typeof FolderView> & {
   filtered?: { total: number; onShowAll: () => void }
+  onUp: () => void
 }) {
   if (props.entries.length > 0) {
     return <FolderView {...props} />
@@ -70,7 +72,7 @@ export function ExplorerFolder({
         icon={FolderOpen}
         title="This folder is empty"
         action={
-          <Button variant="outline" onClick={props.onUp}>
+          <Button variant="outline" onClick={onUp}>
             Up one level
           </Button>
         }

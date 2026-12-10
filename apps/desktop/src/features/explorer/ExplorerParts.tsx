@@ -6,7 +6,6 @@ import { ChevronRight } from 'lucide-react'
 import { Fragment } from 'react'
 
 import { RuleCell } from '@/components/data'
-import { KeyHints } from '@/components/KeyHints'
 import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 
 import type { ColorBy } from './Treemap'
@@ -66,19 +65,6 @@ export function TreemapKey({ colorBy, entries }: { colorBy: ColorBy; entries: Tr
       <RuleCell ecosystem={null}>No artifacts</RuleCell>
     </>
   )
-}
-
-const KEYS = [
-  { keys: ['Up', 'Down'], action: 'move' },
-  { keys: ['Enter'], action: 'open' },
-  { keys: ['Backspace'], action: 'up a level' },
-  { keys: ['Space'], action: 'select' },
-  { keys: ['Shift F10'], action: 'actions' },
-] as const
-
-/** The keys of the list of entries, under it. */
-export function ExplorerKeys() {
-  return <KeyHints hints={KEYS} className="border-t px-4 py-3" />
 }
 
 const COLOR_OPTIONS = [

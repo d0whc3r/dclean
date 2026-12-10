@@ -8,14 +8,13 @@ import {
   act$,
   bodies,
   button,
-  grid,
   items,
   must,
   openMenu,
   ops,
-  pressKey,
   renderExplorer,
   rightClick,
+  table,
   row,
   type Call,
 } from './explorer-harness'
@@ -128,29 +127,15 @@ describe('the selection of Explorer rows', () => {
     })
   })
 
-  it('keeps guarded candidates out of the bulk selection, by mouse and by keyboard', async () => {
+  it('keeps guarded candidates out of the bulk selection', async () => {
     const { host } = await renderExplorer()
     const guarded = checkbox(host, 'repo')
     expect(guarded?.dataset.disabled).toBeDefined()
     expect(guarded?.getAttribute('title')).toBe(GUARDED_TITLE)
 
-    const list = grid(host)
-    await pressKey(list, 'ArrowDown')
-    await pressKey(list, 'ArrowDown')
-    await pressKey(list, ' ')
-    expect(bar()).toBeNull()
-
     await rightClick(row(host, 'repo'))
     const clean = items(await openMenu()).find((item) => item.name.startsWith('Move'))
     expect(clean).toEqual({ name: 'Move to Trash', off: true })
-  })
-
-  it('selects the current row with Space', async () => {
-    const { host } = await renderExplorer()
-
-    await pressKey(grid(host), ' ')
-
-    expect(bar()?.textContent).toContain('2 selected')
   })
 })
 
@@ -158,10 +143,7 @@ describe('the Explorer of a scan export', () => {
   it('turns every action off', async () => {
     const { host } = await renderExplorer({ root: ROOT, scanned_at: '2026-12-07T10:00:00Z' })
 
-    const list = grid(host)
-    expect(list.querySelectorAll('[role="checkbox"]')).toHaveLength(0)
-    await pressKey(list, ' ')
-    expect(bar()).toBeNull()
+    expect(table(host).querySelectorAll('[role="checkbox"]')).toHaveLength(0)
 
     await rightClick(row(host, 'web'))
     const menu = items(await openMenu())

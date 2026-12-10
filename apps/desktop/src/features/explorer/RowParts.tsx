@@ -40,7 +40,6 @@ export function SectionLink({ link, name }: { link: EntryLink; name: string }) {
       search={{ path: link.path }}
       // The row opens its folder on a click; the link goes to the section instead.
       onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
       aria-label={`${link.to === '/apps' ? 'Uninstall' : 'Clean'} ${name} in ${LINK_SECTION[link.to]}`}
       className="text-xs text-foreground/80 underline hover:text-foreground"
     >
@@ -49,7 +48,7 @@ export function SectionLink({ link, name }: { link: EntryLink; name: string }) {
   )
 }
 
-/** The checkbox of a row with findings. It selects; its clicks and keys do not reach the grid. */
+/** The checkbox of a row with findings. It selects; its clicks do not open the row. */
 export function RowSelect({
   name,
   shown,
@@ -67,18 +66,11 @@ export function RowSelect({
   onToggle: () => void
 }) {
   return (
-    <span
-      role="gridcell"
-      tabIndex={-1}
-      className="flex ps-4"
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
+    <span role="cell" className="flex ps-4">
       {shown && (
         <Checkbox
           aria-label={`Select ${name}`}
-          // The grid keeps one tab stop: Space selects the current row.
-          tabIndex={-1}
+          onClick={(event) => event.stopPropagation()}
           // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
           checked={checked}
           disabled={off}
@@ -103,13 +95,10 @@ export function RowMenuButton({
       type="button"
       aria-label={`Actions for ${name}`}
       aria-haspopup="menu"
-      // The grid keeps one tab stop: Shift F10 or the menu key opens the actions.
-      tabIndex={-1}
       onClick={(event) => {
         event.stopPropagation()
         onMenu(event.currentTarget)
       }}
-      onKeyDown={(event) => event.stopPropagation()}
       className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
     >
       <Ellipsis aria-hidden="true" className="size-4" />
