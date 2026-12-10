@@ -37,7 +37,7 @@ getrandom = "0.4"
 rust-embed = { version = "8.14", features = ["interpolate-folder-path", "mime-guess"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
-rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 rusqlite_migration = "2.9"
 
 ratatui = "=0.30.2"
