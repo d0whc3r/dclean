@@ -51,8 +51,9 @@ export function FilterItem({
 
 /**
  * The filters of a table in two rows on every page. The first row says what to show: the search,
- * then the filters. The second row says what the filters show: the number of rows, "Clear
- * filters", and the actions that change the view at its end. "Clear filters" empties the search,
+ * then the filters. The second row says what the filters show: "Clear filters", which stays in
+ * place while the count beside it changes, the number of rows, and the actions that change the
+ * view at its end. "Clear filters" empties the search,
  * calls `onClearAll`, and moves the focus to the search.
  */
 export function FilterBar({
@@ -102,18 +103,6 @@ export function FilterBar({
         {children}
       </div>
       <div className="flex min-h-8 flex-wrap items-center gap-2">
-        {shown !== undefined && (
-          <p role="status" className="m-0 text-sm text-muted-foreground">
-            <span className="measured text-foreground">{formatCount(shown)}</span>
-            {total !== undefined && total !== shown && (
-              <>
-                {' of '}
-                <span className="measured">{formatCount(total)}</span>
-              </>
-            )}{' '}
-            shown
-          </p>
-        )}
         <Button
           variant="ghost"
           size="sm"
@@ -127,6 +116,18 @@ export function FilterBar({
           <X aria-hidden="true" />
           Clear filters
         </Button>
+        {shown !== undefined && (
+          <p role="status" className="m-0 text-sm text-muted-foreground">
+            <span className="measured text-foreground">{formatCount(shown)}</span>
+            {total !== undefined && total !== shown && (
+              <>
+                {' of '}
+                <span className="measured">{formatCount(total)}</span>
+              </>
+            )}{' '}
+            shown
+          </p>
+        )}
         {actions !== undefined && (
           <div className="ms-auto flex flex-wrap items-center gap-2">{actions}</div>
         )}

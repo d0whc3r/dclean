@@ -12,7 +12,7 @@ export function AppName({ app, onOpen }: { app: AppRow; onOpen: (app: AppRow) =>
       onClick={() => onOpen(app)}
       aria-label={`Show the uninstall plan of ${app.name}`}
       title={app.path}
-      className="min-w-0 cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
+      className="max-w-full min-w-0 cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
     >
       <span className="block truncate text-foreground">{app.name}</span>
       <span className="block truncate text-xs text-muted-foreground">
