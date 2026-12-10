@@ -298,9 +298,10 @@ fn rescan_in(
     wait_for(running);
     let old = pids(dir);
     // The channel still holds the progress that the old scan sent before the restart, such as
-    // the measure of a host cache like /var/cache/apt on Linux.
-    let restart = Instant::now();
+    // the measure of a host cache like /var/cache/apt on Linux. The clock is read after
+    // `start` returns: the old scan can send until `start` changes the scan generation.
     start(app, dir);
+    let restart = Instant::now();
     let first = loop {
         let (at, phase) = next(rx, |e| match e {
             Event::ScanProgress(p) => Some(p.phase),
