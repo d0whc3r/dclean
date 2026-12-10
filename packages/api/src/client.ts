@@ -79,13 +79,14 @@ export function sessionToken(): string {
     return token
   }
   const url = new URL(window.location.href)
-  const fromUrl = url.searchParams.get('token')
-  if (fromUrl !== null && fromUrl !== '') {
+  // An empty `?token=` counts as no token: the server never issues one.
+  const fromUrl = url.searchParams.get('token') ?? ''
+  if (fromUrl !== '') {
     sessionStorage.setItem(TOKEN_KEY, fromUrl)
     url.searchParams.delete('token')
     window.history.replaceState(window.history.state, '', url)
   }
-  token = fromUrl ?? sessionStorage.getItem(TOKEN_KEY) ?? ''
+  token = fromUrl === '' ? (sessionStorage.getItem(TOKEN_KEY) ?? '') : fromUrl
   return token
 }
 

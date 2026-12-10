@@ -56,6 +56,18 @@ describe('the HTTP transport', () => {
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer kept')
   })
 
+  it('falls back to the stored token when the page URL has an empty token', async () => {
+    sessionStorage.setItem('dclean.token', 'kept')
+    window.history.replaceState(null, '', '/?token=')
+    fetchMock.mockResolvedValue(jsonResponse(null))
+    const api = await freshClient()
+
+    await api.cancelScan()
+
+    const [, init] = fetchMock.mock.calls[0] ?? []
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer kept')
+  })
+
   it('throws the message of an AppError', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ message: 'not a candidate' }, 400))
     const api = await freshClient()
@@ -113,6 +125,30 @@ describe('the HTTP transport', () => {
       status: 502,
       message: 'dclean did not answer: the server between answered 502 Bad Gateway',
     })
+  })
+})
+
+describe('the browser download of the rules', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('sends only the ids and clicks a download link', async () => {
+    window.history.replaceState(null, '', '/?token=secret')
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse('[[rule]]\n'))
+    vi.stubGlobal('fetch', fetchMock)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:rules')
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue()
+    const api = await freshClient()
+
+    await expect(api.saveRules(['a', 'b'])).resolves.toBe(true)
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('/api/export_rules')
+    expect(init?.body).toBe('{"ids":["a","b"]}')
+    expect(click).toHaveBeenCalledOnce()
   })
 })
 
