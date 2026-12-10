@@ -27,27 +27,20 @@ jobs:
       pull-requests: write
     outputs:
       tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
-      pr-branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
     steps:
       - name: Open the release pull request, or tag the merged release
         id: release
         # A third-party action runs with write access, so pin it to a commit.
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
-
-  # release-please writes the version into Cargo.toml but not into Cargo.lock, which the builds use
-  # with --locked. This job adds the matching Cargo.lock to the release PR.
-  lockfile:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.pr-branch != '' }}
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
+      # release-please writes the version into Cargo.toml but not into Cargo.lock, which the builds use
+      # with --locked. These steps add the matching Cargo.lock to the release PR.
+      - name: Check out the release pull request
+        if: ${{ steps.release.outputs.pr }}
+        uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.pr-branch }}
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
       - name: Update the versions of the workspace crates in Cargo.lock
+        if: ${{ steps.release.outputs.pr }}
         run: |
           rustup show active-toolchain
           cargo update --workspace
