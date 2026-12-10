@@ -607,6 +607,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_host_that_only_looks_like_this_server_is_refused() {
+        for host in [
+            "127.0.0.1",
+            "127.0.0.1:43210",
+            "127.0.0.1:4321.evil.example",
+            "127.0.0.1.evil.example:4321",
+            "[::1]:4321",
+            "",
+        ] {
+            assert_eq!(
+                status(post("get_state", host, Some(TOKEN), "")).await,
+                StatusCode::FORBIDDEN,
+                "{host:?}"
+            );
+        }
+        let no_host = Request::post("/api/get_state")
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(no_host).await, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn get_state_round_trips_and_bad_args_get_400() {
         let res = test_router()
             .oneshot(post("get_state", "localhost:4321", Some(TOKEN), ""))
