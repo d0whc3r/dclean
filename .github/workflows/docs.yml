@@ -1,7 +1,8 @@
 name: Docs
 
-# Builds the docs site (apps/docs). It does not deploy: GitHub Pages needs a public repository.
-# The site also reads crates/core/src/rules/*.toml, docs/api.md, and CHANGELOG.md, so a change there builds too.
+# Builds the docs site (apps/docs) and deploys it to GitHub Pages.
+# Repository setting: Settings > Pages > Source: "GitHub Actions".
+# The site also reads crates/core/src/rules/*.toml, docs/api.md, and CHANGELOG.md, so a change there deploys too.
 on:
   push:
     branches: [main]
@@ -21,8 +22,8 @@ env:
   HUSKY: '0'
 
 concurrency:
-  group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -38,3 +39,21 @@ jobs:
           require-lockfile: true
       - name: Build the docs site
         run: pnpm --filter @dclean/docs build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/docs/dist
+
+  deploy:
+    needs: build
+    runs-on: [self-hosted, linux, x64, dclean, oci]
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
