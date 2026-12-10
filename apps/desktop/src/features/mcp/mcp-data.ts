@@ -1,4 +1,4 @@
-import type { McpDay, McpStats } from '@dclean/api'
+import type { McpCall, McpDay, McpStats } from '@dclean/api'
 import type { ChartPoint } from '@tanstack/charts'
 
 import { formatBytes, formatCount } from '@/lib/format'
@@ -15,6 +15,11 @@ export interface CallBar extends McpDay {
 
 export function callBars(days: readonly McpDay[]): CallBar[] {
   return days.map((day) => ({ ...day, ok: day.calls - day.errors }))
+}
+
+/** The result of a call as one sentence. A failed call can have no error text. */
+export function callResult(call: McpCall): string {
+  return call.ok ? 'Succeeded' : `Failed: ${call.error ?? 'no message'}`
 }
 
 export function callsTooltip(points: readonly ChartPoint<CallBar>[]) {

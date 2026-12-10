@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, vi } from 'vitest'
 
 import { CacheAction } from './CacheAction'
+import { RemoveItemDialog } from './RemoveItemDialog'
 
 /** The CacheAction tests: a cache row, its action column rendered alone, and the dialog helpers. */
 
@@ -37,19 +38,25 @@ export function cache(patch: Partial<Candidate> = {}): Candidate {
 export function render(row: Candidate, onExplore: (path: string) => void = () => {}) {
   const host = document.createElement('div')
   document.body.append(host)
-  act(() => {
-    createRoot(host).render(
-      <QueryClientProvider client={new QueryClient()}>
+  const root = createRoot(host)
+  const client = new QueryClient()
+  // The table owns the "Remove one…" dialog of a row: the harness draws it the same way.
+  const draw = (removing: Candidate | null) => {
+    root.render(
+      <QueryClientProvider client={client}>
         <CacheAction
           cache={row}
           busy={false}
           onTrash={() => {}}
           onRun={() => {}}
           onExplore={onExplore}
+          onRemoveItems={draw}
         />
+        {removing !== null && <RemoveItemDialog cache={removing} open onClose={() => draw(null)} />}
       </QueryClientProvider>,
     )
-  })
+  }
+  act(() => draw(null))
   return host
 }
 

@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 10
     permissions:
       contents: write
@@ -27,27 +27,20 @@ jobs:
       pull-requests: write
     outputs:
       tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
-      pr-branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
     steps:
       - name: Open the release pull request, or tag the merged release
         id: release
         # A third-party action runs with write access, so pin it to a commit.
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
-
-  # release-please writes the version into Cargo.toml but not into Cargo.lock, which the builds use
-  # with --locked. This job adds the matching Cargo.lock to the release PR.
-  lockfile:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.pr-branch != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
+      # release-please writes the version into Cargo.toml but not into Cargo.lock, which the builds use
+      # with --locked. These steps add the matching Cargo.lock to the release PR.
+      - name: Check out the release pull request
+        if: ${{ steps.release.outputs.pr }}
+        uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.pr-branch }}
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
       - name: Update the versions of the workspace crates in Cargo.lock
+        if: ${{ steps.release.outputs.pr }}
         run: |
           rustup show active-toolchain
           cargo update --workspace
@@ -59,70 +52,23 @@ jobs:
           git commit -m 'chore: update Cargo.lock' -- Cargo.lock
           git push
 
-  primary:
+  build:
     needs: release-please
     if: ${{ needs.release-please.outputs.tag != '' }}
     uses: ./.github/workflows/release-build.yml
     permissions:
       contents: write
-    secrets: &signing-secrets
+    secrets:
       MACOS_SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
       MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
     with:
       tag: ${{ needs.release-please.outputs.tag }}
-      # The repository variable CI_SELF_HOSTED=true sends the first attempt to the self-hosted runner.
-      runner: >-
-        ${{ vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
-            '["ubuntu-latest"]' }}
-
-  fallback-policy:
-    needs: primary
-    if: >-
-      ${{ !cancelled() && vars.CI_SELF_HOSTED != 'true' && needs.primary.result != 'skipped' &&
-          needs.primary.outputs.completed != 'true' &&
-          needs.primary.outputs.failed-after-start != 'true' }}
-    uses: ./.github/workflows/runner-fallback.yml
-    permissions:
-      actions: read
-      contents: read
-
-  fallback:
-    needs: [release-please, fallback-policy]
-    if: ${{ !cancelled() && needs.fallback-policy.outputs.use-fallback == 'true' }}
-    uses: ./.github/workflows/release-build.yml
-    permissions:
-      contents: write
-    secrets: *signing-secrets
-    with:
-      tag: ${{ needs.release-please.outputs.tag }}
-      runner: '["self-hosted","linux","x64","disk-cleanup","oci"]'
-
-  release-result:
-    name: Release result
-    needs: [primary, fallback-policy, fallback]
-    if: ${{ !cancelled() && needs.primary.result != 'skipped' }}
-    runs-on: >-
-      ${{ fromJSON((vars.CI_SELF_HOSTED == 'true' || needs.fallback-policy.result == 'success') &&
-          '["self-hosted","linux","x64","disk-cleanup","oci"]' || '["ubuntu-latest"]') }}
-    timeout-minutes: 3
-    permissions: {}
-    env:
-      PRIMARY: ${{ needs.primary.outputs.completed }}
-      FALLBACK: ${{ needs.fallback.outputs.completed }}
-    steps:
-      - name: Require a successful build
-        run: |
-          printf 'Primary: %s\nFallback: %s\n' "$PRIMARY" "$FALLBACK"
-          [[ "$PRIMARY" == true || "$FALLBACK" == true ]]
 
   # tauri-plugin-updater reads latest.json of the latest release. This job signs the desktop
   # bundles that the builds uploaded and writes the manifest, so the builds never see the key.
   updater:
-    needs: [release-please, release-result]
-    if: ${{ !cancelled() && needs.release-result.result == 'success' }}
-    runs-on: >-
-      ${{ fromJSON(vars.CI_SELF_HOSTED == 'true' &&
-          '["self-hosted","linux","x64","disk-cleanup","oci"]' || '["ubuntu-latest"]') }}
+    needs: [release-please, build]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 15
     permissions:
       contents: write

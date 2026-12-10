@@ -51,15 +51,14 @@ export function ExplorerRow({
     )
   return (
     <div
-      id={`explorer-row-${index}`}
       role="row"
       aria-rowindex={index + 2}
-      aria-selected={active}
+      aria-current={active ? 'true' : undefined}
       data-index={index}
       style={{ height: ROW_HEIGHT, transform: `translateY(${start}px)` }}
       className={cn(
         COLUMNS,
-        'absolute inset-x-0 top-0 cursor-pointer border-b hover:bg-muted/50 aria-selected:bg-info/15 aria-selected:outline aria-selected:outline-1 aria-selected:outline-offset-[-1px] aria-selected:outline-info',
+        'absolute inset-x-0 top-0 cursor-pointer border-b hover:bg-muted/50 aria-[current=true]:bg-info/15 aria-[current=true]:outline aria-[current=true]:outline-1 aria-[current=true]:outline-offset-[-1px] aria-[current=true]:outline-info',
       )}
     >
       <RowSelect
@@ -70,7 +69,7 @@ export function ExplorerRow({
         guarded={!readOnly && !selectable(info)}
         onToggle={onToggle}
       />
-      <span role="gridcell" className="flex min-w-0 items-center gap-2 pe-3">
+      <span role="cell" className="flex min-w-0 items-center gap-2 pe-3">
         <Icon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         <span className="truncate" title={entry.name}>
           {entry.name}
@@ -78,7 +77,7 @@ export function ExplorerRow({
         {hidden.findings === false && <span className="ms-auto min-w-0 shrink-[2]">{mark}</span>}
       </span>
       <span
-        role="gridcell"
+        role="cell"
         className={cn(CELL, 'text-right measured')}
         title={hidden.share === false ? `${share} of the folder` : undefined}
       >
@@ -86,7 +85,7 @@ export function ExplorerRow({
         {hidden.share === false && <span className="sr-only">, {share}</span>}
       </span>
       {hidden.share !== false && (
-        <span role="gridcell" className={CELL}>
+        <span role="cell" className={CELL}>
           <span className="sr-only">{share}</span>
           <span
             aria-hidden="true"
@@ -95,7 +94,7 @@ export function ExplorerRow({
           />
         </span>
       )}
-      <span role="gridcell" className={cn(CELL, 'text-right measured')}>
+      <span role="cell" className={cn(CELL, 'text-right measured')}>
         {entry.cleanable_bytes > 0 ? (
           formatBytes(entry.cleanable_bytes)
         ) : (
@@ -103,11 +102,11 @@ export function ExplorerRow({
         )}
       </span>
       {hidden.findings !== false && (
-        <span role="gridcell" className={cn(CELL, 'min-w-0')}>
+        <span role="cell" className={cn(CELL, 'min-w-0')}>
           {mark}
         </span>
       )}
-      <span role="gridcell">
+      <span role="cell">
         <RowMenuButton name={entry.name} onMenu={onMenu} />
       </span>
     </div>

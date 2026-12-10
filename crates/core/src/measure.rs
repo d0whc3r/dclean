@@ -746,11 +746,9 @@ mod tests {
 
     #[test]
     fn scan_cancel_commands_snapshot_count_kills_tmutil_at_the_cancel() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = temp("slow-tmutil");
         let tmutil = dir.join("tmutil");
-        fs::write(&tmutil, "#!/bin/sh\nexec sleep 5\n").unwrap();
-        fs::set_permissions(&tmutil, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::write_script(&tmutil, "#!/bin/sh\nexec sleep 5\n");
         let cancel = AtomicBool::new(false);
         let start = Instant::now();
 
@@ -775,16 +773,14 @@ mod tests {
 
     #[test]
     fn scan_cancel_commands_a_cancelled_snapshot_count_is_not_cached() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = temp("cancelled-tmutil");
         let tmutil = dir.join("tmutil");
-        fs::write(&tmutil, "#!/bin/sh\nexec sleep 5\n").unwrap();
-        fs::set_permissions(&tmutil, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::write_script(&tmutil, "#!/bin/sh\nexec sleep 5\n");
         let cache = Mutex::default();
 
         let cancelled = local_snapshots_until(&dir, &tmutil, &cache, &AtomicBool::new(true));
         let after_cancel = cache.lock().unwrap().len();
-        fs::write(&tmutil, "#!/bin/sh\n").unwrap();
+        crate::write_script(&tmutil, "#!/bin/sh\n");
         local_snapshots_until(&dir, &tmutil, &cache, &NEVER);
         let after_count = cache.lock().unwrap().len();
         fs::remove_dir_all(&dir).unwrap();

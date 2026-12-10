@@ -64,7 +64,7 @@ pub fn run(app: &App, args: WorktreesArgs) -> Result<()> {
     }
     if !paths.is_empty() && !args.yes {
         if !args.json {
-            println!("\nTo remove:");
+            println_clean!("\nTo remove:");
             chosen.iter().for_each(|w| print_row(w));
         }
         if !confirm("Remove these worktrees with git worktree remove?")? {
@@ -82,11 +82,17 @@ pub fn run(app: &App, args: WorktreesArgs) -> Result<()> {
     } else {
         for r in &results {
             match (&r.error, r.ok) {
-                (None, _) => println!("removed {}  {}", format_size(r.freed_bytes), r.path),
-                (Some(e), true) => {
-                    println!("removed {}  {}; {e}", format_size(r.freed_bytes), r.path)
-                }
-                (Some(e), false) => eprintln!("{e}"),
+                (None, _) => println_clean!(
+                    "removed {}  {}",
+                    format_size(r.freed_bytes),
+                    dclean_app::clean_line(&r.path)
+                ),
+                (Some(e), true) => println_clean!(
+                    "removed {}  {}; {e}",
+                    format_size(r.freed_bytes),
+                    dclean_app::clean_line(&r.path)
+                ),
+                (Some(e), false) => eprintln_clean!("{e}"),
             }
         }
     }
@@ -97,12 +103,12 @@ pub fn run(app: &App, args: WorktreesArgs) -> Result<()> {
 }
 
 fn print_row(w: &Worktree) {
-    println!(
+    println_clean!(
         "{:>10}  {:<10} {:<24} {}\n            {}",
         format_size(w.size),
         w.state.label(),
         w.branch.as_deref().unwrap_or("(detached)"),
-        w.path.display(),
+        dclean_app::clean_line(&w.path.display().to_string()),
         w.evidence
     );
 }

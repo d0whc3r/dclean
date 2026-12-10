@@ -30,6 +30,8 @@ export interface CacheActions {
   onRun: (path: string) => void
   /** Opens the folder of a cache in the Explorer. */
   onExplore: (path: string) => void
+  /** Opens the removal of the items of a cache. */
+  onRemoveItems: (cache: Candidate) => void
 }
 
 export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {

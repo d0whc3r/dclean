@@ -458,3 +458,33 @@ fn remove_item_job_refuses_a_row_not_in_the_list() {
     }
     assert!(proj_exists);
 }
+
+#[test]
+fn refresh_caches_measures_again_what_changed_outside_dclean() {
+    let (dir, app) = setup("refresh", CACHE);
+    let before = cache_size(&app).expect("the cache is listed");
+    std::fs::write(dir.join("cache/c"), vec![5u8; 32 * KIB]).unwrap();
+    assert_eq!(
+        cache_size(&app),
+        Some(before),
+        "list_caches keeps its last result"
+    );
+
+    let refreshed = app
+        .refresh_caches()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.rule_id == "cache")
+        .map(|c| c.size);
+
+    assert!(
+        refreshed.unwrap() > before,
+        "refresh_caches reads the folder again"
+    );
+    assert_eq!(
+        cache_size(&app),
+        refreshed,
+        "list_caches then keeps the new result"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

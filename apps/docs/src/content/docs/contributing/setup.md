@@ -46,4 +46,4 @@ The [CLI reference](/dclean/reference/cli/) comes from the clap help of `dclean`
 make docs-cli
 ```
 
-The Rust job of the Quality workflow runs `make docs-cli-check`. It fails when the page does not match the CLI.
+The Quality workflow runs `make docs-cli-check`. It fails when the page does not match the CLI.

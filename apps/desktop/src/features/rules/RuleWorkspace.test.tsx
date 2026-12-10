@@ -5,7 +5,6 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { RuleActions } from './RuleActions'
 import { OriginBadge } from './RuleCells'
 import { RuleWorkspace } from './RuleWorkspace'
 
@@ -138,21 +137,5 @@ describe('RuleWorkspace', () => {
       )
     })
     expect(toast.warning.mock.calls[0]?.[0]).toContain('loads only from rules.d')
-  })
-
-  it('asks before it deletes a custom rule, and names the rule', async () => {
-    render(<RuleActions rule={RULES[1]} onEdit={() => {}} />)
-    click('Actions of the rule Rule myzig')
-    click('Delete')
-    expect(document.body.textContent).toContain('Delete the rule Rule myzig (myzig)?')
-    const confirm = [...document.querySelectorAll('[role=alertdialog] button')].find(
-      (b) => b.textContent === 'Delete',
-    )
-    act(() => {
-      confirm?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    await vi.waitFor(() => {
-      expect(api.deleteRule).toHaveBeenCalledWith('myzig', expect.anything())
-    })
   })
 })

@@ -1,8 +1,7 @@
 name: Docs
 
-# Builds the docs site (apps/docs) and deploys it to GitHub Pages.
-# Repository setting: Settings > Pages > Source: "GitHub Actions".
-# The site also reads crates/core/src/rules/*.toml, docs/api.md, and CHANGELOG.md, so a change there deploys too.
+# Builds the docs site (apps/docs). It does not deploy: GitHub Pages needs a public repository.
+# The site also reads crates/core/src/rules/*.toml, docs/api.md, and CHANGELOG.md, so a change there builds too.
 on:
   push:
     branches: [main]
@@ -22,36 +21,20 @@ env:
   HUSKY: '0'
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # The lockfile is at the root of the pnpm workspace, so the action runs there and builds one package.
-      - uses: withastro/action@v6
+      - uses: pnpm/setup@v3
         with:
-          path: .
-          node-version: '26'
-          build-cmd: pnpm --filter @dclean/docs build
-          out-dir: apps/docs/dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+          cache: true
+          require-lockfile: true
+      - name: Build the docs site
+        run: pnpm --filter @dclean/docs build

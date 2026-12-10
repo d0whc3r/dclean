@@ -23,7 +23,7 @@ This page shows a first cleanup with the CLI and with the UI. The scan only read
    dclean caches
    ```
 
-The CLI only shows what it found. To clean, use the desktop app or the web UI.
+`dclean scan` only shows what it found. To clean one path, run `dclean clean <path>`, which moves it to the Trash. To review and clean many folders, use the desktop app or the web UI.
 
 ## Clean with the UI
 

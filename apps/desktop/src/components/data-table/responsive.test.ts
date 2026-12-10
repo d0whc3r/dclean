@@ -73,12 +73,18 @@ describe('the columns of every table', () => {
       keep: ['select', 'size', 'path'],
     },
     caches: {
-      columns: cacheColumns({ busy: false, onTrash: noop, onRun: noop, onExplore: noop }),
+      columns: cacheColumns({
+        busy: false,
+        onTrash: noop,
+        onRun: noop,
+        onExplore: noop,
+        onRemoveItems: noop,
+      }),
       keep: ['size', 'action'],
     },
     apps: { columns: appColumns(noop), keep: ['name', 'total'] },
     rules: {
-      columns: ruleColumns(noop, noop, noop),
+      columns: ruleColumns(noop, noop, noop, noop),
       keep: ['select', 'enabled', 'rule', 'actions'],
     },
     history: { columns: HISTORY, keep: ['freed'] },

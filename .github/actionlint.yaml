@@ -1,2 +1,2 @@
 self-hosted-runner:
-  labels: [disk-cleanup, oci]
+  labels: [dclean, oci]

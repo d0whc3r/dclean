@@ -34,6 +34,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
@@ -313,9 +314,13 @@ fn job_method(action: JobAction) -> HistoryMethod {
     }
 }
 
+/// Set once a command printed its JSON document, so a later failure does not print a second one.
+static JSON_PRINTED: AtomicBool = AtomicBool::new(false);
+
 /// Prints `value` as a JSON document with `schema_version`. An array needs a key around it.
 fn print_json(value: &impl Serialize) -> Result<()> {
     let document = json_document(value).map_err(err)?;
+    JSON_PRINTED.store(true, Ordering::Relaxed);
     println!("{}", serde_json::to_string_pretty(&document)?);
     Ok(())
 }
@@ -515,8 +520,11 @@ fn main() -> ExitCode {
     let Err(e) = run(Cli::parse()) else {
         return ExitCode::SUCCESS;
     };
+    // docs/api.md: a run prints at most one JSON document and nothing on stderr.
     if json {
-        let _ = print_json(&serde_json::json!({ "error": { "message": format!("{e:#}") } }));
+        if !JSON_PRINTED.load(Ordering::Relaxed) {
+            let _ = print_json(&serde_json::json!({ "error": { "message": format!("{e:#}") } }));
+        }
     } else {
         eprintln_clean!("Error: {e:?}");
     }
@@ -873,9 +881,6 @@ fn run(cli: Cli) -> Result<()> {
                     body["groups"] = serde_json::to_value(groups)?;
                 }
                 print_json(&body)?;
-                if failed > 0 {
-                    std::process::exit(1);
-                }
             } else {
                 println_clean!(
                     "Freed immediately: {}  Moved to Trash (pending empty): {}  Remaining reclaimable: {}",

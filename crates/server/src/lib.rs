@@ -428,6 +428,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "reveal_path" => reply(app.reveal_path(&args::<PathArgs>(value)?.path)?),
         "list_candidates" => reply(app.list_candidates()?),
         "list_caches" => reply(app.list_caches()?),
+        "refresh_caches" => reply(app.refresh_caches()?),
         "measure_selection" => reply(app.measure_selection(&args::<PathsArgs>(value)?.paths)?),
         "list_rules" => reply(app.list_rules()?),
         "clean" => {
@@ -603,6 +604,29 @@ mod tests {
             status(post("get_state", "localhost:9999", Some(TOKEN), "")).await,
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[tokio::test]
+    async fn a_host_that_only_looks_like_this_server_is_refused() {
+        for host in [
+            "127.0.0.1",
+            "127.0.0.1:43210",
+            "127.0.0.1:4321.evil.example",
+            "127.0.0.1.evil.example:4321",
+            "[::1]:4321",
+            "",
+        ] {
+            assert_eq!(
+                status(post("get_state", host, Some(TOKEN), "")).await,
+                StatusCode::FORBIDDEN,
+                "{host:?}"
+            );
+        }
+        let no_host = Request::post("/api/get_state")
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(no_host).await, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

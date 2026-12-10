@@ -150,13 +150,7 @@ fn regrowth(
         .collect::<Result<_, _>>()?;
     let snapshots: Vec<(u64, &str, Projects)> = snapshots
         .iter()
-        .map(|(at, root, json)| {
-            (
-                *at,
-                root.as_str(),
-                serde_json::from_str(json).unwrap_or_default(),
-            )
-        })
+        .map(|(at, root, json)| (*at, root.as_str(), projects_of(json)))
         .collect();
     let mut out: Vec<Regrowth> = cleaned
         .into_iter()
@@ -193,7 +187,7 @@ fn stale(
          WHERE at = (SELECT MAX(at) FROM scan_snapshots WHERE root = s.root) ORDER BY at",
     )?;
     for json in stmt.query_map([], |r| r.get::<_, String>(0))? {
-        let projects: Projects = serde_json::from_str(&json?).unwrap_or_default();
+        let projects = projects_of(&json?);
         for (project, (bytes, changed)) in projects {
             let days = now.saturating_sub(changed) / 86_400;
             if changed == 0 || days < STALE_DAYS || filter.is_some_and(|f| !project.contains(f)) {
@@ -264,6 +258,14 @@ fn distinct(db: &Connection, column: &str) -> Result<Vec<String>, rusqlite::Erro
     ))?
     .query_map([], |r| r.get(0))?
     .collect()
+}
+
+/// The projects of a scan snapshot. A snapshot that does not parse counts as empty, with a log:
+/// one broken row must not hide the others.
+fn projects_of(json: &str) -> Projects {
+    serde_json::from_str(json)
+        .inspect_err(|e| eprintln!("dclean: skipped a scan snapshot that does not parse: {e}"))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

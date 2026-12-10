@@ -55,6 +55,7 @@ it('offers no cleanup of a report-only match and keeps it out of the cleanable b
           onTrash={() => {}}
           onRun={() => {}}
           onExplore={() => {}}
+          onRemoveItems={() => {}}
         />
       </QueryClientProvider>,
     )

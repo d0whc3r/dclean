@@ -24,6 +24,7 @@ use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind,
 };
 use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
 use ratatui::{DefaultTerminal, Frame};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
@@ -66,41 +67,45 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     // ratatui::init enters the alternate screen and raw mode, and installs a panic hook that
     // restores the terminal.
     let mut terminal = ratatui::init();
-    if mouse {
-        execute!(stdout(), EnableMouseCapture)?;
-        let restore = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            let _ = execute!(stdout(), DisableMouseCapture);
-            restore(info);
-        }));
-    }
-    let keys = session.tx.clone();
-    let input = Input {
-        mouse,
-        paused: Arc::new(AtomicBool::new(false)),
-    };
-    let paused = Arc::clone(&input.paused);
-    thread::Builder::new()
-        .name("dclean-tui-input".into())
-        .spawn(move || {
-            loop {
-                // An editor owns the terminal: its keys are not for the TUI.
-                if paused.load(Ordering::Relaxed) {
-                    thread::sleep(INPUT_POLL);
-                    continue;
+    // Every failure after init goes through the restore below: a `?` here would leave the
+    // terminal in raw mode on the alternate screen.
+    let result = (|| {
+        if mouse {
+            execute!(stdout(), EnableMouseCapture)?;
+            let restore = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                let _ = execute!(stdout(), DisableMouseCapture);
+                restore(info);
+            }));
+        }
+        let keys = session.tx.clone();
+        let input = Input {
+            mouse,
+            paused: Arc::new(AtomicBool::new(false)),
+        };
+        let paused = Arc::clone(&input.paused);
+        thread::Builder::new()
+            .name("dclean-tui-input".into())
+            .spawn(move || {
+                loop {
+                    // An editor owns the terminal: its keys are not for the TUI.
+                    if paused.load(Ordering::Relaxed) {
+                        thread::sleep(INPUT_POLL);
+                        continue;
+                    }
+                    match event::poll(INPUT_POLL) {
+                        Ok(false) => continue,
+                        Ok(true) => {}
+                        Err(_) => break,
+                    }
+                    let Ok(e) = event::read() else { break };
+                    if keys.send(Msg::Term(e)).is_err() {
+                        break;
+                    }
                 }
-                match event::poll(INPUT_POLL) {
-                    Ok(false) => continue,
-                    Ok(true) => {}
-                    Err(_) => break,
-                }
-                let Ok(e) = event::read() else { break };
-                if keys.send(Msg::Term(e)).is_err() {
-                    break;
-                }
-            }
-        })?;
-    let result = event_loop(&mut terminal, &mut session, &stop, &input);
+            })?;
+        event_loop(&mut terminal, &mut session, &stop, &input)
+    })();
     if mouse {
         let _ = execute!(stdout(), DisableMouseCapture);
     }
@@ -365,7 +370,9 @@ fn edit_rule(
     }
     ratatui::restore();
     let edited = edit_in_editor(&before, &id);
-    *terminal = ratatui::init();
+    // Not `ratatui::init`: it adds a panic hook on each call, and `run` already added one.
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen)?;
     if input.mouse {
         execute!(stdout(), EnableMouseCapture)?;
     }

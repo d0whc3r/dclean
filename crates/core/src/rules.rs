@@ -2163,4 +2163,237 @@ enabled = false
         assert_eq!(&*tree.nodes[found[0].marker as usize].name, "package.json");
         assert!(tree.path(found[0].node).ends_with("app/node_modules"));
     }
+
+    fn base_project() -> Rule {
+        toml::from_str::<RuleFile>(
+            "[[rule]]\nid = \"p\"\nname = \"P\"\nsafety = \"safe\"\nmarkers = [\"m\"]\ndirs = [\"d\"]\n",
+        )
+        .unwrap()
+        .rule
+        .remove(0)
+    }
+
+    #[test]
+    fn validate_refuses_each_malformed_rule_with_its_reason() {
+        assert!(base_project().validate().is_ok());
+        let cache = Rule {
+            markers: vec![],
+            dirs: vec![],
+            paths: vec!["~/.cache/x".into()],
+            ..base_project()
+        };
+        assert!(cache.validate().is_ok());
+        let case = |rule: Rule, want: &str| {
+            let error = rule.validate().unwrap_err().to_string();
+            assert!(error.contains(want), "{want}: {error}");
+        };
+        let p = base_project;
+        case(
+            Rule {
+                id: String::new(),
+                ..p()
+            },
+            "the id needs",
+        );
+        case(
+            Rule {
+                id: "A".into(),
+                ..p()
+            },
+            "the id needs",
+        );
+        case(
+            Rule {
+                id: "a_b".into(),
+                ..p()
+            },
+            "the id needs",
+        );
+        case(
+            Rule {
+                id: "a".repeat(MAX_ID_LEN + 1),
+                ..p()
+            },
+            "the id needs",
+        );
+        assert!(
+            Rule {
+                id: "a".repeat(MAX_ID_LEN),
+                ..p()
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            Rule {
+                id: "a-9".into(),
+                ..p()
+            }
+            .validate()
+            .is_ok()
+        );
+        case(
+            Rule {
+                name: "  ".into(),
+                ..p()
+            },
+            "the name is empty",
+        );
+        case(
+            Rule {
+                paths: vec!["~/.cache/x".into()],
+                ..p()
+            },
+            "not both",
+        );
+        case(
+            Rule {
+                dirs: vec![],
+                ..p()
+            },
+            "needs markers and dirs",
+        );
+        case(
+            Rule {
+                markers: vec![],
+                ..p()
+            },
+            "needs markers and dirs",
+        );
+        case(
+            Rule {
+                markers: vec![],
+                dirs: vec![],
+                ..p()
+            },
+            "give markers and dirs",
+        );
+        for bad in ["", "*", "a/b", ".", ".."] {
+            case(
+                Rule {
+                    markers: vec![bad.into()],
+                    ..p()
+                },
+                "is not a file or folder name",
+            );
+            case(
+                Rule {
+                    dirs: vec![bad.into()],
+                    ..p()
+                },
+                "is not a file or folder name",
+            );
+        }
+        assert!(
+            Rule {
+                markers: vec!["*.sln".into()],
+                ..p()
+            }
+            .validate()
+            .is_ok()
+        );
+        case(
+            Rule {
+                clean_cmd: Some(" ".into()),
+                ..p()
+            },
+            "the clean command is empty",
+        );
+        case(
+            Rule {
+                manual_cmd: Some(" ".into()),
+                ..p()
+            },
+            "the manual command is empty",
+        );
+        case(
+            Rule {
+                docs_url: Some("http://x".into()),
+                ..p()
+            },
+            "docs_url",
+        );
+        assert!(
+            Rule {
+                docs_url: Some("https://x".into()),
+                ..p()
+            }
+            .validate()
+            .is_ok()
+        );
+        let disposition = |source: Option<&str>, manual: Option<&str>| Rule {
+            disposition: Some(Disposition {
+                source: source.map(Into::into),
+                manual: manual.map(Into::into),
+                ..Disposition::default()
+            }),
+            ..p()
+        };
+        case(disposition(Some("http://x"), None), "disposition source");
+        case(
+            disposition(None, Some("http://x")),
+            "disposition manual page",
+        );
+        assert!(
+            disposition(Some("https://x"), Some("https://y"))
+                .validate()
+                .is_ok()
+        );
+        case(
+            Rule {
+                paths: vec!["relative/path".into()],
+                markers: vec![],
+                dirs: vec![],
+                ..p()
+            },
+            "relative/path",
+        );
+    }
+
+    #[test]
+    fn rule_predicates_follow_the_fields() {
+        let rule = Rule {
+            markers: vec!["package.json".into(), "*.sln".into()],
+            min_size: 10,
+            ..base_project()
+        };
+        assert!(rule.matches_marker("package.json") && rule.matches_marker("a.sln"));
+        assert!(!rule.matches_marker("package.jsonx") && !rule.matches_marker("sln"));
+        assert!(!rule.matches_marker("x.slnx"));
+        assert!(rule.keeps(10) && rule.keeps(11) && !rule.keeps(9));
+        assert!(rule.is_project_rule());
+        assert!(
+            !Rule {
+                markers: vec![],
+                ..rule.clone()
+            }
+            .is_project_rule()
+        );
+        let disabled = ["p".to_string()];
+        assert!(rule.is_on(&[]) && !rule.is_on(&disabled));
+        assert!(
+            !Rule {
+                enabled: false,
+                ..rule.clone()
+            }
+            .is_on(&[])
+        );
+        let only = |command_only, cmd: Option<&str>| {
+            Rule {
+                command_only,
+                clean_cmd: cmd.map(Into::into),
+                ..rule.clone()
+            }
+            .reports_only()
+        };
+        assert!(only(true, None));
+        assert!(!only(true, Some("x")) && !only(false, None));
+    }
+
+    #[test]
+    fn placeholders_span_only_a_well_formed_name() {
+        let cmd = "limactl delete <instance> <> <a b> <x_1-y> <open";
+        let spans: Vec<_> = placeholders(cmd).map(|r| &cmd[r]).collect();
+        assert_eq!(spans, ["<instance>", "<x_1-y>"]);
+    }
 }

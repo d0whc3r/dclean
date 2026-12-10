@@ -101,7 +101,6 @@ export function usePathJob(path: string): { job: Job | undefined; active: boolea
   return { job, active: isActive(job) }
 }
 
-/** Queues cleanups as jobs. The events report each change. */
 /** Takes the jobs that a start returned. An event can bring a job first, and then it is newer. */
 function onStarted(queryClient: QueryClient, jobs: Job[]) {
   const known = new Set(queryClient.getQueryData(jobsQuery.queryKey)?.map(({ id }) => id))
@@ -112,6 +111,7 @@ function onStarted(queryClient: QueryClient, jobs: Job[]) {
   }
 }
 
+/** Queues cleanups as jobs. The events report each change. */
 export function useStartJobs() {
   const queryClient = useQueryClient()
   return useMutation({

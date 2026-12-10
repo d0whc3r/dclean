@@ -1,7 +1,6 @@
 //! The end of a scan: Stop and Rescan in each phase, the progress inside each phase, and the
 //! history write after `scan_ended`.
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
 
@@ -51,12 +50,10 @@ fn setup_with(name: &str, found_delay: Duration) -> (PathBuf, App, Events) {
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let file = dir.join(name);
     let pids = dir.join("pids");
-    std::fs::write(
+    crate::write_script(
         &file,
-        format!("#!/bin/sh\necho $$ >> '{}'\n{body}\n", pids.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("#!/bin/sh\necho $$ >> '{}'\n{body}\n", pids.display()),
+    );
     file
 }
 
@@ -301,9 +298,10 @@ fn rescan_in(
     wait_for(running);
     let old = pids(dir);
     // The channel still holds the progress that the old scan sent before the restart, such as
-    // the measure of a host cache like /var/cache/apt on Linux.
-    let restart = Instant::now();
+    // the measure of a host cache like /var/cache/apt on Linux. The clock is read after
+    // `start` returns: the old scan can send until `start` changes the scan generation.
     start(app, dir);
+    let restart = Instant::now();
     let first = loop {
         let (at, phase) = next(rx, |e| match e {
             Event::ScanProgress(p) => Some(p.phase),

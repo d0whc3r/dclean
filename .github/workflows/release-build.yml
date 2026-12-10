@@ -6,9 +6,6 @@ name: Build release files
 on:
   workflow_call:
     inputs:
-      runner:
-        required: true
-        type: string
       tag:
         required: true
         type: string
@@ -17,13 +14,6 @@ on:
         required: false
       MACOS_SIGNING_P12_PASSWORD:
         required: false
-    outputs:
-      failed-after-start:
-        value: >-
-          ${{ jobs.linux.outputs.failed-after-start == 'true' ||
-              jobs.macos.outputs.failed-after-start == 'true' }}
-      completed:
-        value: ${{ jobs.linux.outputs.uploaded == 'true' && jobs.macos.outputs.uploaded == 'true' }}
 
 permissions:
   contents: read
@@ -35,26 +25,16 @@ env:
 
 jobs:
   linux:
-    runs-on: ${{ fromJSON(inputs.runner) }}
-    continue-on-error: ${{ fromJSON(inputs.runner)[0] == 'ubuntu-latest' }}
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 60
     permissions:
       contents: write
-    outputs:
-      failed-after-start: &failed-after-start ${{ job.status == 'failure' && 'true' || '' }}
-      uploaded: ${{ job.status == 'success' && steps.upload.outputs.uploaded || '' }}
     steps:
       - &checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
-      # Official Tauri prerequisites for Debian and Ubuntu. The self-hosted image already has them.
-      - name: Install the Tauri system packages
-        if: runner.environment == 'github-hosted'
-        run: |
-          sudo apt-get update
-          xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
       - &pnpm
         uses: pnpm/setup@v3
         with:
@@ -110,26 +90,19 @@ jobs:
           (cd dist && for f in "$base.AppImage" "$base.deb"; do sha256sum "$f" > "$f.sha256"; done)
       - &upload
         name: Upload the files to the release
-        id: upload
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          echo 'uploaded=true' >> "$GITHUB_OUTPUT"
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
       - &sccache-stats
         name: Show sccache stats
         if: steps.sccache.outputs.enabled == 'true'
         run: sccache --show-stats
 
   macos:
-    runs-on: ${{ fromJSON(inputs.runner) }}
-    continue-on-error: ${{ fromJSON(inputs.runner)[0] == 'ubuntu-latest' }}
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 60
     permissions:
       contents: write
-    outputs:
-      failed-after-start: *failed-after-start
-      uploaded: ${{ job.status == 'success' && steps.upload.outputs.uploaded || '' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       # The Apple SDK license allows the SDK only on Apple hardware. This mirror is a third party.
@@ -143,9 +116,6 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - *sccache
       - *zig
-      - name: Install the packaging tools
-        if: runner.environment == 'github-hosted'
-        run: sudo apt-get install -y --no-install-recommends xorriso
       # rcodesign signs the app on Linux, where Apple codesign does not run.
       - name: Install rcodesign
         env:
@@ -160,12 +130,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rcodesign"
           tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP/rcodesign" --strip-components 1
           echo "$RUNNER_TEMP/rcodesign" >> "$GITHUB_PATH"
-      - name: Restore the macOS SDK
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache@v6
-        with:
-          path: ~/macos-sdk
-          key: macos-sdk-${{ env.MACOS_SDK_URL }}
       # cargo-zigbuild links the Apple frameworks from SDKROOT.
       - name: Point SDKROOT at the macOS SDK
         run: |

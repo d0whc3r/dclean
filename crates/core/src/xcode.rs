@@ -316,8 +316,9 @@ mod tests {
         // 17.9 becomes the newest when 17.10 goes; the guard at cleanup start sees it.
         fs::remove_dir_all(ios.join("17.10 (21X10)")).unwrap();
         let became_newest = crate::artifact_guard(&older);
-        // A folder replaced since the review has another identity.
-        fs::remove_dir_all(ios.join("16.4 (20E247)")).unwrap();
+        // A folder replaced since the review has another identity. The old folder moves aside,
+        // so the new one cannot reuse its inode, as Linux can do after a delete.
+        fs::rename(ios.join("16.4 (20E247)"), home.join("old 16.4")).unwrap();
         folder(&ios.join("16.4 (20E247)"));
         let replaced = crate::artifact_guard(&oldest).refusal().is_none()
             && matches!(clean(&oldest, Method::Delete), Err(Error::Changed(_)));

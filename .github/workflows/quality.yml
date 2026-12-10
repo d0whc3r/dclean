@@ -16,56 +16,54 @@ concurrency:
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.event.sender.type == 'Bot' || endsWith(github.actor, '[bot]') }}
   cancel-in-progress: true
 
+env:
+  HUSKY: '0'
+
 jobs:
-  primary:
+  # One job on the self-hosted runner: the setup runs once, and the checks run one after another.
+  # The PR of a fork never runs here, because it would run untrusted code on the runner host.
+  quality:
     if: >-
       ${{ (github.event_name == 'push' && github.event.sender.type != 'Bot' && !endsWith(github.actor, '[bot]')) ||
           (github.event_name == 'pull_request' && github.event.sender.type != 'Bot' &&
-           !endsWith(github.actor, '[bot]') && github.event.pull_request.user.type != 'Bot') ||
+           !endsWith(github.actor, '[bot]') && github.event.pull_request.user.type != 'Bot' &&
+           github.event.pull_request.head.repo.full_name == github.repository) ||
           (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
            github.actor == github.repository_owner) }}
-    uses: ./.github/workflows/quality-reusable.yml
-    with:
-      # The repository variable CI_SELF_HOSTED=true sends every job to the self-hosted runner, also the
-      # PR of a fork. Without it, the PR of a fork never runs there, as the fallback never does.
-      runner: >-
-        ${{ vars.CI_SELF_HOSTED == 'true' && '["self-hosted","linux","x64","disk-cleanup","oci"]' ||
-            '["ubuntu-latest"]' }}
-
-  fallback-policy:
-    needs: primary
-    if: >-
-      ${{ !cancelled() && vars.CI_SELF_HOSTED != 'true' && needs.primary.result != 'skipped' &&
-          needs.primary.outputs.completed != 'true' &&
-          needs.primary.outputs.failed-after-start != 'true' &&
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
-           github.event.pull_request.head.repo.full_name == github.repository) }}
-    uses: ./.github/workflows/runner-fallback.yml
-    permissions:
-      actions: read
-      contents: read
-
-  fallback:
-    needs: fallback-policy
-    if: ${{ !cancelled() && needs.fallback-policy.outputs.use-fallback == 'true' }}
-    uses: ./.github/workflows/quality-reusable.yml
-    with:
-      runner: '["self-hosted","linux","x64","disk-cleanup","oci"]'
-
-  quality-result:
-    name: Quality result
-    needs: [primary, fallback-policy, fallback]
-    if: ${{ !cancelled() && needs.primary.result != 'skipped' }}
-    runs-on: >-
-      ${{ fromJSON((vars.CI_SELF_HOSTED == 'true' || needs.fallback-policy.result == 'success') &&
-          '["self-hosted","linux","x64","disk-cleanup","oci"]' || '["ubuntu-latest"]') }}
-    timeout-minutes: 3
-    permissions: {}
+    runs-on: [self-hosted, linux, x64, dclean, oci]
+    timeout-minutes: 40
     env:
-      PRIMARY: ${{ needs.primary.outputs.completed }}
-      FALLBACK: ${{ needs.fallback.outputs.completed }}
+      CARGO_TERM_COLOR: always
+      # Debug info only slows the link and grows the cache. CI never opens a debugger.
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
-      - name: Require successful quality checks
-        run: |
-          printf 'Primary: %s\nFallback: %s\n' "$PRIMARY" "$FALLBACK"
-          [[ "$PRIMARY" == true || "$FALLBACK" == true ]]
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: quality
+      - name: Read the Rust quality tools
+        id: rust-tools
+        run: echo "tools=$(paste -sd, .config/rust-tools.txt)" >> "$GITHUB_OUTPUT"
+      # Prebuilt binaries at the versions of .config/rust-tools.txt, so CI does not compile them.
+      - name: Install Rust quality tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ${{ steps.rust-tools.outputs.tools }}
+      - name: Run the JavaScript checks
+        run: make ci-js
+      - name: Run the Rust lint checks
+        run: make ci-rust-lint
+      - name: Run the Rust tests
+        run: make ci-rust-test
+      # The journeys need the real UI (built by `make ci-js`) and the dclean binary.
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @dclean/desktop exec playwright install chromium
+      - name: Build the dclean binary
+        run: cargo build --locked -p dclean
+      - name: Run the end-to-end journeys
+        run: pnpm --filter @dclean/desktop e2e
+      - name: Show sccache stats
+        if: env.RUSTC_WRAPPER == 'sccache'
+        run: sccache --show-stats

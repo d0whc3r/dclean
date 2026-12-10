@@ -52,7 +52,7 @@ impl Model {
         self.current().and_then(|i| self.rules.as_deref()?.get(i))
     }
 
-    /// Steps the origin filter: all, builtin, override, custom, proposed, and all again.
+    /// Steps the origin filter through all, each of [`ORIGINS`], and all again.
     pub(crate) fn next_rule_origin(&mut self) {
         let at = self
             .rule_origin
@@ -118,14 +118,10 @@ impl Model {
             self.message = Some(format!("{} is built in: switch it off with space", r.id));
             return;
         }
-        self.confirm = Some(Confirm {
-            pending: Pending::DeleteRule {
-                id: r.id.clone(),
-                origin: r.origin,
-            },
-            bytes: 0,
-            typed: String::new(),
-            size: None,
-        });
+        let pending = Pending::DeleteRule {
+            id: r.id.clone(),
+            origin: r.origin,
+        };
+        self.confirm = Some(Confirm::new(pending, 0));
     }
 }

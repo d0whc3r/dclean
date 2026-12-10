@@ -79,13 +79,14 @@ export function sessionToken(): string {
     return token
   }
   const url = new URL(window.location.href)
-  const fromUrl = url.searchParams.get('token')
-  if (fromUrl !== null && fromUrl !== '') {
+  // An empty `?token=` counts as no token: the server never issues one.
+  const fromUrl = url.searchParams.get('token') ?? ''
+  if (fromUrl !== '') {
     sessionStorage.setItem(TOKEN_KEY, fromUrl)
     url.searchParams.delete('token')
     window.history.replaceState(window.history.state, '', url)
   }
-  token = fromUrl ?? sessionStorage.getItem(TOKEN_KEY) ?? ''
+  token = fromUrl === '' ? (sessionStorage.getItem(TOKEN_KEY) ?? '') : fromUrl
   return token
 }
 
@@ -234,6 +235,7 @@ export const api = {
   revealPath: (path: string) => call<null>('reveal_path', { path }),
   listCandidates: () => call<Candidate[]>('list_candidates'),
   listCaches: () => call<Candidate[]>('list_caches'),
+  refreshCaches: () => call<Candidate[]>('refresh_caches'),
   measureSelection: (paths: string[]) => call<SelectionSize>('measure_selection', { paths }),
   listRules: () => call<RuleView[]>('list_rules'),
   clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),

@@ -122,3 +122,31 @@ fn worktree_cli_removes_an_integrated_worktree_and_refuses_one_not_pushed() {
     );
     assert!(wip_kept);
 }
+
+#[test]
+fn worktree_cli_json_failure_prints_one_document_and_exits_non_zero() {
+    let (dir, work) = setup("json-fail");
+    let wip = work.join("wip");
+    let out = dclean(
+        &dir,
+        &[
+            "worktrees",
+            work.to_str().unwrap(),
+            "--remove",
+            wip.to_str().unwrap(),
+            "--yes",
+            "--json",
+        ],
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!out.status.success());
+    let document: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "stdout is not one JSON document: {e}\n{}",
+            text(&out.stdout)
+        )
+    });
+    assert!(document["schema_version"].is_number());
+    assert_eq!(document["results"][0]["ok"], false);
+}

@@ -38,12 +38,7 @@ impl Model {
             McpSwitch::AllowTrash if config.allow_trash => config.allow_trash = false,
             McpSwitch::AllowTrash => {
                 config.allow_trash = true;
-                self.confirm = Some(Confirm {
-                    pending: Pending::AllowTrash(config),
-                    bytes: 0,
-                    typed: String::new(),
-                    size: None,
-                });
+                self.confirm = Some(Confirm::new(Pending::AllowTrash(config), 0));
                 return Vec::new();
             }
         }

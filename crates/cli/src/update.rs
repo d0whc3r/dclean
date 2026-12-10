@@ -1,8 +1,8 @@
 //! `dclean update`: replace this binary with the CLI of the latest GitHub release.
 
-use std::fs;
+use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::process;
 
@@ -33,12 +33,7 @@ pub struct UpdateArgs {
 
 pub fn run(args: UpdateArgs) -> Result<()> {
     let current = Version::parse(env!("CARGO_PKG_VERSION"))?;
-    // GitHub answers /releases/latest with a redirect to /releases/tag/<tag>; the agent stops there.
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .build()
-        .into();
-    let tag = latest_tag(&agent)?;
+    let tag = latest_tag()?;
     let latest = tag_version(&tag)?;
     if latest <= current {
         println_clean!("dclean {current} is the latest version.");
@@ -50,12 +45,18 @@ pub fn run(args: UpdateArgs) -> Result<()> {
         );
         return Ok(());
     }
-    install(&agent, &tag)?;
+    install(&ureq::Agent::new_with_defaults(), &tag)?;
     println_clean!("Updated dclean from {current} to {latest}.");
     Ok(())
 }
 
-fn latest_tag(agent: &ureq::Agent) -> Result<String> {
+fn latest_tag() -> Result<String> {
+    // GitHub answers /releases/latest with a redirect to /releases/tag/<tag>; this agent stops
+    // there. The downloads use an agent that follows redirects: GitHub serves the assets from a CDN.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .build()
+        .into();
     let url = format!("https://github.com/{REPO}/releases/latest");
     let response = agent
         .get(&url)
@@ -87,7 +88,12 @@ fn tag_version(tag: &str) -> Result<Version> {
 
 fn install(agent: &ureq::Agent, tag: &str) -> Result<()> {
     let work = std::env::temp_dir().join(format!("dclean-update-{}", process::id()));
-    fs::create_dir_all(&work)?;
+    // Private and new: another user must not swap the archive between the check and the extraction.
+    // `create` fails on an existing path, a planted symlink included.
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&work)
+        .with_context(|| format!("cannot create {}", work.display()))?;
     let result = download_and_replace(agent, tag, &work);
     if let Err(e) = fs::remove_dir_all(&work) {
         eprintln_clean!("dclean: cannot remove {}: {e}", work.display());

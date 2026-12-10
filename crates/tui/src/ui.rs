@@ -1221,7 +1221,12 @@ fn render_jobs(frame: &mut Frame, m: &Model, area: Rect) {
         " Jobs (J) "
     });
     let height = block.inner(area).height;
-    let start = offset(m.job_selected, height);
+    // Without focus the panel follows the newest jobs; with focus it follows the selection.
+    let start = if m.jobs_focus {
+        offset(m.job_selected, height)
+    } else {
+        m.jobs.len().saturating_sub(usize::from(height))
+    };
     let lines: Vec<Line> = m
         .jobs
         .iter()
@@ -1289,31 +1294,20 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
                 Line::from("[y] quit   [n] stay").bold(),
             ],
         ),
-        // The TUI asks no uninstall; it goes to the Trash too.
+        // An uninstall moves its items to the Trash.
         Pending::Jobs(
             JobAction::Trash | JobAction::Uninstall | JobAction::Duplicate | JobAction::Entry,
             paths,
         ) => (
             " Move to Trash ",
-            vec![Line::from(format!(
-                "Move {} to the Trash?",
-                items(paths.len())
-            ))]
-            .into_iter()
-            .chain(size_lines(c))
-            .chain([Line::from(""), Line::from("[y] yes   [n] no").bold()])
-            .collect(),
+            ask_lines(format!("Move {} to the Trash?", items(paths.len())), c),
         ),
         Pending::Jobs(JobAction::Command, paths) => (
             " Run clean command ",
-            vec![Line::from(format!(
-                "Run the clean command of {}?",
-                items(paths.len())
-            ))]
-            .into_iter()
-            .chain(size_lines(c))
-            .chain([Line::from(""), Line::from("[y] yes   [n] no").bold()])
-            .collect(),
+            ask_lines(
+                format!("Run the clean command of {}?", items(paths.len())),
+                c,
+            ),
         ),
         Pending::MixedJobs(requests) => {
             let cmds = requests
@@ -1323,13 +1317,10 @@ fn render_confirm(frame: &mut Frame, m: &Model, area: Rect) {
             let trashed = requests.len() - cmds;
             (
                 " Clean selection ",
-                vec![Line::from(format!(
-                    "Run {cmds} clean command(s) and move {trashed} to Trash?"
-                ))]
-                .into_iter()
-                .chain(size_lines(c))
-                .chain([Line::from(""), Line::from("[y] yes   [n] no").bold()])
-                .collect(),
+                ask_lines(
+                    format!("Run {cmds} clean command(s) and move {trashed} to Trash?"),
+                    c,
+                ),
             )
         }
         Pending::EmptyTrash { items: count } => (
@@ -1427,6 +1418,14 @@ fn reclaim(c: &Candidate) -> String {
         "{:>11}",
         format!("{tilde}{}", format_size(c.reclaimable_bytes))
     )
+}
+
+/// The lines of a yes or no question about a cleanup: the question, the sizes, and the keys.
+fn ask_lines(question: String, c: &Confirm) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(question)];
+    lines.extend(size_lines(c));
+    lines.extend([Line::from(""), Line::from("[y] yes   [n] no").bold()]);
+    lines
 }
 
 /// The disk, logical, and reclaimable bytes of a cleanup confirmation, with the reason of each
@@ -1931,6 +1930,22 @@ mod tests {
                 "expected the disk meter and {hint:?} in the status bar for {tab:?}, got: {footer}"
             );
         }
+    }
+
+    #[test]
+    fn the_jobs_panel_shows_the_newest_jobs_until_it_has_the_focus() {
+        let mut m = full();
+        for id in 3..=8 {
+            let mut j = job(id, JobState::Done);
+            j.path = format!("/home/u/code/p{id}/node_modules");
+            m.update(Action::App(dclean_app::Event::JobUpdated(j)));
+        }
+        let text = draw(&mut m, 100, 30);
+        assert!(text.contains("/p8/node_modules"), "{text}");
+        assert!(!text.contains("/p3/node_modules"), "{text}");
+        m.update(Action::Jobs);
+        let text = draw(&mut m, 100, 30);
+        assert!(text.contains("/p3/node_modules"), "{text}");
     }
 
     #[test]

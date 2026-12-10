@@ -1,6 +1,6 @@
 import type { RuleView } from '@dclean/api'
 import type { OnChangeFn, RowSelectionState } from '@tanstack/react-table'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 import { DataTable } from '@/components/data-table/DataTable'
 import { TableToolbar } from '@/components/data-table/TableToolbar'
@@ -8,7 +8,7 @@ import { useDataTable } from '@/components/data-table/useDataTable'
 
 import { useSetRuleEnabled } from './rule-actions'
 import { ruleColumns } from './rule-columns'
-import type { OnEdit } from './RuleActions'
+import { RemoveDialog, type OnEdit } from './RuleActions'
 
 const PINNING = { start: ['select', 'enabled'], end: ['actions'] }
 
@@ -43,8 +43,9 @@ export function RuleTable({
 }: Selection & Filters & { rules: RuleView[]; onEdit: OnEdit }) {
   'use no memo'
   const { mutate } = useSetRuleEnabled()
+  const [removing, setRemoving] = useState<RuleView | null>(null)
   const columns = useMemo(
-    () => ruleColumns((id, enabled) => mutate({ id, enabled }), onEdit, onDetails),
+    () => ruleColumns((id, enabled) => mutate({ id, enabled }), onEdit, onDetails, setRemoving),
     [mutate, onEdit, onDetails],
   )
   const model = useDataTable({
@@ -66,6 +67,7 @@ export function RuleTable({
         {filters}
       </TableToolbar>
       <DataTable label="Rules" model={model} rowHeight={44} />
+      {removing !== null && <RemoveDialog rule={removing} onClose={() => setRemoving(null)} />}
     </div>
   )
 }

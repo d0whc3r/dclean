@@ -37,12 +37,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10)
-    })
-  })
+/** Waits inside `act` until `check` passes: a fixed sleep loses the race on a busy machine. */
+async function until(check: () => void) {
+  await act(() => vi.waitFor(check))
 }
 
 function button(name: string): HTMLButtonElement {
@@ -74,7 +71,12 @@ async function open(onScan: (root: string | null) => void) {
     )
   })
   act(() => button('/w/now').click())
-  await settle()
+  await until(() => {
+    const text = document.body.textContent
+    expect(text.includes('No saved folders.') || document.querySelector('li button') !== null).toBe(
+      true,
+    )
+  })
 }
 
 function type(value: string) {
@@ -112,14 +114,16 @@ it('saves the typed folder and removes a missing root', async () => {
 
   type('/w/new')
   act(() => button('Save this folder').click())
-  await settle()
-  expect(saved.roots.map((r) => r.path)).toEqual(['/Volumes/Gone', '/w/new'])
-  expect(button('/w/new').disabled).toBe(false)
+  await until(() => {
+    expect(saved.roots.map((r) => r.path)).toEqual(['/Volumes/Gone', '/w/new'])
+    expect(button('/w/new').disabled).toBe(false)
+  })
 
   act(() => button('Remove /Volumes/Gone from the saved folders').click())
-  await settle()
-  expect(saved.roots.map((r) => r.path)).toEqual(['/w/new'])
-  expect(document.body.textContent).not.toContain('/Volumes/Gone')
+  await until(() => {
+    expect(saved.roots.map((r) => r.path)).toEqual(['/w/new'])
+    expect(document.body.textContent).not.toContain('/Volumes/Gone')
+  })
 })
 
 it('still scans a typed path', async () => {
@@ -140,8 +144,11 @@ it('shows a refused save and keeps the list', async () => {
 
   type('/w/x/')
   act(() => button('Save this folder').click())
-  await settle()
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe('/w/x is already a saved root')
+  await until(() =>
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      '/w/x is already a saved root',
+    ),
+  )
   expect(saved.roots.map((r) => r.path)).toEqual(['/w/x'])
   expect(document.querySelectorAll('li button[aria-label^="Remove"]')).toHaveLength(1)
 })

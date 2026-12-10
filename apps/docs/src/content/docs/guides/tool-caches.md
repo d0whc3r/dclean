@@ -10,7 +10,7 @@ Global rules point to the caches of your tools in your home folder, such as `~/.
 ## See the caches
 
 - In the terminal, run `dclean caches`.
-- In the UI, open the **Tool caches** tab.
+- In the UI, open the **Tool caches** tab. dclean keeps the sizes of its last measure: click **Refresh** to measure the caches again, for example after you removed a few items.
 
 The [rule format page](/dclean/reference/rules/#built-in-rules) lists every built-in cache rule.
 
