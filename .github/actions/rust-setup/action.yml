@@ -1,5 +1,5 @@
 name: Rust setup
-description: pnpm, the Rust toolchain, the linker, and the build cache of a Quality Rust job.
+description: pnpm, the Rust toolchain, the linker, and the build cache of the Quality job.
 
 inputs:
   cache-key:

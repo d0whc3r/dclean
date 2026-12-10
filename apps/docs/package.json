@@ -6,7 +6,6 @@
   "scripts": {
     "build": "astro build",
     "dev": "astro dev",
-    "linkcheck": "astro build",
     "postinstall": "astro sync",
     "preview": "astro preview",
     "screenshots": "playwright test"
