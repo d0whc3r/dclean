@@ -29,6 +29,8 @@ async function layout(page: Page) {
 }
 
 test('a table grows to the bottom of the window, and keeps a minimum height', async ({ page }) => {
+  // The Rules page needs more than 900 px above the minimum table, so the table has room to grow.
+  await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('link', { name: /^Rules/u }).click()
   await expect(page.getByRole('table', { name: 'Rules' })).toBeVisible()
 

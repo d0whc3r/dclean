@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve as resolvePath } from 'node:path'
@@ -101,11 +101,46 @@ export function makeWorkspace(scanRoot = '~/projects'): Workspace {
   writeApp(join(root, 'home'))
   const config = join(root, 'config/dclean')
   mkdirSync(join(config, 'rules.d'), { recursive: true })
-  writeFileSync(join(config, 'config.toml'), `[scan]\nroots = ["${scanRoot}"]\n`)
+  writeFileSync(
+    join(config, 'config.toml'),
+    `[scan]\nroots = ["${scanRoot}"]\n\n[rules]\ndisabled = ${JSON.stringify(hostRules(root))}\n`,
+  )
   for (const [file, text] of Object.entries(RULES)) {
     writeFileSync(join(config, 'rules.d', file), text)
   }
   return { root, projects, dupes }
+}
+
+/**
+ * The built-in rules with an absolute path, such as `/var/log/journal`: they find the caches of
+ * the host, so each machine would show other rows. The workspace switches them off.
+ */
+function hostRules(root: string): string[] {
+  const out = execFileSync(BIN, ['rules', '--json'], {
+    env: { ...process.env, HOME: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'config') },
+  })
+  const body: unknown = JSON.parse(out.toString())
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !('rules' in body) ||
+    !Array.isArray(body.rules)
+  ) {
+    throw new Error(`dclean rules --json has no rules: ${out.toString().slice(0, 200)}`)
+  }
+  return body.rules.flatMap(hostRuleId)
+}
+
+/** The id of `rule` when it is a built-in rule with an absolute path. */
+function hostRuleId(rule: unknown): string[] {
+  if (typeof rule !== 'object' || rule === null || !('id' in rule) || !('paths' in rule)) {
+    return []
+  }
+  const absolute =
+    Array.isArray(rule.paths) &&
+    rule.paths.some((path: unknown) => typeof path === 'string' && path.startsWith('/'))
+  const builtin = 'origin' in rule && rule.origin === 'builtin'
+  return builtin && absolute && typeof rule.id === 'string' ? [rule.id] : []
 }
 
 function write(path: string, text: string) {
@@ -113,24 +148,32 @@ function write(path: string, text: string) {
   writeFileSync(path, text)
 }
 
-/** The app "Fixture App": a bundle in `~/Applications` on macOS, a desktop entry on Linux. */
+/**
+ * The apps "Fixture App" and one with a long name, such as a Linux package that names its build
+ * options: a bundle in `~/Applications` on macOS, a desktop entry on Linux.
+ */
 function writeApp(home: string) {
-  if (process.platform === 'darwin') {
-    write(
-      join(home, 'Applications/Fixture App.app/Contents/Info.plist'),
-      `<?xml version="1.0" encoding="UTF-8"?>
+  for (const [id, name] of [
+    ['Fixture', 'Fixture App'],
+    ['LongName', 'Fixture Imaging Suite (color depth=q16, high dynamic range)'],
+  ]) {
+    if (process.platform === 'darwin') {
+      write(
+        join(home, `Applications/${name}.app/Contents/Info.plist`),
+        `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.example.Fixture</string>
-<key>CFBundleName</key><string>Fixture App</string>
+<key>CFBundleIdentifier</key><string>com.example.${id}</string>
+<key>CFBundleName</key><string>${name}</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
 </dict></plist>`,
-    )
-    write(join(home, 'Library/Caches/com.example.Fixture/cache.bin'), 'x'.repeat(4096))
-  } else {
-    write(
-      join(home, '.local/share/applications/fixture-app.desktop'),
-      '[Desktop Entry]\nType=Application\nName=Fixture App\nExec=fixture-app\n',
-    )
+      )
+      write(join(home, `Library/Caches/com.example.${id}/cache.bin`), 'x'.repeat(4096))
+    } else {
+      write(
+        join(home, `.local/share/applications/${id.toLowerCase()}.desktop`),
+        `[Desktop Entry]\nType=Application\nName=${name}\nExec=${id.toLowerCase()}\n`,
+      )
+    }
   }
 }
 

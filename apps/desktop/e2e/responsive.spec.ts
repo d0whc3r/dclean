@@ -22,7 +22,7 @@ const SECTIONS: { path: string; ready: Ready }[] = [
   { path: '/history', ready: ['table', 'Cleanups'] },
   { path: '/analysis', ready: ['heading', 'Analysis'] },
   { path: '/duplicates', ready: ['heading', 'Duplicates'] },
-  { path: '/mcp', ready: ['heading', 'Recent calls'] },
+  { path: '/mcp', ready: ['heading', 'No MCP call yet'] },
 ]
 
 const WIDTHS = [1440, 1024, 760] as const
@@ -130,7 +130,8 @@ test('at 760 px, Cleanup shows cards, and a card opens the inspector as a drawer
   await page.getByRole('button', { name: /^Sections/u }).click()
   await page.getByRole('link', { name: /^Cleanup/u }).click()
   const table = page.getByRole('table', { name: 'Cleanable folders' })
-  await expect(table.getByRole('columnheader', { name: 'Rule', exact: true })).toHaveCount(0)
+  // The columns fold into each card; their sort buttons stay on a second header line.
+  await expect(table).toHaveAttribute('data-layout', 'cards')
   const card = table.getByRole('row').filter({ hasText: /\/web\/node_modules/u })
   await expect(card).toContainText('RuleNode.js')
   await expect(card).toContainText('SafetySafe')
@@ -182,7 +183,7 @@ for (const width of WIDTHS) {
     server,
   }) => {
     await page.setViewportSize({ width, height: 900 })
-    await open(page, server.url, '/mcp', ['heading', 'Recent calls'])
+    await open(page, server.url, '/mcp', ['heading', 'No MCP call yet'])
     await expect(page.locator('pre').first()).toBeVisible()
     const clipped = await page.evaluate(`[...document.querySelectorAll('pre')].filter((pre) => {
       const card = pre.closest('[data-slot="card"]').getBoundingClientRect()

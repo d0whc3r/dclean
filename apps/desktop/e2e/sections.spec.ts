@@ -60,7 +60,7 @@ test('a new rule is saved to rules.d, and its switch turns it off', async ({ pag
   await toggle.click()
   await expect(toggle).not.toBeChecked()
   const config = join(ws.root, 'config/dclean/config.toml')
-  await expect.poll(() => read(config)).toMatch(/disabled = \[\s*"zig"/u)
+  await expect.poll(() => read(config)).toMatch(/disabled = \[[^\]]*"zig"/u)
 })
 
 test('the uninstall plan of an app asks before it moves anything', async ({ page }) => {
