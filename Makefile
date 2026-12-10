@@ -90,7 +90,7 @@ test: test-js test-rust ## Run the frontend and Rust tests
 test-js: ## Run the frontend tests
 	pnpm run test
 test-rust: ## Run the locked Rust workspace tests
-	cargo test --locked --workspace
+	cargo test --locked --workspace --no-fail-fast
 e2e: ## Build the UI and the CLI, then run the Playwright journeys against `dclean web`
 	pnpm run e2e
 
