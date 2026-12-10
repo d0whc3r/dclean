@@ -64,7 +64,9 @@ pub fn request(config_dir: &Path, req: &GuiRequest) -> Result<GuiResponse, AppEr
     let path = socket_path(config_dir);
     let at = |e: std::io::Error| AppError::new(format!("{}: {e}", path.display()));
     let stream = UnixStream::connect(&path).map_err(at)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(at)?;
     let mut line = serde_json::to_string(req)?;
     line.push('\n');
     (&stream).write_all(line.as_bytes()).map_err(at)?;
