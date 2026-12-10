@@ -24,6 +24,7 @@ use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyEvent, KeyEventKind,
 };
 use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
 use ratatui::{DefaultTerminal, Frame};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
@@ -369,7 +370,9 @@ fn edit_rule(
     }
     ratatui::restore();
     let edited = edit_in_editor(&before, &id);
-    *terminal = ratatui::init();
+    // Not `ratatui::init`: it adds a panic hook on each call, and `run` already added one.
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen)?;
     if input.mouse {
         execute!(stdout(), EnableMouseCapture)?;
     }
