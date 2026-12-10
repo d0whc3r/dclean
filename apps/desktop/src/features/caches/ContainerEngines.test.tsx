@@ -103,6 +103,7 @@ const COLUMNS = cacheColumns({
   onTrash: () => {},
   onRun: () => {},
   onExplore: () => {},
+  onRemoveItems: () => {},
 })
 
 /** The rows of the Tool caches table with its real columns, without the virtual scroll. */

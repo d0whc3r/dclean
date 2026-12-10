@@ -82,7 +82,8 @@ export function RemoveItemDialog({
         }
       }}
     >
-      <AlertDialogContent className="max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto_auto] data-[size=default]:sm:max-w-2xl">
+      {/* The top stays in place, so a checked row that adds a line below does not move the boxes. */}
+      <AlertDialogContent className="top-[5vh] max-h-[90vh] translate-y-0 grid-rows-[auto_minmax(0,1fr)_auto_auto] data-[size=default]:sm:max-w-2xl">
         {all == null ? (
           <>
             <AlertDialogHeader>

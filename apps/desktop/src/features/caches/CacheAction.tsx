@@ -1,29 +1,28 @@
 import type { Candidate } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { ListX, SquareTerminal, Trash2 } from 'lucide-react'
-import { useState } from 'react'
 
 import { usePathJob } from '@/lib/job-queries'
 
 import type { CacheActions } from './cache-columns'
 import { CacheMenu } from './CacheMenu'
 import { engineOf } from './engine'
-import { RemoveItemDialog } from './RemoveItemDialog'
 
 /**
  * The actions of a cache row: Run for its official clean command, else Trash for a folder that
  * dclean may clean, else "Remove one…" when the rule lists its items, and a menu of basic
- * actions. It waits while a job of the cache runs.
+ * actions. It waits while a job of the cache runs. The table owns the "Remove one…" dialog: a
+ * virtual row leaves the DOM when the caches sort again, and the dialog must outlive it.
  */
 export function CacheAction({
   cache,
   onTrash,
   onRun,
   onExplore,
+  onRemoveItems,
   ...props
 }: { cache: Candidate } & CacheActions) {
   const { active } = usePathJob(cache.path)
-  const [removing, setRemoving] = useState(false)
   const busy = props.busy || active
   // A report-only match is never cleaned, and a container engine is no folder.
   const trash = cache.clean_cmd == null && !cache.report_only && engineOf(cache) === null
@@ -56,7 +55,7 @@ export function CacheAction({
         </Button>
       )}
       {removable && !main && (
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => setRemoving(true)}>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => onRemoveItems(cache)}>
           <ListX aria-hidden="true" />
           Remove one…
         </Button>
@@ -64,11 +63,8 @@ export function CacheAction({
       <CacheMenu
         cache={cache}
         onExplore={onExplore}
-        onRemoveOne={main && removable ? () => setRemoving(true) : null}
+        onRemoveOne={main && removable ? () => onRemoveItems(cache) : null}
       />
-      {removable && (
-        <RemoveItemDialog cache={cache} open={removing} onClose={() => setRemoving(false)} />
-      )}
     </span>
   )
 }

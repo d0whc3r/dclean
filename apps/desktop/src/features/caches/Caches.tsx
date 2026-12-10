@@ -1,19 +1,19 @@
 import { Card } from '@dclean/ui/components/card'
-import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 
 import { LinkedFilter } from '@/components/LinkedFilter'
 import { ViewHead } from '@/components/ViewHead'
 import { useStartJobs } from '@/lib/job-queries'
 import { cachesLinkNote, keepsCache } from '@/lib/links'
-import { throwWhenEmpty } from '@/lib/section-queries'
 
-import { CacheTable, CachesPending, NoCaches } from './CacheTable'
-import { cachesQuery } from './queries'
+import { CachesPending, NoCaches } from './CacheStates'
+import { CacheTable } from './CacheTable'
+import { useCaches, useRefreshCaches } from './queries'
 
 /** The global caches of package managers and build tools, outside the projects. */
 export function Caches() {
-  const caches = useQuery({ ...cachesQuery, throwOnError: throwWhenEmpty })
+  const caches = useCaches()
+  const refresh = useRefreshCaches()
   const start = useStartJobs()
   const search = useSearch({ from: '/caches' })
   const navigate = useNavigate({ from: '/caches' })
@@ -40,6 +40,8 @@ export function Caches() {
             onTrash={(path) => start.mutate([{ path, action: 'trash' }])}
             onRun={(path) => start.mutate([{ path, action: 'command' }])}
             onExplore={(path) => void navigate({ to: '/explorer', search: { path } })}
+            refreshing={refresh.isPending}
+            onRefresh={() => refresh.mutate()}
           />
         )}
       </Card>
