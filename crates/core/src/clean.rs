@@ -661,4 +661,81 @@ mod tests {
         assert!(matches!(replaced, Err(Error::Changed(_))) && kept);
         assert!(deleted.is_ok() && gone);
     }
+
+    #[test]
+    fn verify_refuses_a_symlink_even_with_its_own_dev_and_ino() {
+        let dir = std::env::temp_dir().join(format!("dclean-verify-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let meta = fs::symlink_metadata(dir.join("link")).unwrap();
+        let mut c = Candidate::new(dir.join("link"), 0, &rule("npm-cache"), None).unwrap();
+        (c.dev, c.ino) = (meta.dev(), meta.ino());
+
+        let result = clean(&c, Method::Delete);
+        let kept = dir.join("real").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(matches!(result, Err(Error::Changed(_))));
+        assert!(kept);
+    }
+
+    #[test]
+    fn cleanable_bytes_is_the_size_unless_the_rule_only_reports() {
+        let dir = std::env::temp_dir().join(format!("dclean-cleanable-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut c = Candidate::new(dir.clone(), 4096, &rule("npm-cache"), None).unwrap();
+        assert_eq!(c.cleanable_bytes(), 4096);
+        c.report_only = true;
+        assert_eq!(c.cleanable_bytes(), 0);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn clean_cmd_comes_from_the_rule_or_the_worktree_prune() {
+        let dir = std::env::temp_dir().join(format!("dclean-cmd-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut r = rule("npm-cache");
+        r.clean_cmd = Some("npm cache clean --force".into());
+        let mut c = Candidate::new(dir.clone(), 4096, &r, None).unwrap();
+        assert_eq!(
+            c.clean_cmd(Some(&r)).as_deref(),
+            Some("npm cache clean --force")
+        );
+        assert_eq!(c.clean_cmd(None), None);
+        c.rule_id = PRUNABLE_RULE.into();
+        assert_eq!(c.clean_cmd(None), Some(worktree::prune_text(&dir)));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn clean_command_runs_in_the_project_folder_or_home_and_prunes_only_worktree_entries() {
+        let dir = std::env::temp_dir().join(format!("dclean-cwd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("app/node_modules")).unwrap();
+        let mut project = rule("node");
+        project.clean_cmd = Some("true".into());
+        project.min_size = 0;
+        let c = Candidate::new(dir.join("app/node_modules"), 0, &project, None).unwrap();
+        let (command, text) = clean_cmd_command(&c, &project).unwrap();
+        assert_eq!(command.get_current_dir(), Some(dir.join("app").as_path()));
+        assert_eq!(text, "true");
+
+        let mut global = rule("npm-cache");
+        global.clean_cmd = Some("true".into());
+        let c = Candidate::new(dir.clone(), 0, &global, None).unwrap();
+        let (command, _) = clean_cmd_command(&c, &global).unwrap();
+        assert_eq!(
+            command.get_current_dir(),
+            Some(crate::expand_home("~").as_path())
+        );
+
+        // The rule of a prunable entry goes through the worktree check, not through `sh`.
+        let mut prunable = rule(PRUNABLE_RULE);
+        prunable.min_size = 0;
+        let c = Candidate::new(dir.clone(), 0, &prunable, None).unwrap();
+        let err = clean_cmd_command(&c, &prunable).unwrap_err();
+        assert!(err.to_string().contains("not a worktree entry"), "{err}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
