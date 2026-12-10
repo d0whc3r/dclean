@@ -3,7 +3,7 @@ import type { McpCall } from '@dclean/api'
 import type { DataColumn } from '@/components/data-table/features'
 import { formatBytes } from '@/lib/format'
 
-import { formatTime } from './mcp-data'
+import { callResult, formatTime } from './mcp-data'
 
 export const COLUMNS: DataColumn<McpCall>[] = [
   {
@@ -54,7 +54,7 @@ export const COLUMNS: DataColumn<McpCall>[] = [
     size: 224,
     minSize: 112,
     maxSize: 400,
-    accessorFn: (call) => (call.ok ? 'Succeeded' : `Failed: ${call.error ?? ''}`),
+    accessorFn: callResult,
     sortFn: 'text',
     enableGlobalFilter: true,
     cell: ({ row }) =>
@@ -62,7 +62,7 @@ export const COLUMNS: DataColumn<McpCall>[] = [
         'Succeeded'
       ) : (
         <span className="truncate text-destructive" title={row.original.error ?? undefined}>
-          Failed: {row.original.error}
+          {callResult(row.original)}
         </span>
       ),
   },
