@@ -32,7 +32,7 @@ jobs:
       - name: Open the release pull request, or tag the merged release
         id: release
         # A third-party action runs with write access, so pin it to a commit.
-        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
 
   # release-please writes the version into Cargo.toml but not into Cargo.lock, which the builds use
   # with --locked. This job adds the matching Cargo.lock to the release PR.
