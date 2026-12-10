@@ -516,6 +516,23 @@ mod tests {
     }
 
     #[test]
+    fn cachedir_tag_replaced_after_the_scan_read_it_is_refused() {
+        let dir = std::env::temp_dir().join(format!("dclean-tag-swap-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let seen = dir.join("seen");
+        let tag = dir.join("CACHEDIR.TAG");
+        fs::write(&seen, b"not a tag").unwrap();
+        fs::write(&tag, CACHEDIR_SIGNATURE).unwrap();
+        // `meta` describes the file that the scan saw; `tag` stands for the file that replaced it.
+        let meta = fs::symlink_metadata(&seen).unwrap();
+
+        let signed = has_cachedir_signature(&tag, &meta);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!signed);
+    }
+
+    #[test]
     fn cachedir_tag_marks_only_a_regular_signed_tag() {
         let dir = std::env::temp_dir().join(format!("dclean-tag-{}", std::process::id()));
         for d in ["good", "bad", "link", "plain"] {
@@ -646,6 +663,8 @@ mod tests {
         )
         .unwrap();
         fs::create_dir_all(dir.join("crate/target/debug")).unwrap();
+        // A sibling folder of the marker that no rule names stays a plain folder.
+        fs::create_dir_all(dir.join("crate/src")).unwrap();
         fs::write(dir.join("crate/Cargo.toml"), "").unwrap();
         fs::write(dir.join("crate/target/CACHEDIR.TAG"), &tag).unwrap();
         fs::create_dir_all(dir.join("tool/cache/inner")).unwrap();
@@ -757,5 +776,202 @@ mod tests {
 
         assert!(hits.load(Ordering::Relaxed) >= 1);
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dclean-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn unreadable_reasons_follow_the_error_kind() {
+        use std::io::{Error, ErrorKind};
+        let reason = |kind| UnreadableReason::of(&Error::from(kind));
+        assert_eq!(
+            reason(ErrorKind::PermissionDenied),
+            UnreadableReason::Denied
+        );
+        assert_eq!(reason(ErrorKind::NotFound), UnreadableReason::Missing);
+        assert_eq!(reason(ErrorKind::TimedOut), UnreadableReason::Error);
+        let texts = [
+            UnreadableReason::Denied.text(),
+            UnreadableReason::Missing.text(),
+            UnreadableReason::Error.text(),
+        ];
+        assert_eq!(
+            texts,
+            ["permission denied", "gone during the scan", "read error"]
+        );
+    }
+
+    #[test]
+    fn throttle_lets_one_report_through_per_period() {
+        let throttle = Throttle::new();
+        assert!(throttle.due(), "the first report is due at once");
+        assert!(!throttle.due(), "the next one waits for the period");
+        std::thread::sleep(std::time::Duration::from_millis(REPORT_EVERY_MS + 20));
+        assert!(throttle.due());
+    }
+
+    #[test]
+    fn scan_keeps_the_arena_consistent_and_counts_a_hardlink_once() {
+        let dir = tmp("arena");
+        fs::create_dir_all(dir.join("a/b")).unwrap();
+        fs::create_dir_all(dir.join("c")).unwrap();
+        fs::write(dir.join("a/b/big"), vec![1u8; 64 * 1024]).unwrap();
+        fs::hard_link(dir.join("a/b/big"), dir.join("c/link")).unwrap();
+        fs::write(dir.join("a/f"), b"x").unwrap();
+        let tree = scan(&dir).unwrap();
+        let disk = |p: &str| fs::symlink_metadata(dir.join(p)).unwrap().blocks() * 512;
+        let (big, f) = (disk("a/b/big"), disk("a/f"));
+        let dirs = |names: &[&str]| -> u64 { names.iter().map(|p| disk(p)).sum() };
+        let all = tree.nodes[0].size;
+        let tree_dirs = dirs(&["", "a", "a/b", "c"]);
+        fs::remove_dir_all(&dir).unwrap();
+
+        // The pair of links costs its blocks once, whichever link the scan reaches first.
+        assert_eq!(all, tree_dirs + big + f);
+        assert_eq!(tree.nodes[0].descendants as usize, tree.nodes.len() - 1);
+        for (i, node) in tree.nodes.iter().enumerate().skip(1) {
+            let parent = &tree.nodes[node.parent as usize];
+            assert!(parent.is_dir && (node.parent as usize) < i);
+            assert!(i <= (node.parent + parent.descendants) as usize);
+            // A folder holds its children (its own blocks are 0 on APFS).
+            if node.is_dir {
+                let kids: u64 = tree
+                    .children(i as u32)
+                    .map(|c| tree.nodes[c as usize].size)
+                    .sum();
+                assert!(node.size >= kids);
+            }
+        }
+        let name_at = |p: &str| {
+            let at = tree
+                .nodes
+                .iter()
+                .position(|n| &*n.name == p)
+                .unwrap_or_else(|| panic!("{p}"));
+            tree.path(at as u32)
+        };
+        assert_eq!(name_at("b"), dir.join("a/b"));
+        assert_eq!(tree.path(0), dir);
+    }
+
+    #[test]
+    fn scan_does_not_follow_a_symlink_to_a_folder() {
+        let outside = tmp("sym-outside");
+        fs::write(outside.join("huge"), vec![1u8; 256 * 1024]).unwrap();
+        let dir = tmp("sym-root");
+        std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+        let tree = scan(&dir).unwrap();
+        let link_size = fs::symlink_metadata(dir.join("link")).unwrap().blocks() * 512;
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+
+        let link = tree.nodes.iter().find(|n| &*n.name == "link").unwrap();
+        assert!(!link.is_dir);
+        assert_eq!(link.size, link_size);
+        assert_eq!(tree.nodes.len(), 2, "nothing below the link is read");
+    }
+
+    #[test]
+    fn scan_keeps_only_a_sample_of_the_unreadable_entries() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp("unreadable-cap");
+        let many = dir.join("many");
+        fs::create_dir_all(&many).unwrap();
+        for i in 0..UNREADABLE_SAMPLE + 10 {
+            fs::write(many.join(format!("f{i}")), b"x").unwrap();
+        }
+        if fs::metadata(&dir).unwrap().uid() == 0 {
+            fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        fs::set_permissions(&many, fs::Permissions::from_mode(0o444)).unwrap();
+        let tree = scan(&dir);
+        fs::set_permissions(&many, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let tree = tree.unwrap();
+        assert_eq!(tree.errors, (UNREADABLE_SAMPLE + 10) as u64);
+        assert_eq!(tree.unreadable.len(), UNREADABLE_SAMPLE);
+    }
+
+    #[test]
+    fn the_last_progress_report_holds_the_totals_of_the_walk() {
+        let dir = tmp("totals");
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(dir.join("a/f"), vec![1u8; 8192]).unwrap();
+        fs::write(dir.join("g"), b"x").unwrap();
+        let last = Mutex::new((0, 0, 0));
+        let tree = scan_with(
+            &dir,
+            &AtomicBool::new(false),
+            &|entries, bytes, errors, _| *last.lock().unwrap() = (entries, bytes, errors),
+            &[],
+            &|_, _, _, _| {},
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let (entries, bytes, errors) = last.into_inner().unwrap();
+        assert_eq!(entries, tree.nodes.len() as u64);
+        assert_eq!(bytes, tree.nodes[0].size);
+        assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn progress_reports_during_the_walk_and_not_only_at_the_end() {
+        let dir = tmp("progress");
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(dir.join("a/f"), b"x").unwrap();
+        let reports = AtomicU64::new(0);
+        scan_with(
+            &dir,
+            &AtomicBool::new(false),
+            &|_, _, _, _| {
+                reports.fetch_add(1, Ordering::Relaxed);
+            },
+            &[],
+            &|_, _, _, _| {},
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        // The throttle lets the first report through at once; the last one holds the totals.
+        assert!(reports.into_inner() >= 2);
+    }
+
+    #[test]
+    fn children_lists_the_direct_entries_only() {
+        let dir = tmp("children");
+        fs::create_dir_all(dir.join("a/deep")).unwrap();
+        fs::write(dir.join("a/deep/f"), b"x").unwrap();
+        fs::write(dir.join("a/g"), b"x").unwrap();
+        fs::write(dir.join("z"), b"x").unwrap();
+        let tree = scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let names = |i: u32| {
+            let mut v: Vec<_> = tree
+                .children(i)
+                .map(|c| tree.nodes[c as usize].name.to_string())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(names(0), ["a", "z"]);
+        let a = tree
+            .children(0)
+            .find(|&c| &*tree.nodes[c as usize].name == "a")
+            .unwrap();
+        assert_eq!(names(a), ["deep", "g"]);
+        let z = tree
+            .children(0)
+            .find(|&c| &*tree.nodes[c as usize].name == "z")
+            .unwrap();
+        assert_eq!(names(z), Vec::<String>::new());
     }
 }
