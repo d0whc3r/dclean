@@ -349,12 +349,12 @@ mod tests {
     #[test]
     fn protected_manager_refuses_aliases_duplicates_and_overlaps() {
         let home = expand_home("~").display().to_string();
-        let (dir, app) = setup("check", &["/p", "~/work"], &["/q"]);
+        let (dir, app) = setup("check", &["/p", "~/dclean-no-such-folder"], &["/q"]);
         let e = epoch(&app);
         let refuse = |to: Exclusion| app.edit_exclusion(None, Some(&to), e).unwrap_err().message;
         let duplicate = refuse(entry("/p/", Protect));
         let other_list = refuse(entry("/q", Protect));
-        let alias = refuse(entry(&format!("{home}/work"), Ignore));
+        let alias = refuse(entry(&format!("{home}/dclean-no-such-folder"), Ignore));
         let child = refuse(entry("/p/sub", Ignore));
         let parent = refuse(entry("/", Protect));
         let dotdot = refuse(entry("/q/..", Protect));
@@ -366,7 +366,10 @@ mod tests {
 
         assert!(duplicate.contains("already protected"), "{duplicate}");
         assert!(other_list.contains("already ignored"), "{other_list}");
-        assert!(alias.contains("same folder as ~/work"), "{alias}");
+        assert!(
+            alias.contains("same folder as ~/dclean-no-such-folder"),
+            "{alias}"
+        );
         assert!(child.contains("inside the protected folder /p"), "{child}");
         assert!(parent.contains("absolute folder path"), "{parent}");
         assert!(dotdot.contains("without .."), "{dotdot}");
@@ -374,7 +377,10 @@ mod tests {
         assert!(same.is_ok(), "{same:?}");
         assert_eq!(
             after,
-            (vec!["/p".into(), "~/work".into()], vec!["/q".into()])
+            (
+                vec!["/p".into(), "~/dclean-no-such-folder".into()],
+                vec!["/q".into()]
+            )
         );
     }
 

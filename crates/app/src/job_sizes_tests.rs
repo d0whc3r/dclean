@@ -163,6 +163,8 @@ fn job_sizes_partial_delete_reports_what_it_freed_and_the_reason() {
 
     let job = run(&app, &art, JobAction::Delete);
     let (emptied, total_after) = (art.exists(), total(&app));
+    // The empty folder keeps its own blocks: 0 on APFS, 4 KiB on ext4.
+    let left = measure(&art).disk_bytes;
     std::fs::set_permissions(&proj, std::fs::Permissions::from_mode(0o755)).unwrap();
     let candidates = app.list_candidates().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -177,8 +179,8 @@ fn job_sizes_partial_delete_reports_what_it_freed_and_the_reason() {
         "{job:?}"
     );
     assert!(emptied, "the folder stays");
-    assert_eq!(job.freed_bytes, before);
-    assert_eq!(total_after, total_before - before);
+    assert_eq!(job.freed_bytes, before - left);
+    assert_eq!(total_after, total_before - job.freed_bytes);
     assert!(
         candidates.is_empty(),
         "an empty folder leaves the candidates"

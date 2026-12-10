@@ -533,9 +533,12 @@ mod tests {
 
         let before_plan = app.start_jobs(vec![uninstall(&leftover)]);
         app.plan_uninstall("com.example.fake").unwrap();
-        // The folder is replaced after the plan, so its inode changes.
+        // The folder is replaced after the plan, so its inode changes. The new folder exists
+        // before the old one goes, so ext4 cannot give it the old inode.
+        let new = dir.join("Caches/new");
+        fs::create_dir_all(&new).unwrap();
         fs::remove_dir_all(&leftover).unwrap();
-        fs::create_dir_all(&leftover).unwrap();
+        fs::rename(&new, &leftover).unwrap();
         let started = app.start_jobs(vec![
             uninstall(&leftover),
             uninstall(&leftover.join("data")),

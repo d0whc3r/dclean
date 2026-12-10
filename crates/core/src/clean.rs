@@ -645,8 +645,9 @@ mod tests {
         let found = cache_candidates(&rules, &Config::default(), &Steps::plain());
         let symlink = candidate_at(&dir.join("link.log"), &rules, &Config::default());
         let at = candidate_at(&dir.join("logs.sqlite"), &rules, &Config::default()).unwrap();
-        fs::remove_file(dir.join("logs.sqlite")).unwrap();
-        fs::write(dir.join("logs.sqlite"), "new").unwrap();
+        // The new file exists before the old one goes, so ext4 cannot give it the old inode.
+        fs::write(dir.join("new.tmp"), "new").unwrap();
+        fs::rename(dir.join("new.tmp"), dir.join("logs.sqlite")).unwrap();
         let replaced = clean(&at, Method::Delete);
         let kept = dir.join("logs.sqlite").exists();
         let fresh = candidate_at(&dir.join("logs.sqlite"), &rules, &Config::default()).unwrap();

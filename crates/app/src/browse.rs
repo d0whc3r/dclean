@@ -368,8 +368,10 @@ mod tests {
         let unlisted = entry(&app, &root.join("big"));
         app.list_folder(root.to_str().unwrap()).unwrap();
         // A folder that replaced the listed one, and a symlink, are refused too.
+        // The new folder exists before the old one goes, so ext4 cannot give it the old inode.
+        fs::create_dir(root.join("new")).unwrap();
         fs::remove_dir_all(root.join("big")).unwrap();
-        fs::create_dir(root.join("big")).unwrap();
+        fs::rename(root.join("new"), root.join("big")).unwrap();
         let changed = entry(&app, &root.join("big"));
         std::os::unix::fs::symlink(root.join("big"), root.join("link")).unwrap();
         app.list_folder(root.to_str().unwrap()).unwrap();
