@@ -184,9 +184,11 @@ fn scan_cancel_repro_rescan_leaves_the_old_run_working() {
     while pids(&dir).len() < 2 {
         std::thread::sleep(Duration::from_millis(10));
     }
+    // Only the processes of the first run: the new run can start its own engine CLI.
+    let old = pids(&dir);
     start(&app, &dir);
     next(&rx, phase_start(ScanPhase::Tree));
-    let working: Vec<String> = pids(&dir).into_iter().filter(|p| alive(p)).collect();
+    let working: Vec<String> = old.into_iter().filter(|p| alive(p)).collect();
     next(&rx, scan_end);
     std::fs::remove_dir_all(&dir).unwrap();
 
@@ -298,12 +300,20 @@ fn rescan_in(
     next(rx, phase_start(phase));
     wait_for(running);
     let old = pids(dir);
+    // The channel still holds the progress that the old scan sent before the restart, such as
+    // the measure of a host cache like /var/cache/apt on Linux.
+    let restart = Instant::now();
     start(app, dir);
-    let (_, first) = next(rx, |e| match e {
-        Event::ScanProgress(p) => Some(p.phase),
-        Event::ScanFound(_) => Some(ScanPhase::Tree),
-        _ => None,
-    });
+    let first = loop {
+        let (at, phase) = next(rx, |e| match e {
+            Event::ScanProgress(p) => Some(p.phase),
+            Event::ScanFound(_) => Some(ScanPhase::Tree),
+            _ => None,
+        });
+        if at >= restart {
+            break phase;
+        }
+    };
     let overlap = old.into_iter().filter(|p| alive(p)).collect();
     app.cancel_scan();
     next(rx, scan_end);

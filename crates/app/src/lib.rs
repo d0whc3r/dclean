@@ -1953,7 +1953,14 @@ mod tests {
             ..Config::default()
         };
         let app = crate::test_app(config, dir.join("config"), Arc::new(|_| {}));
-        assert_eq!(app.list_caches().unwrap().len(), 3);
+        // The built-in system rules also find caches of the host, such as /var/cache/apt on Linux.
+        let mine = app.list_caches().unwrap();
+        assert_eq!(
+            mine.iter()
+                .filter(|c| c.rule_id.starts_with("tmp-"))
+                .count(),
+            3
+        );
         let select = |paths: &[&Path]| {
             app.measure_selection(
                 &paths
@@ -3041,7 +3048,8 @@ mod tests {
         };
         let app = crate::test_app(config, dir.join("config"), Arc::new(|_| {}));
         let at = |name: &str| ios.join(name).display().to_string();
-        let listed = app.list_caches().unwrap();
+        let mut listed = app.list_caches().unwrap();
+        listed.retain(|c| c.rule_id == "my-ds");
         let parent = app.add_candidate(&ios.display().to_string());
         let newest = app.clean(&[at("17.10 (21X10)")], Method::Delete);
         let older = app.clean(&[at("16.4 (20E247)")], Method::Delete);

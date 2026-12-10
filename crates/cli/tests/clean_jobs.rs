@@ -216,7 +216,14 @@ fn caches_reports_reclaimable_bytes_in_json_and_text() {
     let value: serde_json::Value = serde_json::from_slice(&json_out.stdout).unwrap();
     assert_eq!(value["schema_version"], 1, "{value}");
     assert!(value["reclaimable_bytes"].as_u64().unwrap() > 0, "{value}");
-    assert_eq!(value["caches"].as_array().unwrap().len(), 1, "{value}");
+    // The built-in system rules also find caches of the host, such as /var/cache/apt on Linux.
+    let mine = value["caches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["path"].as_str().unwrap().ends_with("my-cache"))
+        .count();
+    assert_eq!(mine, 1, "{value}");
 
     assert!(text_out.status.success(), "{}", text(&text_out.stderr));
     assert!(
