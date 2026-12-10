@@ -84,7 +84,7 @@ describe('the columns of every table', () => {
     },
     apps: { columns: appColumns(noop), keep: ['name', 'total'] },
     rules: {
-      columns: ruleColumns(noop, noop, noop),
+      columns: ruleColumns(noop, noop, noop, noop),
       keep: ['select', 'enabled', 'rule', 'actions'],
     },
     history: { columns: HISTORY, keep: ['freed'] },

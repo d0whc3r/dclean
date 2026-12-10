@@ -47,7 +47,7 @@ const SELECT_COLUMN: DataColumn<RuleView> = {
   ),
 }
 
-function actionsColumn(onEdit: OnEdit): DataColumn<RuleView> {
+function actionsColumn(onEdit: OnEdit, onRemove: (rule: RuleView) => void): DataColumn<RuleView> {
   return {
     id: 'actions',
     header: () => <span className="sr-only">Actions</span>,
@@ -56,7 +56,27 @@ function actionsColumn(onEdit: OnEdit): DataColumn<RuleView> {
     enableResizing: false,
     enableHiding: false,
     enableSorting: false,
-    cell: ({ row }) => <RuleActions rule={row.original} onEdit={onEdit} />,
+    cell: ({ row }) => <RuleActions rule={row.original} onEdit={onEdit} onRemove={onRemove} />,
+  }
+}
+
+function enabledColumn(onEnabled: (id: string, enabled: boolean) => void): DataColumn<RuleView> {
+  return {
+    id: 'enabled',
+    header: () => <span className="sr-only">Enabled</span>,
+    meta: { label: 'Enabled' },
+    size: 48,
+    enableResizing: false,
+    enableHiding: false,
+    accessorFn: (rule) => Number(rule.enabled),
+    sortFn: 'basic',
+    cell: ({ row }) => (
+      <Switch
+        checked={row.original.enabled}
+        onCheckedChange={(enabled) => onEnabled(row.original.id, enabled)}
+        aria-label={`Use the rule ${row.original.name}`}
+      />
+    ),
   }
 }
 
@@ -64,26 +84,11 @@ export function ruleColumns(
   onEnabled: (id: string, enabled: boolean) => void,
   onEdit: OnEdit,
   onDetails: (id: string) => void,
+  onRemove: (rule: RuleView) => void,
 ): DataColumn<RuleView>[] {
   return [
     SELECT_COLUMN,
-    {
-      id: 'enabled',
-      header: () => <span className="sr-only">Enabled</span>,
-      meta: { label: 'Enabled' },
-      size: 48,
-      enableResizing: false,
-      enableHiding: false,
-      accessorFn: (rule) => Number(rule.enabled),
-      sortFn: 'basic',
-      cell: ({ row }) => (
-        <Switch
-          checked={row.original.enabled}
-          onCheckedChange={(enabled) => onEnabled(row.original.id, enabled)}
-          aria-label={`Use the rule ${row.original.name}`}
-        />
-      ),
-    },
+    enabledColumn(onEnabled),
     {
       id: 'rule',
       header: 'Rule',
@@ -158,6 +163,6 @@ export function ruleColumns(
         </span>
       ),
     },
-    actionsColumn(onEdit),
+    actionsColumn(onEdit, onRemove),
   ]
 }

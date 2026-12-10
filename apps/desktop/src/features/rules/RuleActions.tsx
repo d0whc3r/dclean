@@ -36,14 +36,28 @@ async function copyToml(id: string) {
   }
 }
 
-/** The actions of one rule: edit, duplicate, copy TOML, approve, and reset, delete, or discard. */
-export function RuleActions({ rule, onEdit }: { rule: RuleView; onEdit: OnEdit }) {
+/** How a rule file goes away, or undefined for a rule that dclean did not write. */
+function removalOf(rule: RuleView) {
+  return rule.origin === 'builtin' || rule.origin === 'package' || rule.origin === 'external'
+    ? undefined
+    : REMOVAL[rule.origin]
+}
+
+/**
+ * The actions of one rule: edit, duplicate, copy TOML, approve, and reset, delete, or discard.
+ * The table owns the removal dialog: a virtual row leaves the DOM, and the dialog must outlive it.
+ */
+export function RuleActions({
+  rule,
+  onEdit,
+  onRemove,
+}: {
+  rule: RuleView
+  onEdit: OnEdit
+  onRemove: (rule: RuleView) => void
+}) {
   const [open, setOpen] = useState(false)
-  const [removing, setRemoving] = useState(false)
-  const removal =
-    rule.origin === 'builtin' || rule.origin === 'package' || rule.origin === 'external'
-      ? undefined
-      : REMOVAL[rule.origin]
+  const removal = removalOf(rule)
   const approve = useRuleChange(api.approveRule, (id) => `The rule ${id} is on.`)
   const item = (label: string, run: () => void) => (
     <Button
@@ -59,51 +73,45 @@ export function RuleActions({ rule, onEdit }: { rule: RuleView; onEdit: OnEdit }
     </Button>
   )
   return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-          aria-label={`Actions of the rule ${rule.name}`}
-        >
-          <Ellipsis aria-hidden="true" />
-        </PopoverTrigger>
-        <PopoverContent className="grid w-48 gap-0.5 p-1">
-          {rule.origin === 'proposed' &&
-            item('Approve', () =>
-              approve.mutate(rule.id, {
-                onError: (e) => {
-                  toast(`Not approved: ${e.message}`)
-                },
-              }),
-            )}
-          {(rule.origin === 'custom' || rule.origin === 'override') &&
-            item('Edit', () => onEdit(rule, 'edit'))}
-          {item('Duplicate', () => onEdit(rule, 'copy'))}
-          {item('Copy TOML', () => void copyToml(rule.id))}
-          {removal !== undefined && item(removal.verb, () => setRemoving(true))}
-        </PopoverContent>
-      </Popover>
-      {removal !== undefined && (
-        <RemoveDialog rule={rule} removal={removal} open={removing} onOpenChange={setRemoving} />
-      )}
-    </>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+        aria-label={`Actions of the rule ${rule.name}`}
+      >
+        <Ellipsis aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent className="grid w-48 gap-0.5 p-1">
+        {rule.origin === 'proposed' &&
+          item('Approve', () =>
+            approve.mutate(rule.id, {
+              onError: (e) => {
+                toast(`Not approved: ${e.message}`)
+              },
+            }),
+          )}
+        {(rule.origin === 'custom' || rule.origin === 'override') &&
+          item('Edit', () => onEdit(rule, 'edit'))}
+        {item('Duplicate', () => onEdit(rule, 'copy'))}
+        {item('Copy TOML', () => void copyToml(rule.id))}
+        {removal !== undefined && item(removal.verb, () => onRemove(rule))}
+      </PopoverContent>
+    </Popover>
   )
 }
 
-function RemoveDialog({
-  rule,
-  removal,
-  open,
-  onOpenChange,
-}: {
-  rule: RuleView
-  removal: (typeof REMOVAL)[keyof typeof REMOVAL]
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+/** Asks before it resets, deletes, or discards the file of `rule`. */
+export function RemoveDialog({ rule, onClose }: { rule: RuleView; onClose: () => void }) {
+  const removal = removalOf(rule) ?? REMOVAL.custom
   const remove = useRuleChange(api.deleteRule, (id) => `The rule ${id} ${removal.done}.`)
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog
+      open
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose()
+        }
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
