@@ -1276,8 +1276,10 @@ impl App {
             if st.generation != generation {
                 return freed_bytes;
             }
+            // An empty folder keeps its own blocks on disk (4 KiB on ext4), but it holds nothing
+            // to clean, so it leaves the candidates.
             let kept = exists
-                && left.disk_bytes > 0
+                && left.logical_bytes > 0
                 && st.rule_keeps(&self.0.dir, candidate, left.disk_bytes);
             let node = st.node_of(candidate);
             st.shrink_tree(node, freed_bytes);
