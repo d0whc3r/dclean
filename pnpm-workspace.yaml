@@ -3,7 +3,7 @@ packages:
   - packages/*
 
 catalog:
-  '@types/node': 26.6.11
+  '@types/node': 26.6.12
   '@types/react': 19.3.3
   '@types/react-dom': '19.3.0'
   'lucide-react': 1.89.0
