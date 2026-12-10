@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check docs-mcp docs-mcp-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
-	lint lint-js lint-rust typecheck check ci ci-js ci-rust test test-js test-rust e2e deps audit
+	lint lint-js lint-rust typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust e2e deps audit
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -82,7 +82,9 @@ check: format-check lint typecheck ## Run the daily checks without changes
 
 ci: ci-js ci-rust ## Run all the checks of the Quality workflow
 ci-js: format-check-js lint-js typecheck test-js build-web build-docs ## Run the JavaScript checks of the Quality workflow
-ci-rust: format-check-rust deps audit lint-rust test-rust docs-cli-check docs-mcp-check ## Run the Rust checks of the Quality workflow
+ci-rust: ci-rust-lint ci-rust-test ## Run the Rust checks of the Quality workflow
+ci-rust-lint: format-check-rust deps audit lint-rust ## Run the Rust lint checks of the Quality workflow
+ci-rust-test: test-rust docs-cli-check docs-mcp-check ## Run the Rust tests and docs checks of the Quality workflow
 
 test: test-js test-rust ## Run the frontend and Rust tests
 test-js: ## Run the frontend tests
