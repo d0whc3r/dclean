@@ -24,12 +24,9 @@ const lists: Record<string, unknown> = {
 
 afterEach(() => vi.unstubAllGlobals())
 
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10)
-    })
-  })
+/** Waits inside `act` until `check` passes: a fixed sleep loses the race on a busy machine. */
+async function until(check: () => void) {
+  await act(() => vi.waitFor(check))
 }
 
 it('opens a readable folder and picks the folder it shows', async () => {
@@ -53,7 +50,7 @@ it('opens a readable folder and picks the folder it shows', async () => {
       </QueryClientProvider>,
     ),
   )
-  await settle()
+  await until(() => expect(container.querySelectorAll('li button')).toHaveLength(2))
 
   const buttons = [...container.querySelectorAll<HTMLButtonElement>('li button')]
   expect(buttons.map((b) => [b.textContent, b.disabled])).toEqual([
@@ -61,8 +58,7 @@ it('opens a readable folder and picks the folder it shows', async () => {
     ['src', false],
   ])
   act(() => buttons[1]?.click())
-  await settle()
-  expect(container.textContent).toContain('No folders here.')
+  await until(() => expect(container.textContent).toContain('No folders here.'))
 
   const use = [...container.querySelectorAll('button')].find(
     (b) => b.textContent === 'Use this folder',
