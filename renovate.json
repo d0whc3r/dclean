@@ -1,6 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "packageRules": [
+    {
+      "description": "rusqlite_migration 2.9 needs rusqlite 0.43, and two rusqlite versions cannot link sqlite3 together. Remove this rule when a rusqlite_migration release supports rusqlite 0.44.",
+      "matchPackageNames": ["rusqlite"],
+      "allowedVersions": "<0.44"
+    },
+    {
+      "description": "Update rusqlite and rusqlite_migration in one PR, because their versions must match.",
+      "matchPackageNames": ["rusqlite", "rusqlite_migration"],
+      "groupName": "rusqlite"
+    }
+  ],
   "customManagers": [
     {
       "customType": "regex",

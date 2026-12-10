@@ -22,12 +22,14 @@ env:
 jobs:
   # One job on the self-hosted runner: the setup runs once, and the checks run one after another.
   # The PR of a fork never runs here, because it would run untrusted code on the runner host.
+  # A Renovate PR runs here, so that a dependency update that breaks the build is red before its merge.
   quality:
     if: >-
       ${{ (github.event_name == 'push' && github.event.sender.type != 'Bot' && !endsWith(github.actor, '[bot]')) ||
-          (github.event_name == 'pull_request' && github.event.sender.type != 'Bot' &&
-           !endsWith(github.actor, '[bot]') && github.event.pull_request.user.type != 'Bot' &&
-           github.event.pull_request.head.repo.full_name == github.repository) ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+           ((github.event.sender.type != 'Bot' && !endsWith(github.actor, '[bot]') &&
+             github.event.pull_request.user.type != 'Bot') ||
+            github.event.pull_request.user.login == 'renovate[bot]')) ||
           (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
            github.actor == github.repository_owner) }}
     runs-on: [self-hosted, linux, x64, dclean, oci]
