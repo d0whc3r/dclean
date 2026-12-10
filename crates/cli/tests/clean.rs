@@ -154,7 +154,8 @@ fn history_json_lists_a_clean() {
     assert_eq!(event["method"], "delete");
     assert_eq!(event["ok"], true);
     assert_eq!(event["rule_id"], "node");
-    assert_eq!(event["freed_bytes"], 8192);
+    // The disk size also counts the blocks of the folder itself: 0 on APFS, 4 KiB on ext4.
+    assert!(event["freed_bytes"].as_u64().unwrap() >= 8192, "{event}");
 }
 
 #[test]
