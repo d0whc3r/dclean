@@ -528,7 +528,14 @@ impl App {
         error: Option<&str>,
         command: Option<&str>,
     ) {
-        let shown = view(candidate, &self.rule_book().unwrap_or_default());
+        let rules = self.rule_book().unwrap_or_else(|e| {
+            eprintln!(
+                "dclean: the history of {path:?} has no rule name: {}",
+                e.message
+            );
+            Default::default()
+        });
+        let shown = view(candidate, &rules);
         self.history_store().record(&history::Cleanup {
             path,
             method,
