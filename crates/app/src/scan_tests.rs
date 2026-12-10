@@ -284,8 +284,7 @@ fn scan_cancel_phase_caches_kills_the_engine_cli() {
 }
 
 /// Starts a scan, waits for `running` in `phase`, then starts a new scan. Returns the fake
-/// processes of the first scan that still ran when the new scan sent its first event, which is
-/// from the tree.
+/// processes of the first scan that still ran when the new scan sent its first tree event.
 fn rescan_in(
     app: &App,
     dir: &Path,
@@ -298,24 +297,18 @@ fn rescan_in(
     wait_for(running);
     let old = pids(dir);
     // The channel still holds the progress that the old scan sent before the restart, such as
-    // the measure of a host cache like /var/cache/apt on Linux. The clock is read after
-    // `start` returns: the old scan can send until `start` changes the scan generation.
+    // the measure of a host cache like /var/cache/apt on Linux. No clock tells the old events
+    // from the new ones: the new scan can send its tree before `start` returns. The old scan is
+    // past its tree, so the first tree event is the first event of the new scan.
     start(app, dir);
-    let restart = Instant::now();
-    let first = loop {
-        let (at, phase) = next(rx, |e| match e {
-            Event::ScanProgress(p) => Some(p.phase),
-            Event::ScanFound(_) => Some(ScanPhase::Tree),
-            _ => None,
-        });
-        if at >= restart {
-            break phase;
-        }
-    };
+    next(rx, |e| match e {
+        Event::ScanProgress(p) if p.phase == ScanPhase::Tree => Some(()),
+        Event::ScanFound(_) => Some(()),
+        _ => None,
+    });
     let overlap = old.into_iter().filter(|p| alive(p)).collect();
     app.cancel_scan();
     next(rx, scan_end);
-    assert_eq!(first, ScanPhase::Tree);
     overlap
 }
 

@@ -733,17 +733,19 @@ mod tests {
         s.app.cancel_job(job.id).unwrap();
         let end = events_of(&s.events, job.id).pop().unwrap();
         let took = started.elapsed();
-        let sleep_alive = Command::new("kill")
-            .args(["-0", &pid])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success();
+        // The killed sleep is an orphan: its zombie stays until the init process reaps it.
+        wait_until("the background sleep of the group dies", || {
+            !Command::new("kill")
+                .args(["-0", &pid])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        });
         stop_all(&s);
 
         assert_eq!(end.state, JobState::Cancelled);
         assert!(took < Duration::from_secs(10), "took {took:?}");
-        assert!(!sleep_alive, "the background sleep of the group must die");
     }
 
     #[test]

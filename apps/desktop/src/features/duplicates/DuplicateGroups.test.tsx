@@ -121,7 +121,8 @@ describe('DuplicateGroups', () => {
     pick('Group by', 'Category')
     expect(headings()).toEqual(['2.0 KiB Media, 201 groups'])
     expect(groups()).toBe(200)
-  })
+    // It renders 200 groups: about 1 s on a Mac, and up to 8 s on the CI runner.
+  }, 20_000)
 
   it('keeps the selection, the keep-one check, and Move to Trash in a grouped view', () => {
     pick('Group by', 'Folder')
