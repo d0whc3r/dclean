@@ -25,7 +25,7 @@ env:
 
 jobs:
   linux:
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 60
     permissions:
       contents: write
@@ -99,7 +99,7 @@ jobs:
         run: sccache --show-stats
 
   macos:
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 60
     permissions:
       contents: write

@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

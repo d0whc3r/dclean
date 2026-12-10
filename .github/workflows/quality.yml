@@ -30,7 +30,7 @@ jobs:
            github.event.pull_request.head.repo.full_name == github.repository) ||
           (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
            github.actor == github.repository_owner) }}
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 40
     env:
       CARGO_TERM_COLOR: always

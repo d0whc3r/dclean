@@ -16,7 +16,7 @@ env:
 
 jobs:
   screenshots:
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

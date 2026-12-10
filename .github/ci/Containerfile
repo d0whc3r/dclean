@@ -1,7 +1,7 @@
 # Image of the self-hosted OCI runner for this repository. Build it on the runner host from the
 # gh-runner base image:
 #   podman build --build-arg RUNNER_BASE=localhost/gh-runner-base:current \
-#     --tag localhost/disk-cleanup-ci:current .github/ci
+#     --tag localhost/dclean-ci:current .github/ci
 ARG RUNNER_BASE
 FROM ${RUNNER_BASE}
 

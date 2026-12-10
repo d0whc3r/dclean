@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 10
     permissions:
       contents: write
@@ -68,7 +68,7 @@ jobs:
   # bundles that the builds uploaded and writes the manifest, so the builds never see the key.
   updater:
     needs: [release-please, build]
-    runs-on: [self-hosted, linux, x64, disk-cleanup, oci]
+    runs-on: [self-hosted, linux, x64, dclean, oci]
     timeout-minutes: 15
     permissions:
       contents: write
