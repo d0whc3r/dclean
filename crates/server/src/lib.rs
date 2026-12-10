@@ -428,6 +428,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "reveal_path" => reply(app.reveal_path(&args::<PathArgs>(value)?.path)?),
         "list_candidates" => reply(app.list_candidates()?),
         "list_caches" => reply(app.list_caches()?),
+        "refresh_caches" => reply(app.refresh_caches()?),
         "measure_selection" => reply(app.measure_selection(&args::<PathsArgs>(value)?.paths)?),
         "list_rules" => reply(app.list_rules()?),
         "clean" => {

@@ -234,6 +234,7 @@ export const api = {
   revealPath: (path: string) => call<null>('reveal_path', { path }),
   listCandidates: () => call<Candidate[]>('list_candidates'),
   listCaches: () => call<Candidate[]>('list_caches'),
+  refreshCaches: () => call<Candidate[]>('refresh_caches'),
   measureSelection: (paths: string[]) => call<SelectionSize>('measure_selection', { paths }),
   listRules: () => call<RuleView[]>('list_rules'),
   clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),

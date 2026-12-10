@@ -103,6 +103,11 @@ async fn list_caches(app: State<'_, App>) -> Result<Vec<Candidate>, AppError> {
 }
 
 #[tauri::command]
+async fn refresh_caches(app: State<'_, App>) -> Result<Vec<Candidate>, AppError> {
+    blocking(&app, App::refresh_caches).await
+}
+
+#[tauri::command]
 async fn measure_selection(
     app: State<'_, App>,
     paths: Vec<String>,
@@ -473,6 +478,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             entry_at,
             list_candidates,
             list_caches,
+            refresh_caches,
             measure_selection,
             list_rules,
             clean,

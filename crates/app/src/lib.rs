@@ -1057,6 +1057,13 @@ impl App {
         }
     }
 
+    /// Measures the global caches and the container engines again, as [`App::list_caches`] does
+    /// after a rule change: for a cache that changed outside dclean.
+    pub fn refresh_caches(&self) -> Result<Vec<Candidate>, AppError> {
+        self.lock().cache_epoch += 1;
+        self.list_caches()
+    }
+
     /// Makes `path` a candidate without a scan, so [`App::clean`] and [`App::run_clean_command`]
     /// accept it. An enabled rule must match it. For the CLI.
     pub fn add_candidate(&self, path: &str) -> Result<Candidate, AppError> {

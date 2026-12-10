@@ -15,6 +15,7 @@ export const commands = {
 	entryAt: (path: string, options?: InvokeOptions) => typedError<TreeEntry, AppError>(__TAURI_INVOKE("entry_at", { path }, options)),
 	listCandidates: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_candidates", undefined, options)),
 	listCaches: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_caches", undefined, options)),
+	refreshCaches: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("refresh_caches", undefined, options)),
 	measureSelection: (paths: string[], options?: InvokeOptions) => typedError<SelectionSize, AppError>(__TAURI_INVOKE("measure_selection", { paths }, options)),
 	listRules: (options?: InvokeOptions) => typedError<RuleView[], AppError>(__TAURI_INVOKE("list_rules", undefined, options)),
 	clean: (paths: string[], method: Method, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean", { paths, method }, options)),
