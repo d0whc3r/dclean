@@ -15,10 +15,14 @@ ARG MACOS_SDK_URL=https://github.com/joseluisq/macosx-sdks/releases/download/14.
 
 USER root
 COPY tauri-packages.txt /tmp/tauri-packages.txt
+# The libraries of the Chromium that Playwright downloads for the journeys, as in
+# `playwright install-deps chromium` for Ubuntu 24.04. The job runs without root.
+COPY chromium-packages.txt /tmp/chromium-packages.txt
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && xargs apt-get install -y --no-install-recommends </tmp/tauri-packages.txt \
+    && xargs apt-get install -y --no-install-recommends </tmp/chromium-packages.txt \
     && apt-get install -y --no-install-recommends jq python3-venv xorriso xz-utils \
-    && rm -rf /var/lib/apt/lists/* /tmp/tauri-packages.txt
+    && rm -rf /var/lib/apt/lists/* /tmp/tauri-packages.txt /tmp/chromium-packages.txt
 
 # rcodesign signs the macOS app on Linux, where Apple codesign does not run.
 RUN curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${RCODESIGN_VERSION}/apple-codesign-${RCODESIGN_VERSION}-x86_64-unknown-linux-musl.tar.gz" -o /tmp/rcodesign.tar.gz \
