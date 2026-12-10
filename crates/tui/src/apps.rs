@@ -144,15 +144,12 @@ impl Model {
         let running = plan
             .running
             .then(|| format!("{} is running: quit it first", app.name));
-        self.confirm = Some(Confirm {
-            bytes: items.iter().map(|i| i.size).sum(),
-            pending: Pending::Jobs(
-                JobAction::Uninstall,
-                items.iter().map(|i| i.path.display().to_string()).collect(),
-            ),
-            typed: String::new(),
-            size: None,
-        });
+        let bytes = items.iter().map(|i| i.size).sum();
+        let paths = items.iter().map(|i| i.path.display().to_string()).collect();
+        self.confirm = Some(Confirm::new(
+            Pending::Jobs(JobAction::Uninstall, paths),
+            bytes,
+        ));
         self.message = running;
     }
 }

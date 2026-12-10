@@ -227,6 +227,15 @@ pub struct Confirm {
 }
 
 impl Confirm {
+    pub(crate) fn new(pending: Pending, bytes: u64) -> Self {
+        Self {
+            pending,
+            bytes,
+            typed: String::new(),
+            size: None,
+        }
+    }
+
     /// The candidates of a cleanup confirmation.
     fn paths(&self) -> Option<Vec<String>> {
         match &self.pending {
@@ -884,12 +893,7 @@ impl Model {
         }
         match action {
             Action::Quit if self.active_jobs() > 0 => {
-                self.confirm = Some(Confirm {
-                    pending: Pending::Quit,
-                    bytes: 0,
-                    typed: String::new(),
-                    size: None,
-                });
+                self.confirm = Some(Confirm::new(Pending::Quit, 0));
             }
             Action::Quit => self.quit = true,
             Action::Tab(tab) => return self.switch(tab),
@@ -923,43 +927,14 @@ impl Model {
             Action::Back => {}
             Action::Mark => return self.mark(),
             Action::MarkAll => {
-                if matches!(self.tab, Tab::Cleanup | Tab::Caches) {
-                    let paths: Vec<String> = self
-                        .visible()
-                        .iter()
-                        .map(|&i| &self.list()[i])
-                        .filter(|c| c.bulk_selectable())
-                        .map(|c| c.path.clone())
-                        .collect();
-                    self.toggle_mark_paths(&paths);
-                }
+                self.mark_visible(|_, _| true);
             }
             Action::MarkSafe => {
-                if matches!(self.tab, Tab::Cleanup | Tab::Caches) {
-                    let paths: Vec<String> = self
-                        .visible()
-                        .iter()
-                        .map(|&i| &self.list()[i])
-                        .filter(|c| c.safety == Safety::Safe && c.bulk_selectable())
-                        .map(|c| c.path.clone())
-                        .collect();
-                    self.toggle_mark_paths(&paths);
-                }
+                self.mark_visible(|_, c| c.safety == Safety::Safe);
             }
             Action::MarkStale => {
-                if matches!(self.tab, Tab::Cleanup | Tab::Caches) {
-                    let paths: Vec<String> = self
-                        .visible()
-                        .iter()
-                        .map(|&i| &self.list()[i])
-                        .filter(|c| c.bulk_selectable() && self.is_stale(c))
-                        .map(|c| c.path.clone())
-                        .collect();
-                    if paths.is_empty() {
-                        self.message = Some("no stale (>30d) candidates visible".into());
-                    } else {
-                        self.toggle_mark_paths(&paths);
-                    }
+                if self.mark_visible(Self::is_stale) {
+                    self.message = Some("no stale (>30d) candidates visible".into());
                 }
             }
             Action::Group if self.tab == Tab::Cleanup => {
@@ -1051,7 +1026,11 @@ impl Model {
             Action::Esc if self.scanning => return vec![Effect::CancelScan],
             Action::Esc | Action::Input(_) | Action::Erase => {}
             Action::Click(x, y) => return self.click(x, y),
-            Action::App(event) => return self.event(event),
+            Action::App(event) => {
+                let effects = self.event(event);
+                self.set_sel(self.sel());
+                return effects;
+            }
             Action::Loaded(loaded) => self.loaded(loaded),
             Action::Tick => self.spinner = self.spinner.wrapping_add(1),
             Action::PollDisk => return vec![Effect::Load(Load::Disk)],
@@ -1066,6 +1045,8 @@ impl Model {
         }
         self.tab = tab;
         self.jobs_focus = false;
+        // The tab can have changed while it was hidden.
+        self.set_sel(self.sel());
         let load = match tab {
             Tab::Caches if self.caches.is_none() && self.summary.is_some() => Some(Load::Caches),
             Tab::Rules if self.rules.is_none() => Some(Load::Rules),
@@ -1119,12 +1100,31 @@ impl Model {
 
     fn open_top(&mut self) -> Vec<Effect> {
         self.entries.clear();
-        self.set_sel(0);
+        // The scan can end while another tab shows.
+        self.selected[Tab::Explorer.index()] = 0;
         self.crumbs
             .last()
             .map(|c| Effect::Load(Load::Children(c.node)))
             .into_iter()
             .collect()
+    }
+
+    /// Toggles the mark of the visible candidates that a bulk selection takes and `keep` accepts,
+    /// in the Cleanup and Tool caches tabs. Returns true when none matched.
+    fn mark_visible(&mut self, keep: impl Fn(&Self, &Candidate) -> bool) -> bool {
+        if !matches!(self.tab, Tab::Cleanup | Tab::Caches) {
+            return false;
+        }
+        let list = self.list();
+        let paths: Vec<String> = self
+            .visible()
+            .iter()
+            .map(|&i| &list[i])
+            .filter(|c| c.bulk_selectable() && keep(self, c))
+            .map(|c| c.path.clone())
+            .collect();
+        self.toggle_mark_paths(&paths);
+        paths.is_empty()
     }
 
     fn toggle_mark_paths(&mut self, paths: &[String]) {
@@ -1263,12 +1263,9 @@ impl Model {
             self.ask_mixed_trash();
             return;
         }
-        self.confirm = Some(Confirm {
-            bytes: targets.iter().map(|c| c.size).sum(),
-            pending: Pending::Jobs(action, targets.iter().map(|c| c.path.clone()).collect()),
-            typed: String::new(),
-            size: None,
-        });
+        let paths = targets.iter().map(|c| c.path.clone()).collect();
+        let bytes = targets.iter().map(|c| c.size).sum();
+        self.confirm = Some(Confirm::new(Pending::Jobs(action, paths), bytes));
     }
 
     fn ask_mixed_trash(&mut self) {
@@ -1299,15 +1296,10 @@ impl Model {
         }
         if skipped > 0 {
             self.message = Some(format!(
-                "skipped {skipped} report-only item(s); routing command-only items to clean command"
+                "skipped {skipped} command-only item(s) that have no clean command"
             ));
         }
-        self.confirm = Some(Confirm {
-            bytes,
-            pending: Pending::MixedJobs(requests),
-            typed: String::new(),
-            size: None,
-        });
+        self.confirm = Some(Confirm::new(Pending::MixedJobs(requests), bytes));
     }
 
     /// Cleans targets preferring each rule's official `clean_cmd`, falling back to Trash.
@@ -1340,12 +1332,7 @@ impl Model {
             self.message = Some("no cleanable items in selection".into());
             return;
         }
-        self.confirm = Some(Confirm {
-            bytes,
-            pending: Pending::MixedJobs(requests),
-            typed: String::new(),
-            size: None,
-        });
+        self.confirm = Some(Confirm::new(Pending::MixedJobs(requests), bytes));
     }
 
     fn update_confirm(&mut self, action: Action) -> Vec<Effect> {
@@ -1353,7 +1340,8 @@ impl Model {
             return Vec::new();
         };
         let accept = match action {
-            Action::Esc => {
+            Action::Quit if matches!(confirm.pending, Pending::Quit) => true,
+            Action::Esc | Action::Quit => {
                 self.confirm = None;
                 return Vec::new();
             }
@@ -1423,12 +1411,10 @@ impl Model {
             }
             Some(t) if t.items == 0 => self.message = Some("the Trash is empty".into()),
             Some(t) => {
-                self.confirm = Some(Confirm {
-                    pending: Pending::EmptyTrash { items: t.items },
-                    bytes: t.bytes,
-                    typed: String::new(),
-                    size: None,
-                });
+                self.confirm = Some(Confirm::new(
+                    Pending::EmptyTrash { items: t.items },
+                    t.bytes,
+                ));
             }
         }
     }
@@ -1478,7 +1464,10 @@ impl Model {
                 self.worktrees = None;
                 self.marked.clear();
                 if self.summary.is_none() {
+                    // The app dropped the tree when the scan started.
                     self.candidates.clear();
+                    self.crumbs.clear();
+                    self.entries.clear();
                     return vec![Effect::Load(Load::Disk)];
                 }
                 let size = self.summary.as_ref().map_or(0, |s| s.total_bytes);
@@ -2674,5 +2663,117 @@ pub(crate) mod tests {
                 ("/home/u/code/web".into(), ExcludeKind::Protect),
             ])]
         );
+    }
+
+    fn ended(summary: Option<ScanSummary>) -> Action {
+        Action::App(Event::ScanEnded(AppState {
+            root: "/home/u".into(),
+            scanning: false,
+            summary,
+            error: None,
+            outcome: Some(ScanOutcome::Failed),
+            imported: None,
+        }))
+    }
+
+    #[test]
+    fn switching_back_to_a_tab_that_shrank_keeps_the_selection_on_a_row() {
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Cleanup));
+        m.update(Action::Down);
+        assert!(m.current().is_some());
+        m.update(Action::Tab(Tab::Overview));
+        m.update(Action::Loaded(Loaded::Candidates(vec![candidate(
+            "/home/u/code/web/node_modules",
+            "Node.js",
+            1,
+            None,
+        )])));
+        m.update(Action::Tab(Tab::Cleanup));
+        assert_eq!(m.sel(), 0);
+        assert!(m.current().is_some(), "the selection points past the list");
+    }
+
+    #[test]
+    fn a_new_scan_puts_the_explorer_selection_on_its_first_row() {
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Explorer));
+        m.update(Action::Down);
+        m.update(Action::Tab(Tab::Cleanup));
+        m.update(Action::Down);
+        let summary = m_summary();
+        m.update(ended(Some(summary)));
+        assert_eq!(m.selected[Tab::Explorer.index()], 0);
+        assert_eq!(m.sel(), 1, "the Cleanup selection stays");
+    }
+
+    fn m_summary() -> ScanSummary {
+        ScanSummary {
+            total_bytes: 1,
+            entries: 1,
+            unreadable: 0,
+            unreadable_paths: Vec::new(),
+            cleanable_bytes: 0,
+            candidates: 0,
+            duration_ms: 1,
+        }
+    }
+
+    #[test]
+    fn a_scan_without_a_summary_drops_the_tree_of_the_explorer() {
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Explorer));
+        assert!(!m.entries.is_empty());
+        m.update(ended(None));
+        assert!(m.entries.is_empty() && m.crumbs.is_empty());
+        assert!(press(&mut m, "l").is_empty(), "Enter has no folder to open");
+    }
+
+    #[test]
+    fn an_app_event_that_shrinks_the_apps_keeps_the_selection_on_a_row() {
+        let mut m = on_apps();
+        press(&mut m, "S");
+        m.update(Action::Down);
+        m.update(Action::Down);
+        assert!(m.current_app().is_some());
+        m.update(Action::App(Event::AppsFound(dclean_app::AppsFound {
+            apps: vec![installed("Big", Scope::User)],
+            sizes: Vec::new(),
+        })));
+        assert_eq!(m.current_app().map(|a| a.name.as_str()), Some("Big"));
+    }
+
+    #[test]
+    fn ctrl_c_closes_a_confirmation_and_confirms_a_quit() {
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Cleanup));
+        press(&mut m, "D");
+        assert!(m.confirm.is_some());
+        let action = m.key(ctrl_c).expect("an action");
+        assert!(m.update(action).is_empty());
+        assert!(m.confirm.is_none() && !m.quit, "Ctrl+C closes the dialog");
+
+        m.update(Action::App(Event::JobUpdated(job(1, JobState::Running))));
+        for _ in 0..2 {
+            let action = m.key(ctrl_c).expect("an action");
+            m.update(action);
+        }
+        assert!(m.quit, "a second Ctrl+C quits while a job runs");
+    }
+
+    #[test]
+    fn mixed_trash_names_the_command_only_items_it_skips() {
+        let mut m = scanned();
+        let web = candidate("/home/u/code/web/node_modules", "Node.js", 2 << 30, None);
+        let vm = candidate("/home/u/vm/disk", "Vm", 1 << 30, None);
+        m.update(Action::Loaded(Loaded::Candidates(vec![web, vm])));
+        m.command_only_rules.insert("vm".into());
+        m.update(Action::Tab(Tab::Cleanup));
+        press(&mut m, "a");
+        press(&mut m, "d");
+        let message = m.message.as_deref().unwrap_or_default();
+        assert!(message.contains("1 command-only item(s)"), "{message}");
+        assert!(!message.contains("report-only"), "{message}");
     }
 }
