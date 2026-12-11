@@ -51,6 +51,20 @@ checked = "The page says that Buck2 stores build artifacts in buck-out in the ro
 clean = "`buck2 clean` is documented on the docs_url page: it deletes generated files and caches and stops the daemon."
 
 [[rule]]
+id = "syncthing-versions"
+name = "Syncthing file versions"
+ecosystem = "system"
+safety = "dangerous"
+markers = [".stfolder"]
+dirs = [".stversions"]
+restore = "The old versions and the deleted files in .stversions do not come back: it holds the only copy of a file that another device deleted. The current files stay, and Syncthing keeps new versions when other devices change or delete files."
+[rule.disposition]
+source = "https://docs.syncthing.net/users/versioning.html"
+platform = "macOS, Linux, and Windows"
+checked = "The page says that file versioning keeps replaced and deleted files in the .stversions folder inside the shared folder path, unless fsPath names another folder. The FAQ (https://docs.syncthing.net/users/faq.html) says that Syncthing creates the folder marker .stfolder when the folder is added."
+clean = "dclean moves the folder to the trash: it holds old versions of changed files and the files that other devices deleted. The current files of the shared folder stay, and .stversions is not synced to other devices."
+
+[[rule]]
 id = "mise"
 name = "mise tool versions"
 ecosystem = "system"
@@ -199,6 +213,21 @@ enabled = false
 restore = "Crash reports do not come back. New crashes write new reports."
 [rule.disposition]
 off_reason = "not verified: no official Apple page found that names ~/Library/Logs/DiagnosticReports."
+
+[[rule]]
+id = "macos-library-logs"
+name = "macOS user logs"
+ecosystem = "system"
+safety = "caution"
+paths = ["~/Library/Logs"]
+enabled = false
+restore = "Old logs do not come back. Apps and system services write new logs. Quit an app before you remove its logs."
+[rule.disposition]
+source = "https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/MacOSXDirectories/MacOSXDirectories.html"
+platform = "macOS"
+checked = "Table A-1 of the File System Programming Guide names Logs as a subfolder of the Library folder that holds log files for the console and specific system services, which the Console app shows."
+clean = "dclean moves the folder to the trash: it holds logs that apps and services write again, but the old logs are lost."
+off_reason = "overlap: the enabled rules claude-desktop-cache, jetbrains, and android-studio-logs name folders and files inside ~/Library/Logs. A cache list measures each global path apart, so the cleanable total would count their bytes twice, and a job on ~/Library/Logs refuses to start while a job on one of them runs."
 
 [[rule]]
 id = "linux-coredumps"

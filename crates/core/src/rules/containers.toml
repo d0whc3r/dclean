@@ -387,3 +387,17 @@ platform = "macOS"
 checked = "The README sets LIMA_HOME=/Applications/Finch/lima/data to reach the Finch VM on macOS, so the folder is the Lima home of the Finch VM."
 clean = "Report only: the folder holds the Finch VM disk; manage containers and images through Finch."
 manual = "https://runfinch.com/docs/cli-reference/finch_vm_remove/"
+
+[[rule]]
+id = "microsandbox"
+name = "microsandbox image layers and snapshots"
+ecosystem = "containers"
+safety = "dangerous"
+paths = ["~/.microsandbox/layers", "~/.microsandbox/cache/layers", "~/.microsandbox/snapshots"]
+command_only = true
+restore = "dclean only reports the folders. msb image prune removes the image layers that no sandbox or snapshot uses, and msb snap rm removes one snapshot. A removed snapshot does not come back."
+[rule.disposition]
+source = "https://github.com/superradcompany/microsandbox/blob/main/docs/snapshot-groups-explained.md"
+platform = "macOS and Linux"
+checked = "The page names ~/.microsandbox/snapshots/ as the home of the snapshot groups. The image overview (docs/images/overview.mdx in the same repository) names ~/.microsandbox/cache/layers/ for the image layers, and microsandbox 0.2 stored them in ~/.microsandbox/layers (LAYERS_SUBDIR in microsandbox-utils/lib/path.rs at the tag microsandbox-v0.2.6)."
+clean = "Report only: the snapshots hold the disks and the memory of saved sandboxes, and running sandboxes and snapshots use the image layers."

@@ -2172,6 +2172,86 @@ enabled = false
         assert!(tree.path(found[0].node).ends_with("app/node_modules"));
     }
 
+    #[test]
+    fn builtin_syncthing_versions_found_next_to_stfolder_at_any_depth() {
+        let dir = temp_dir("syncthing");
+        fs::create_dir_all(dir.join("home/sync/photos/.stfolder")).unwrap();
+        fs::create_dir_all(dir.join("home/sync/photos/.stversions/old")).unwrap();
+        fs::create_dir_all(dir.join("notes/.stversions")).unwrap(); // no .stfolder: not a match
+
+        let tree = crate::scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let rules = builtin_rules();
+        let found = find_artifacts(&tree, &rules);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rule.id, "syncthing-versions");
+        assert_eq!(found[0].rule.safety, Safety::Dangerous);
+        assert_eq!(&*tree.nodes[found[0].marker as usize].name, ".stfolder");
+        assert!(
+            tree.path(found[0].node)
+                .ends_with("home/sync/photos/.stversions")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn builtin_microsandbox_rule_finds_layers_and_snapshots() {
+        let dir = temp_dir("microsandbox");
+        let paths = [
+            ".microsandbox/layers",
+            ".microsandbox/cache/layers",
+            ".microsandbox/snapshots",
+        ];
+        for path in paths {
+            fs::create_dir_all(dir.join(path)).unwrap();
+        }
+        fs::create_dir_all(dir.join(".microsandbox/sandboxes")).unwrap(); // not reported
+
+        let mut rule = builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "microsandbox")
+            .unwrap();
+        assert!(rule.is_on(&[]));
+        for path in &mut rule.paths {
+            *path = global_rule_path(path, 0, &dir, |_| None)
+                .unwrap()
+                .display()
+                .to_string();
+        }
+        let mut found: Vec<_> = rule.global_paths(&Config::default()).collect();
+        found.sort();
+        let mut expected: Vec<_> = paths.iter().map(|p| dir.join(p)).collect();
+        expected.sort();
+        assert_eq!(found, expected);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `~/Library/Logs` holds the folders of enabled per-tool rules. A cache list measures each
+    /// global path apart, so the whole folder would count their bytes twice: the rule ships off.
+    #[test]
+    fn builtin_library_logs_rule_ships_off_while_per_tool_rules_are_inside_it() {
+        let rules = builtin_rules();
+        let logs = rules.iter().find(|r| r.id == "macos-library-logs").unwrap();
+        assert_eq!(logs.paths, ["~/Library/Logs"]);
+        assert_eq!(logs.safety, Safety::Caution);
+        assert!(!logs.enabled);
+        let inside: Vec<&str> = rules
+            .iter()
+            .filter(|r| r.enabled && r.paths.iter().any(|p| p.starts_with("~/Library/Logs/")))
+            .map(|r| r.id.as_str())
+            .collect();
+        assert!(!inside.is_empty());
+        let reason = logs
+            .disposition
+            .as_ref()
+            .and_then(|d| d.off_reason.as_deref())
+            .unwrap();
+        for id in inside {
+            assert!(reason.contains(id), "the off_reason names {id}");
+        }
+    }
+
     fn base_project() -> Rule {
         toml::from_str::<RuleFile>(
             "[[rule]]\nid = \"p\"\nname = \"P\"\nsafety = \"safe\"\nmarkers = [\"m\"]\ndirs = [\"d\"]\n",

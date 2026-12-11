@@ -584,7 +584,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    const VIRTUALIZATION_RULE_IDS: [&str; 8] = [
+    const VIRTUALIZATION_RULE_IDS: [&str; 9] = [
         "virtualbox-vms",
         "vmware-fusion-vms",
         "parallels-vms",
@@ -593,6 +593,7 @@ mod tests {
         "lxd-data",
         "finch-vm",
         "rancher-desktop",
+        "microsandbox",
     ];
 
     #[test]
