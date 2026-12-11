@@ -7,20 +7,6 @@
       "source": "astrolicious/agent-skills",
       "sourceType": "github"
     },
-    "gpui-kit": {
-      "commit": "34fcb9dbdd343b0336f1d0db118a72bf6dfcd6e7",
-      "computedHash": "00cc501ca7dbeeba4526681c59bca70e6fd43de46b5f4d324cc1922e417ae4fe",
-      "skillPath": "skills/gpui-kit/SKILL.md",
-      "source": "longbridge/gpui-kit",
-      "sourceType": "github"
-    },
-    "gpui-kit-design-guides": {
-      "commit": "34fcb9dbdd343b0336f1d0db118a72bf6dfcd6e7",
-      "computedHash": "2c1e75bcbaee18aea9908aed7799c5c6eb00b37127b7cec2d9f99bbffe3df3ea",
-      "skillPath": "skills/gpui-kit-design-guides/SKILL.md",
-      "source": "longbridge/gpui-kit",
-      "sourceType": "github"
-    },
     "ratatui-tui": {
       "commit": "95e641db7d0ad397e1112255277216be58363fef",
       "computedHash": "48d2e321346546eb8894e372a96c0237a5991ef68a064a7a159643e4c1d6af40",
@@ -47,6 +33,13 @@
       "computedHash": "387228e77445bde085ab9ed4041283af5209c412ad7e594f6b49cef4084d68ea",
       "skillPath": "skills/seo-audit/SKILL.md",
       "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "c666d3cf934de461faf5ebfb24717cf06ab3bbd5",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
       "sourceType": "github"
     }
   },
