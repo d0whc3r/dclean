@@ -1627,6 +1627,13 @@ export type TreeEntry = {
 	cleanable_bytes: number,
 	/**  The ecosystem of the rule when this entry is a candidate. */
 	ecosystem?: string | null,
+	/**  The files in the subtree of the entry: 1 for a file, and no folder counts. */
+	files: number,
+	/**
+	 *  The newest modification time in the subtree, in Unix seconds, or `None` when every
+	 *  entry has mtime 0 (unknown, or at or before 1970).
+	 */
+	newest_mtime?: number | null,
 };
 
 /**  An entry that the scan could not read. Its size is not in the totals. */

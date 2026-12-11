@@ -1795,6 +1795,8 @@ pub(crate) mod tests {
             descendants,
             cleanable_bytes: 0,
             ecosystem: None,
+            files: 0,
+            newest_mtime: None,
         }
     }
 

@@ -43,3 +43,25 @@ test('the Explorer treemap shows two levels, and the keyboard moves through it',
   await expect(here).toHaveText('api')
   await expect(page.getByRole('button', { name: 'Forward', exact: true })).toBeEnabled()
 })
+
+test('the Explorer treemap hatches the cleanable share, and the modes switch the area and the color', async ({
+  page,
+}) => {
+  await scan(page)
+  await page.getByRole('link', { name: /^Explorer/u }).click()
+  const treemap = (by: string) =>
+    page.getByRole('group', { name: new RegExp(`^Treemap of the folders in .* by ${by}$`, 'u') })
+  const hatches = treemap('size').locator('rect[fill^="url(#"]')
+  await expect(hatches.first()).toBeVisible()
+
+  await page.getByRole('group', { name: 'Tile area' }).getByText('File count').click()
+  await expect(treemap('file count')).toBeVisible()
+
+  // The fixture wrote every file now, so each tile takes the color of the last 7 days.
+  await page.getByRole('group', { name: 'Color tiles by' }).getByText('Last write').click()
+  await expect(page.getByText('Last 7 days')).toBeVisible()
+  await expect(
+    treemap('file count').locator('rect[style*="--color-age-week"]').first(),
+  ).toBeVisible()
+  await expect(treemap('file count').locator('rect[fill^="url(#"]').first()).toBeVisible()
+})

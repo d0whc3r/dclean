@@ -41,6 +41,8 @@ Color carries meaning, and a word or a shape always carries the same meaning too
 | `--color-mark-trash` | the Trash: moved, not freed yet |
 | `--color-mark-other`, `--color-mark-free` | other used space, free space |
 | `--color-eco-<id>` | one hue per ecosystem: `js`, `rust`, `go`, `apple`, `python`, `jvm`, `brew` |
+| `--color-hatch` | the cleanable share of a tile in the treemap |
+| `--color-age-week`, `--color-age-month`, `--color-age-year`, `--color-age-older` | the age of the newest write in the treemap |
 
 - Get an ecosystem color with `ecoColor()` and its name with `ecoName()` from `apps/desktop/src/lib/ecosystems.ts`. Get a safety color from `SAFETY_COLOR` there.
 - Do not put a raw color in a component. Add a token to `tokens.css` first.

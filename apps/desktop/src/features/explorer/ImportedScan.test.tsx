@@ -28,6 +28,8 @@ function entry(node: number, name: string): TreeEntry {
     descendants: 1,
     cleanable_bytes: 0,
     ecosystem: null,
+    files: 1,
+    newest_mtime: null,
   }
 }
 

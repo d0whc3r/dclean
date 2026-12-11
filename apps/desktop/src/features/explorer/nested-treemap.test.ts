@@ -6,7 +6,13 @@ import { MAX_TILES, nestedTiles, nextTile, type Tile } from './nested-treemap.ts
 const BOX = { x: 0, y: 0, w: 960, h: 600 }
 
 function dir(node: number, size: number): TreeEntry {
-  const extra = { descendants: 1, cleanable_bytes: 0, ecosystem: null }
+  const extra = {
+    descendants: 1,
+    cleanable_bytes: 0,
+    ecosystem: null,
+    files: 1,
+    newest_mtime: null,
+  }
   return { node, name: `d${node}`, size, is_dir: true, ...extra }
 }
 
@@ -24,7 +30,7 @@ describe('nestedTiles', () => {
     const top = Array.from({ length: 20 }, (_, index) => dir(index + 1, 1000))
     const children = Array.from({ length: 50 }, (_, index) => dir(1000 + index, 20))
 
-    const { tiles, looked } = nestedTiles(top, () => children, 2, BOX)
+    const { tiles, looked } = nestedTiles(top, () => children, 2, { box: BOX })
 
     expect(tiles).toHaveLength(MAX_TILES)
     expect(tiles.filter((tile) => tile.level === 1)).toHaveLength(20)
@@ -36,7 +42,7 @@ describe('nestedTiles', () => {
   it('opens no folder when the first level takes the whole budget', () => {
     const top = [dir(1, 1_000_000), ...Array.from({ length: 299 }, (_, index) => dir(index + 2, 1))]
 
-    const { tiles, looked } = nestedTiles(top, () => [dir(9999, 1)], 2, BOX)
+    const { tiles, looked } = nestedTiles(top, () => [dir(9999, 1)], 2, { box: BOX })
 
     expect(looked).toEqual([])
     expect(tiles.some((tile) => tile.nested)).toBe(false)
@@ -44,7 +50,9 @@ describe('nestedTiles', () => {
 
   it('paints the children of a folder that can all be cleaned with the color of that folder', () => {
     const artifact = { ...dir(1, 100), cleanable_bytes: 100 }
-    const { tiles } = nestedTiles([artifact, dir(2, 100)], (node) => [dir(node * 10, 100)], 2, BOX)
+    const { tiles } = nestedTiles([artifact, dir(2, 100)], (node) => [dir(node * 10, 100)], 2, {
+      box: BOX,
+    })
 
     expect(tiles.find((tile) => tile.entry.node === 10)?.paint).toBe(artifact)
     expect(tiles.find((tile) => tile.entry.node === 20)?.paint.node).toBe(20)
@@ -66,7 +74,7 @@ describe('nestedTiles', () => {
   })
 
   it('moves to the nearest tile of the same level, and stops at the edge', () => {
-    const { tiles } = nestedTiles([dir(1, 50), dir(2, 50)], () => [dir(3, 50)], 2, BOX)
+    const { tiles } = nestedTiles([dir(1, 50), dir(2, 50)], () => [dir(3, 50)], 2, { box: BOX })
     const [left, right] = tiles
 
     expect(nextTile(tiles, left, 'ArrowRight')).toBe(right)

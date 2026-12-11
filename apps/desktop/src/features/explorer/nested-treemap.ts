@@ -21,6 +21,8 @@ const NEST_MIN_H = 48
 export const HEAD_H = 18
 const PAD = 3
 
+type Weight = (entry: TreeEntry) => number
+
 interface Level {
   entries: readonly TreeEntry[]
   box: Rect
@@ -47,10 +49,15 @@ function paintOf(entry: TreeEntry, parent: Tile | undefined): TreeEntry {
     : entry
 }
 
-/** The tiles of one level in its box. */
-function place({ entries, box, level, parent }: Level): Tile[] {
+/** The entries largest first by `weight`, as the layout needs them. */
+function largest(list: readonly TreeEntry[], weight: Weight): TreeEntry[] {
+  return list.toSorted((a, b) => weight(b) - weight(a))
+}
+
+/** The tiles of one level in its box, with the area of each tile by `weight`. */
+function place({ entries, box, level, parent }: Level, weight: Weight): Tile[] {
   const placed: Tile[] = []
-  for (const { item, ...rect } of squarify(entries, (e) => e.size, box)) {
+  for (const { item, ...rect } of squarify(entries, weight, box)) {
     placed.push({ entry: item, level, nested: false, paint: paintOf(item, parent), ...rect })
   }
   return placed
@@ -61,21 +68,22 @@ function place({ entries, box, level, parent }: Level): Tile[] {
  * before the next level, and a folder opens only while the budget has room: a folder that loads
  * holds one tile of it, and a loaded one holds its children. `childrenOf` gives the children of a
  * node, or undefined while they load. `looked` is each node whose children the layout asked for.
+ * `weight` gives the area of a tile in `box`: the size by default.
  */
 export function nestedTiles(
   entries: readonly TreeEntry[],
   childrenOf: (node: number) => readonly TreeEntry[] | undefined,
   depth: number,
-  box: Rect,
+  { box, weight = (entry) => entry.size }: { box: Rect; weight?: Weight },
 ): { tiles: Tile[]; looked: number[] } {
   const tiles: Tile[] = []
   const looked: number[] = []
-  const queue: Level[] = [{ entries: entries.slice(0, MAX_TILES), box, level: 1 }]
+  const queue: Level[] = [{ entries: largest(entries, weight).slice(0, MAX_TILES), box, level: 1 }]
   // The tiles placed, and the tiles that the levels in the queue hold.
   let planned = queue[0]?.entries.length ?? 0
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     const { level, parent } = next
-    const placed = place(next)
+    const placed = place(next, weight)
     tiles.push(...placed)
     if (parent !== undefined) {
       parent.nested = placed.length > 0
@@ -90,7 +98,7 @@ export function nestedTiles(
       planned += take
       if (children !== undefined && take > 0) {
         queue.push({
-          entries: children.slice(0, take),
+          entries: largest(children, weight).slice(0, take),
           box: inside(tile),
           level: level + 1,
           parent: tile,

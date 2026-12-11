@@ -28,6 +28,8 @@ function asTreeEntry(entry: FolderEntry, node: number): TreeEntry {
     descendants: entry.is_dir ? 1 : 0,
     cleanable_bytes: 0,
     ecosystem: null,
+    files: 0,
+    newest_mtime: null,
   }
 }
 
@@ -95,7 +97,8 @@ export function LiveFolder({ path }: { path: string }) {
           key={path}
           entries={entries}
           here={crumbs.at(-1)?.name ?? path}
-          colorBy="cleanable"
+          // A live child has no file count, mtime, or finding, so the tiles show the size only.
+          mode={{ area: 'size', color: 'eco' }}
           readOnly={false}
           infoOf={infoOf}
           onOpen={open}

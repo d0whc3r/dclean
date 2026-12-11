@@ -79,18 +79,39 @@ pub(crate) fn stale_experiments(
 }
 
 /// The newest mtime of node `i` and its subtree, from the scan tree, or `None` when it is at
-/// `cutoff` or newer. An entry with mtime 0 (unknown, or at or before 1970) does not hide the
-/// folder, but a folder whose entries are all at 0 gives `None`.
+/// `cutoff` or newer, or unknown (see `known_mtime`). It stops at the first entry at `cutoff` or
+/// newer.
 fn newest_write(tree: &Tree, i: u32, cutoff: u64) -> Option<u64> {
     let last = i + tree.nodes[i as usize].descendants;
-    let mut newest = 0;
+    let mut newest = None;
     for node in &tree.nodes[i as usize..=last as usize] {
         if u64::from(node.mtime) >= cutoff {
             return None;
         }
-        newest = newest.max(node.mtime);
+        newest = newest.max(known_mtime(node.mtime));
     }
-    (newest > 0).then_some(u64::from(newest))
+    newest.map(u64::from)
+}
+
+/// The mtime of a node as a write: `None` for 0, which is unknown, or at or before 1970.
+fn known_mtime(mtime: u32) -> Option<u32> {
+    (mtime > 0).then_some(mtime)
+}
+
+/// The files in the subtree of node `i`, and its newest mtime, from the scan tree with no
+/// syscall. A subtree whose entries all have an unknown mtime (see `known_mtime`) has none.
+// ponytail: one pass over the subtree per call (about 5 ms warm, 30 ms cold for the root of 5M
+// nodes, under the state lock); compute it only for the age or file-count mode if a profile shows
+// it.
+pub(crate) fn subtree_age(tree: &Tree, i: u32) -> (u32, Option<u32>) {
+    let last = i + tree.nodes[i as usize].descendants;
+    let mut files = 0;
+    let mut newest = None;
+    for node in &tree.nodes[i as usize..=last as usize] {
+        files += u32::from(!node.is_dir);
+        newest = newest.max(known_mtime(node.mtime));
+    }
+    (files, newest)
 }
 
 #[cfg(test)]

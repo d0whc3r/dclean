@@ -9,7 +9,7 @@ import { ExplorerHeader, ExplorerNoScan } from './ExplorerHeader'
 import { useFolderHistory } from './folder-history'
 import { LiveFolder } from './LiveFolder'
 import { useEntryInfo, useFolder, useLinkedEntry } from './queries'
-import type { ColorBy } from './Treemap'
+import type { TreemapMode } from './treemap-mode'
 
 /**
  * The tile that takes the focus when the next folder opens from the keyboard of the treemap: it
@@ -38,7 +38,7 @@ export function Explorer() {
   }, [target, navigate])
   const { summary, imported, children, crumbs, path: folder, pathOf } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
-  const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
+  const [mode, setMode] = useState<TreemapMode>({ area: 'size', color: 'eco' })
   const [depth, setDepth] = useState(2)
   const { focusNode, focusNext } = useTileFocus(node)
   const infoOf = useEntryInfo(pathOf, imported != null)
@@ -73,8 +73,8 @@ export function Explorer() {
         imported={imported ?? null}
         artifactsOnly={artifactsOnly}
         onArtifactsOnly={setArtifactsOnly}
-        colorBy={colorBy}
-        onColorBy={setColorBy}
+        mode={mode}
+        onMode={setMode}
         depth={depth}
         onDepth={setDepth}
         onBack={history.back}
@@ -89,7 +89,7 @@ export function Explorer() {
           key={node}
           entries={entries}
           here={crumbs.at(-1)?.name ?? 'the scan root'}
-          colorBy={colorBy}
+          mode={mode}
           readOnly={imported != null}
           infoOf={infoOf}
           onOpen={open}

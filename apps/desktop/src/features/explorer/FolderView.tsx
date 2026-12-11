@@ -7,7 +7,7 @@ import { ExplorerMenu } from './ExplorerMenu'
 import { TreemapKey } from './ExplorerParts'
 import { ExplorerSelection } from './ExplorerSelection'
 import type { EntryInfo } from './findings'
-import { Treemap, type ColorBy } from './Treemap'
+import { Treemap } from './Treemap'
 import { useExplorerFolder } from './use-explorer-folder'
 
 /**
@@ -17,7 +17,7 @@ import { useExplorerFolder } from './use-explorer-folder'
 export function FolderView({
   entries,
   here,
-  colorBy,
+  mode,
   readOnly,
   infoOf,
   onOpen,
@@ -25,7 +25,7 @@ export function FolderView({
 }: {
   entries: TreeEntry[]
   here: string
-  colorBy: ColorBy
+  mode: Parameters<typeof Treemap>[0]['mode']
   readOnly: boolean
   infoOf: (entry: TreeEntry) => EntryInfo
   onOpen: (entry: TreeEntry) => void
@@ -48,15 +48,15 @@ export function FolderView({
           <Card className="p-3">
             <Treemap
               entries={entries}
-              label={`Treemap of the folders in ${here} by size`}
-              colorBy={colorBy}
+              label={`Treemap of the folders in ${here} by ${mode.area === 'files' ? 'file count' : 'size'}`}
+              mode={mode}
               {...tiles}
               activeNode={current?.node ?? null}
               onOpen={onOpen}
               onMenu={folder.openMenu}
             />
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <TreemapKey colorBy={colorBy} entries={entries} />
+              <TreemapKey mode={mode} entries={entries} />
             </div>
           </Card>
           {currentInfo !== null && (

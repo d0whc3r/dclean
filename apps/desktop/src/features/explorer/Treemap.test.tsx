@@ -202,6 +202,93 @@ describe('the Explorer treemap', () => {
   })
 })
 
+/** The box of a tile and its hatch, if it has one. */
+function shapes(host: HTMLElement, name: string) {
+  const [box, hatch] = tile(host, name).querySelectorAll('rect')
+  return { box: must(box, `box of ${name}`), hatch }
+}
+
+function rectArea(rect: Element): number {
+  return Number(rect.getAttribute('width')) * Number(rect.getAttribute('height'))
+}
+
+/** Presses `option` in the segmented control `group`. */
+function pick(host: HTMLElement, group: string, option: string) {
+  return act$(() =>
+    button(must(host.querySelector(`[aria-label="${group}"]`), group), option).click(),
+  )
+}
+
+describe('the treemap modes', () => {
+  const MIB = 1024 ** 2
+  const DAY = 86_400
+  const now = Math.floor(Date.now() / 1000)
+  /** `deps`: big, all cleanable JavaScript, one file, written 2 days ago; `logs`: small, half
+   * cleanable, 100 files, written 2 years ago. The other entries of the harness follow. */
+  const TOP = [
+    entry(31, 'deps', {
+      size: 8 * MIB,
+      cleanable_bytes: 8 * MIB,
+      ecosystem: 'js',
+      files: 1,
+      newest_mtime: now - 2 * DAY,
+    }),
+    entry(32, 'logs', {
+      size: 2 * MIB,
+      cleanable_bytes: MIB,
+      files: 100,
+      newest_mtime: now - 800 * DAY,
+    }),
+    ...CHILDREN,
+  ]
+
+  async function renderTop() {
+    const shown = await render({
+      answers: {
+        list_children: (body) =>
+          Number(body.node) === 0 ? TOP : (LEVELS[Number(body.node)] ?? []),
+      },
+    })
+    await vi.waitFor(() => expect(hasTile(shown.host, 'logs')).toBe(true))
+    // web shows its level inside it.
+    await vi.waitFor(() => expect(hasTile(shown.host, 'src')).toBe(true))
+    return shown
+  }
+
+  it('draws the ecosystem color and a hatch over the cleanable share of the same tile', async () => {
+    const { host } = await renderTop()
+    const deps = shapes(host, 'deps')
+    const logs = shapes(host, 'logs')
+
+    expect(deps.box.style.fill).toBe('var(--color-eco-js)')
+    expect(must(deps.hatch, 'hatch of deps').getAttribute('fill')).toMatch(/^url\(#/u)
+    expect(rectArea(must(deps.hatch, 'hatch'))).toBeCloseTo(rectArea(deps.box))
+    expect(logs.box.style.fill).toBe('var(--color-mark-other)')
+    expect(rectArea(must(logs.hatch, 'hatch of logs'))).toBeCloseTo(rectArea(logs.box) / 2)
+    // web has cleanable bytes, but its level inside it carries the hatch.
+    expect(shapes(host, 'web').hatch).toBeUndefined()
+  })
+
+  it('the mode switch sets the area by file count and the color by age', async () => {
+    const { host } = await renderTop()
+    const area = (name: string) => rectArea(shapes(host, name).box)
+    expect(area('deps')).toBeGreaterThan(area('logs'))
+
+    await pick(host, 'Tile area', 'File count')
+    expect(area('logs')).toBeGreaterThan(area('deps'))
+
+    await pick(host, 'Color tiles by', 'Last write')
+    expect(shapes(host, 'deps').box.style.fill).toBe('var(--color-age-week)')
+    expect(shapes(host, 'logs').box.style.fill).toBe('var(--color-age-older)')
+    // api has no known write, so it takes the oldest step too.
+    expect(shapes(host, 'api').box.style.fill).toBe('var(--color-age-older)')
+    expect(host.textContent).toContain('Last 7 days')
+    expect(host.textContent).toContain('Older or unknown')
+    // The hatch stays in the age mode.
+    expect(shapes(host, 'logs').hatch).toBeDefined()
+  })
+})
+
 describe('the folder history of the Explorer', () => {
   it('goes back and forward through the folder history with the buttons and Alt+arrows', async () => {
     const { host, router } = await render()

@@ -406,6 +406,7 @@ impl State {
         let found = |m: &(u32, u32)| &self.found[m.1 as usize];
         let from = marked.partition_point(|m| m.0 < i);
         let to = marked.partition_point(|m| m.0 <= i + n.descendants);
+        let (files, newest_mtime) = experiments::subtree_age(tree, i);
         let ecosystem = marked
             .get(from)
             .filter(|m| m.0 == i)
@@ -422,6 +423,8 @@ impl State {
                 .map(|m| found(m).cleanable_bytes())
                 .sum(),
             ecosystem,
+            files,
+            newest_mtime,
         }
     }
 
@@ -2366,6 +2369,45 @@ mod tests {
         let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
         app.scan(Some(dir.display().to_string())).unwrap();
         (dir, app)
+    }
+
+    #[test]
+    fn children_carry_files_and_newest_mtime() {
+        let dir = std::env::temp_dir().join(format!("dclean-age-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        let at = |path: &str, secs: u64| {
+            std::fs::write(dir.join(path), b"x").unwrap();
+            let file = std::fs::File::open(dir.join(path)).unwrap();
+            file.set_modified(UNIX_EPOCH + Duration::from_secs(secs))
+                .unwrap();
+        };
+        at("a/x", 1_000_000);
+        at("a/b/y", 2_000_000);
+        at("f", 3_000_000);
+        // An mtime of 0 is unknown, so it gives no newest write.
+        at("z", 0);
+        for folder in ["a/b", "a"] {
+            std::fs::File::open(dir.join(folder))
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(500))
+                .unwrap();
+        }
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        app.scan(Some(dir.display().to_string())).unwrap();
+        let children = app.list_children(0).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let child = |name: &str| children.iter().find(|e| e.name == name).unwrap();
+        assert_eq!(
+            (child("a").files, child("a").newest_mtime),
+            (2, Some(2_000_000))
+        );
+        assert_eq!(
+            (child("f").files, child("f").newest_mtime),
+            (1, Some(3_000_000))
+        );
+        assert_eq!((child("z").files, child("z").newest_mtime), (1, None));
     }
 
     /// The names of the children of the folder `web` in the last scan.

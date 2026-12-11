@@ -4,7 +4,7 @@ import { NoScan } from '@/features/shell/NoScan'
 
 import { Crumbs, ExplorerOptions, FolderHistoryButtons, FolderRule } from './ExplorerParts'
 import { ExportScan, ImportedNote, OpenScanExport } from './ScanFile'
-import type { ColorBy } from './Treemap'
+import type { TreemapMode } from './treemap-mode'
 
 /**
  * Back and forward, the path, the folder actions, the view options, Export scan and Open export,
@@ -16,8 +16,8 @@ export function ExplorerHeader(props: {
   imported: ImportedScan | null
   artifactsOnly: boolean
   onArtifactsOnly: (value: boolean) => void
-  colorBy: ColorBy
-  onColorBy: (value: ColorBy) => void
+  mode: TreemapMode
+  onMode: (value: TreemapMode) => void
   depth: number
   onDepth: (value: number) => void
   onBack: (() => void) | null
@@ -35,8 +35,8 @@ export function ExplorerHeader(props: {
         <ExplorerOptions
           artifactsOnly={props.artifactsOnly}
           onArtifactsOnly={props.onArtifactsOnly}
-          colorBy={props.colorBy}
-          onColorBy={props.onColorBy}
+          mode={props.mode}
+          onMode={props.onMode}
           depth={props.depth}
           onDepth={props.onDepth}
         />

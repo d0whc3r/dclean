@@ -62,7 +62,17 @@ function candidate(path: string, size: number): Candidate {
 }
 
 function entry(name: string, size: number): TreeEntry {
-  return { node: 1, name, size, is_dir: true, descendants: 1, cleanable_bytes: 0, ecosystem: null }
+  return {
+    node: 1,
+    name,
+    size,
+    is_dir: true,
+    descendants: 1,
+    cleanable_bytes: 0,
+    ecosystem: null,
+    files: 1,
+    newest_mtime: null,
+  }
 }
 
 function stateWith(total: number, cleanable: number, candidates: number): AppState {

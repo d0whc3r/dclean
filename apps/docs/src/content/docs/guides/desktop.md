@@ -63,6 +63,8 @@ The Explorer opens the plan of an app bundle with **Plan uninstall in Apps** in 
 
 Each row of the Explorer shows the cleanable space of the folder, the number of findings in it, their rules, and the least safe level. The details panel shows the size, the findings, and the actions of the current row.
 
+Each treemap tile takes the color of its ecosystem, and a hatch covers the share of the tile that you can clean. **Tile area** sets the area of a tile by its size or by its file count. **Color tiles by** sets the color by the ecosystem or by the last write in the folder, from the last 7 days to older than 12 months.
+
 - Open the menu of a row or a treemap tile with a right click or the row button. It holds the actions that apply to the entry: **Move to Trash**, **Run** the clean command, **Protect**, **Ignore**, and **Show in Cleanup** for a folder with findings, and **Open in Explorer**, **Reveal in file manager**, **Copy path**, **New rule from this folder**, **Find duplicates here**, and **Scan only this folder** for any folder.
 - Select rows with their checkbox. The selection bar of Cleanup cleans, protects, or ignores their findings, and a permanent delete asks first. A guarded finding stays out of the selection.
 

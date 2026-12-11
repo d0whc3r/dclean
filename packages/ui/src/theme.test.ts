@@ -58,14 +58,16 @@ function contrast(theme: Map<string, string>, front: string, back: string): numb
 /** Text on its surface; the status colours are also text (`text-destructive`) on the page and cards. */
 /** The treemap labels of apps/desktop/src/features/explorer/Treemap.tsx (`fill-card`) on its tiles. */
 const TILE_LABEL = 'card'
+const AGES = ['week', 'month', 'year', 'older'].map((age) => `age-${age}`)
 const TILES = ['js', 'rust', 'go', 'apple', 'python', 'jvm', 'brew']
   .map((id) => `eco-${id}`)
-  .concat('mark-other', 'primary')
+  .concat('mark-other', AGES)
 
 /**
  * A pair below 4.5:1 that the light theme did not cause: in the dark theme the labels on the grey
- * "other" tiles were 2.69:1 with `fill-muted` and are 2.38:1 with `fill-card`.
- * ponytail: kept as before; a lighter dark --mark-other fixes it but changes the dark disk meter.
+ * "other" tiles were 2.69:1 with `fill-muted` and are 2.83:1 with `fill-card`.
+ * ponytail: dark --mark-other is 49%, so the hatch reaches 3.25:1; the label needs about L 60% for
+ * 4.5:1, which brings the grey close to --mark-trash in the dark disk meter.
  */
 const KNOWN_LOW: Record<string, string[]> = { dark: ['card on mark-other'] }
 
@@ -94,6 +96,7 @@ const MARKS = [
   'destructive',
   'info',
   'mark-trash',
+  ...AGES,
 ]
 
 function splitPair(pair: string): [string, string] {
@@ -122,6 +125,13 @@ describe('tokens.css', () => {
       const low = TEXT.filter(([front, back]) => contrast(theme, front, back) < 4.5)
         .map((pair) => pair.join(' on '))
         .filter((pair) => !(KNOWN_LOW[name] ?? []).includes(pair))
+      expect(low).toEqual([])
+    })
+
+    it(`gives the cleanable hatch of the treemap a contrast of 3:1 on each tile in the ${name} theme`, () => {
+      const low = TILES.map((tile) => `hatch on ${tile}`).filter(
+        (pair) => contrast(theme, ...splitPair(pair)) < 3,
+      )
       expect(low).toEqual([])
     })
 

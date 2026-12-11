@@ -6,10 +6,10 @@ import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react'
 import { Fragment } from 'react'
 
-import { RuleCell } from '@/components/data'
+import { RuleCell, Swatch } from '@/components/data'
 import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 
-import type { ColorBy } from './Treemap'
+import { AGES, type TreemapMode } from './treemap-mode'
 
 /** The path of the folder. A click on a folder above notes a new visit with `onCrumb`. */
 export function Crumbs({
@@ -85,13 +85,32 @@ export function FolderRule({ path }: { path: string | null }) {
   return path === null ? null : <NewRuleFromFolder path={path} />
 }
 
-export function TreemapKey({ colorBy, entries }: { colorBy: ColorBy; entries: TreeEntry[] }) {
-  if (colorBy === 'cleanable') {
+/** The hatch of the cleanable share, as the treemap draws it. */
+function HatchKey() {
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      <Swatch
+        color="repeating-linear-gradient(-45deg, var(--color-hatch) 0 1.5px, var(--color-mark-other) 1.5px 4px)"
+        className="size-3"
+      />
+      Cleanable share
+    </span>
+  )
+}
+
+/** The colors of the treemap, and its hatch. */
+export function TreemapKey({ mode, entries }: { mode: TreemapMode; entries: TreeEntry[] }) {
+  if (mode.color === 'age') {
     return (
       <>
-        <span>Nothing to clean</span>
-        <span className="h-2 w-36 rounded-[2px] bg-linear-to-r from-mark-other to-primary" />
-        <span>All of it can be cleaned</span>
+        <span>Last write:</span>
+        {AGES.map((age) => (
+          <span key={age.id} className="inline-flex items-center gap-2 whitespace-nowrap">
+            <Swatch color={`var(--color-age-${age.id})`} />
+            {age.label}
+          </span>
+        ))}
+        <HatchKey />
       </>
     )
   }
@@ -106,13 +125,19 @@ export function TreemapKey({ colorBy, entries }: { colorBy: ColorBy; entries: Tr
         <RuleCell key={ecosystem} ecosystem={ecosystem} />
       ))}
       <RuleCell ecosystem={null}>No artifacts</RuleCell>
+      <HatchKey />
     </>
   )
 }
 
+const AREA_OPTIONS = [
+  { value: 'size', label: 'Size' },
+  { value: 'files', label: 'File count' },
+] as const
+
 const COLOR_OPTIONS = [
-  { value: 'cleanable', label: 'Cleanable share' },
   { value: 'eco', label: 'Ecosystem' },
+  { value: 'age', label: 'Last write' },
 ] as const
 
 const DEPTH_OPTIONS = [
@@ -121,12 +146,12 @@ const DEPTH_OPTIONS = [
   { value: '3', label: '3 levels' },
 ] as const
 
-/** The filter to folders with artifacts, the color of the treemap tiles, and its depth. */
+/** The filter to folders with artifacts, the area and color of the treemap tiles, and its depth. */
 export function ExplorerOptions(props: {
   artifactsOnly: boolean
   onArtifactsOnly: (value: boolean) => void
-  colorBy: ColorBy
-  onColorBy: (value: ColorBy) => void
+  mode: TreemapMode
+  onMode: (value: TreemapMode) => void
   depth: number
   onDepth: (value: number) => void
 }) {
@@ -141,10 +166,16 @@ export function ExplorerOptions(props: {
         Only folders with artifacts
       </label>
       <Segmented
+        label="Tile area"
+        value={props.mode.area}
+        options={AREA_OPTIONS}
+        onValueChange={(area) => props.onMode({ ...props.mode, area })}
+      />
+      <Segmented
         label="Color tiles by"
-        value={props.colorBy}
+        value={props.mode.color}
         options={COLOR_OPTIONS}
-        onValueChange={props.onColorBy}
+        onValueChange={(color) => props.onMode({ ...props.mode, color })}
       />
       <Segmented
         label="Treemap depth"

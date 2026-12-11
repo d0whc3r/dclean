@@ -123,6 +123,11 @@ pub struct TreeEntry {
     pub cleanable_bytes: u64,
     /// The ecosystem of the rule when this entry is a candidate.
     pub ecosystem: Option<String>,
+    /// The files in the subtree of the entry: 1 for a file, and no folder counts.
+    pub files: u32,
+    /// The newest modification time in the subtree, in Unix seconds, or `None` when every
+    /// entry has mtime 0 (unknown, or at or before 1970).
+    pub newest_mtime: Option<u32>,
 }
 
 /// A child of a folder that `list_folder` read from disk.

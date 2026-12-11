@@ -37,6 +37,8 @@ export function entry(node: number, name: string, extra: Partial<TreeEntry> = {}
     descendants: 1,
     cleanable_bytes: 0,
     ecosystem: null,
+    files: 1,
+    newest_mtime: null,
     ...extra,
   }
 }

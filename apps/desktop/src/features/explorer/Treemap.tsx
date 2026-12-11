@@ -4,25 +4,44 @@ import { useEffect, useRef, type KeyboardEvent } from 'react'
 
 import { Boundary } from '@/components/Failure'
 import { ecoColor } from '@/lib/ecosystems'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, formatCount } from '@/lib/format'
 
 import { pointAnchor, type MenuAnchor } from './menu-anchor'
 import { HEAD_H, isDirection, nestedTiles, nextTile, type Tile } from './nested-treemap'
 import { childrenQuery } from './queries'
+import { AGES, type TreemapMode } from './treemap-mode'
 
-export type ColorBy = 'cleanable' | 'eco'
+const HATCH_ID = 'treemap-hatch'
 
 const BOX = { x: 0, y: 0, w: 960, h: 600 }
 const LABEL_MIN_W = 90
 const LABEL_MIN_H = 40
 const CHAR_W = 7
 
-function tileColor(entry: TreeEntry, colorBy: ColorBy): string {
-  if (colorBy === 'eco') {
-    return ecoColor(entry.cleanable_bytes > 0 ? (entry.ecosystem ?? null) : null)
+const DAY = 86_400
+
+function weightOf(area: TreemapMode['area']): (entry: TreeEntry) => number {
+  return area === 'files' ? (entry) => entry.files : (entry) => entry.size
+}
+
+/** The ecosystem of the paint entry, or the age of the newest write in the tile. */
+function tileColor(tile: Tile, color: TreemapMode['color']): string {
+  if (color === 'eco') {
+    const { paint } = tile
+    return ecoColor(paint.cleanable_bytes > 0 ? (paint.ecosystem ?? null) : null)
   }
-  const share = entry.size > 0 ? Math.min(1, entry.cleanable_bytes / entry.size) : 0
-  return `color-mix(in oklab, var(--color-primary) ${Math.round(share * 100)}%, var(--color-mark-other))`
+  const newest = tile.entry.newest_mtime
+  // An unknown write takes the color of the oldest step, and the legend names them together.
+  if (newest == null) {
+    return 'var(--color-age-older)'
+  }
+  const days = (Date.now() / 1000 - newest) / DAY
+  return `var(--color-age-${AGES.find((step) => days < step.days)?.id ?? 'older'})`
+}
+
+/** The cleanable share of the paint entry, from 0 to 1. */
+function cleanableShare({ paint }: Tile): number {
+  return paint.size > 0 ? Math.min(1, paint.cleanable_bytes / paint.size) : 0
 }
 
 function clip(name: string, width: number): string {
@@ -45,21 +64,36 @@ function useChildren(nodes: number[]): (node: number) => TreeEntry[] | undefined
  * The tiles of `depth` levels below the folder. Each level needs the children of the level above
  * it, so the levels load in rounds: three rounds cover the depth of 3.
  */
-function useTiles(entries: TreeEntry[], depth: number): Tile[] {
+function useTiles(entries: TreeEntry[], depth: number, weight: (entry: TreeEntry) => number) {
   // The first round knows no children yet.
   const first = useChildren([])
-  const second = useChildren(nestedTiles(entries, first, depth, BOX).looked)
-  const third = useChildren(nestedTiles(entries, second, depth, BOX).looked)
-  return nestedTiles(entries, third, depth, BOX).tiles
+  const second = useChildren(nestedTiles(entries, first, depth, { box: BOX, weight }).looked)
+  const third = useChildren(nestedTiles(entries, second, depth, { box: BOX, weight }).looked)
+  return nestedTiles(entries, third, depth, { box: BOX, weight }).tiles
 }
 
-/** The box, the tooltip, and the label of a tile. */
-function TileShape({ tile, colorBy, active }: { tile: Tile; colorBy: ColorBy; active: boolean }) {
+function filesText(files: number): string {
+  return `${formatCount(files)} ${files === 1 ? 'file' : 'files'}`
+}
+
+function lastWrite(newest: number | null | undefined): string {
+  return newest == null
+    ? 'no known write'
+    : `last write ${new Date(newest * 1000).toISOString().slice(0, 10)}`
+}
+
+/**
+ * The box, the tooltip, and the label of a tile. A tile without a level inside it draws the
+ * hatch over its cleanable share, at the bottom; a tile with a level inside leaves it to them.
+ */
+function TileShape({ tile, mode, active }: { tile: Tile; mode: TreemapMode; active: boolean }) {
   const { x, y, w, h, entry } = tile
+  const share = tile.nested ? 0 : cleanableShare(tile)
+  const fill = tileColor(tile, mode.color)
   return (
     <>
       <title>
-        {`${entry.name}: ${formatBytes(entry.size)}, ${entry.cleanable_bytes > 0 ? formatBytes(entry.cleanable_bytes) : 'nothing'} cleanable`}
+        {`${entry.name}: ${formatBytes(entry.size)}, ${entry.cleanable_bytes > 0 ? formatBytes(entry.cleanable_bytes) : 'nothing'} cleanable, ${filesText(entry.files)}, ${lastWrite(entry.newest_mtime)}`}
       </title>
       <rect
         x={x}
@@ -67,22 +101,45 @@ function TileShape({ tile, colorBy, active }: { tile: Tile; colorBy: ColorBy; ac
         width={w}
         height={h}
         rx={3}
-        style={{ fill: tileColor(tile.paint, colorBy) }}
+        style={{ fill }}
         className={`group-focus-visible:stroke-foreground group-focus-visible:stroke-4 ${
           active ? 'stroke-foreground stroke-2' : 'stroke-card stroke-2'
         }`}
       />
-      <TileLabel tile={tile} />
+      {share > 0 && (
+        <rect
+          x={x}
+          y={y + h * (1 - share)}
+          width={w}
+          height={h * share}
+          rx={3}
+          fill={`url(#${HATCH_ID})`}
+          className="pointer-events-none"
+        />
+      )}
+      <TileLabel tile={tile} area={mode.area} halo={fill} />
     </>
   )
 }
 
-function TileLabel({ tile }: { tile: Tile }) {
+/** The name and the measure of a tile, with a halo of the tile color that keeps them clear of the hatch. */
+function TileLabel({ tile, area, halo }: { tile: Tile; area: TreemapMode['area']; halo: string }) {
+  const style = {
+    stroke: halo,
+    strokeWidth: 4,
+    strokeLinejoin: 'round',
+    paintOrder: 'stroke',
+  } as const
   const { x, y, w, h, entry } = tile
+  const size = area === 'files' ? filesText(entry.files) : formatBytes(entry.size)
   if (tile.nested) {
-    const size = formatBytes(entry.size)
     return w > LABEL_MIN_W ? (
-      <text x={x + 6} y={y + HEAD_H - 5} className="pointer-events-none fill-card text-xs">
+      <text
+        x={x + 6}
+        y={y + HEAD_H - 5}
+        className="pointer-events-none fill-card text-xs"
+        style={style}
+      >
         <tspan>{clip(entry.name, w - (size.length + 2) * CHAR_W)}</tspan>
         <tspan dx={8} className="font-mono text-[11px]">
           {size}
@@ -95,11 +152,16 @@ function TileLabel({ tile }: { tile: Tile }) {
   }
   return (
     <>
-      <text x={x + 8} y={y + 18} className="pointer-events-none fill-card text-xs">
+      <text x={x + 8} y={y + 18} className="pointer-events-none fill-card text-xs" style={style}>
         {clip(entry.name, w)}
       </text>
-      <text x={x + 8} y={y + 34} className="pointer-events-none fill-card font-mono text-[11px]">
-        {formatBytes(entry.size)}
+      <text
+        x={x + 8}
+        y={y + 34}
+        className="pointer-events-none fill-card font-mono text-[11px]"
+        style={style}
+      >
+        {size}
       </text>
     </>
   )
@@ -115,7 +177,7 @@ function TileLabel({ tile }: { tile: Tile }) {
 function TreemapTiles({
   entries,
   label,
-  colorBy,
+  mode,
   depth,
   activeNode,
   focusNode,
@@ -127,7 +189,7 @@ function TreemapTiles({
 }: {
   entries: TreeEntry[]
   label: string
-  colorBy: ColorBy
+  mode: TreemapMode
   depth: number
   activeNode: number | null
   focusNode: number | null
@@ -137,7 +199,7 @@ function TreemapTiles({
   onUp: () => void
   onMenu: (entry: TreeEntry, anchor: MenuAnchor) => void
 }) {
-  const tiles = useTiles(entries, depth)
+  const tiles = useTiles(entries, depth, weightOf(mode.area))
   const svg = useRef<SVGSVGElement>(null)
   const tileAt = (selector: string) => svg.current?.querySelector<SVGGElement>(selector)
 
@@ -176,6 +238,17 @@ function TreemapTiles({
       viewBox={`0 0 ${BOX.w} ${BOX.h}`}
       className="aspect-[16/10] h-auto w-full"
     >
+      <defs>
+        <pattern
+          id={HATCH_ID}
+          width={6}
+          height={6}
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <line x1={0} y1={0} x2={0} y2={6} className="stroke-hatch" strokeWidth={2} />
+        </pattern>
+      </defs>
       {tiles.map((tile, index) => {
         const { entry } = tile
         return (
@@ -196,7 +269,7 @@ function TreemapTiles({
             }}
             className={`group outline-none ${entry.is_dir ? 'cursor-pointer hover:opacity-85' : ''}`}
           >
-            <TileShape tile={tile} colorBy={colorBy} active={entry.node === activeNode} />
+            <TileShape tile={tile} mode={mode} active={entry.node === activeNode} />
           </g>
         )
       })}
