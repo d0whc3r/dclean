@@ -6,10 +6,10 @@ use std::path::Path;
 
 use rusqlite::{Connection, ToSql, params_from_iter};
 
-use super::{Projects, Store, method_name, time};
+use super::{Experiments, Projects, Store, method_name, time};
 use crate::{
     Analysis, AnalysisFilter, DayFreed, GroupTotal, Recommendation, RecommendationKind, Regrowth,
-    RuleFailures, StaleProject,
+    RuleFailures, StaleExperiment, StaleProject,
 };
 
 /// A project with artifacts and no change for this many days is stale.
@@ -116,6 +116,7 @@ impl Store {
             failing_rules,
             regrowth,
             stale,
+            stale_experiments: stale_experiments(db, f.project.as_deref(), now)?,
             ecosystems: distinct(db, "ecosystem")?,
             rule_ids: distinct(db, "rule_id")?,
         })
@@ -150,7 +151,7 @@ fn regrowth(
         .collect::<Result<_, _>>()?;
     let snapshots: Vec<(u64, &str, Projects)> = snapshots
         .iter()
-        .map(|(at, root, json)| (*at, root.as_str(), projects_of(json)))
+        .map(|(at, root, json)| (*at, root.as_str(), folder_times(json)))
         .collect();
     let mut out: Vec<Regrowth> = cleaned
         .into_iter()
@@ -182,12 +183,7 @@ fn stale(
     now: u64,
 ) -> Result<Vec<StaleProject>, rusqlite::Error> {
     let mut found: BTreeMap<String, StaleProject> = BTreeMap::new();
-    let mut stmt = db.prepare(
-        "SELECT projects FROM scan_snapshots s
-         WHERE at = (SELECT MAX(at) FROM scan_snapshots WHERE root = s.root) ORDER BY at",
-    )?;
-    for json in stmt.query_map([], |r| r.get::<_, String>(0))? {
-        let projects = projects_of(&json?);
+    for (_, projects, _) in newest_snapshots(db)? {
         for (project, (bytes, changed)) in projects {
             let days = now.saturating_sub(changed) / 86_400;
             if changed == 0 || days < STALE_DAYS || filter.is_some_and(|f| !project.contains(f)) {
@@ -208,6 +204,56 @@ fn stale(
     out.sort_by_key(|r| std::cmp::Reverse(r.cleanable_bytes));
     out.truncate(TOP);
     Ok(out)
+}
+
+/// The stale experiments of the newest scan of each root that still had no write for
+/// [`STALE_DAYS`] at `now`, largest first.
+fn stale_experiments(
+    db: &Connection,
+    filter: Option<&str>,
+    now: u64,
+) -> Result<Vec<StaleExperiment>, rusqlite::Error> {
+    let mut found = Experiments::new();
+    for (root, _, experiments) in newest_snapshots(db)? {
+        // A newer scan replaces every older value under its root, also a folder that it no
+        // longer reports.
+        found.retain(|path, _| !Path::new(path).starts_with(&root));
+        found.extend(
+            experiments
+                .into_iter()
+                .filter(|(path, _)| filter.is_none_or(|f| path.contains(f))),
+        );
+    }
+    let mut out: Vec<StaleExperiment> = found
+        .into_iter()
+        .map(|(path, (size, newest))| StaleExperiment {
+            path,
+            size,
+            days_unwritten: crate::experiments::days_since(newest, now),
+        })
+        .filter(|e| u64::from(e.days_unwritten) >= STALE_DAYS)
+        .collect();
+    out.sort_by_key(|e| std::cmp::Reverse(e.size));
+    out.truncate(TOP);
+    Ok(out)
+}
+
+/// The newest snapshot of each root, oldest first: its root, projects, and stale experiments.
+fn newest_snapshots(
+    db: &Connection,
+) -> Result<Vec<(String, Projects, Experiments)>, rusqlite::Error> {
+    db.prepare(
+        "SELECT root, projects, experiments FROM scan_snapshots s
+         WHERE at = (SELECT MAX(at) FROM scan_snapshots WHERE root = s.root) ORDER BY at",
+    )?
+    .query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            folder_times(&r.get::<_, String>(1)?),
+            folder_times(&r.get::<_, String>(2)?),
+        ))
+    })?
+    .collect()
 }
 
 /// At most three of each kind, ranked so the first is the best next action: the regrowing and
@@ -262,7 +308,9 @@ fn distinct(db: &Connection, column: &str) -> Result<Vec<String>, rusqlite::Erro
 
 /// The projects of a scan snapshot. A snapshot that does not parse counts as empty, with a log:
 /// one broken row must not hide the others.
-fn projects_of(json: &str) -> Projects {
+/// A JSON map of folder to `[bytes, Unix time]`: the `projects` and the `experiments` of a
+/// snapshot have this shape.
+fn folder_times(json: &str) -> Projects {
     serde_json::from_str(json)
         .inspect_err(|e| eprintln!("dclean: skipped a scan snapshot that does not parse: {e}"))
         .unwrap_or_default()
@@ -423,6 +471,48 @@ mod tests {
         assert_eq!((r.project.as_str(), r.rule_id.as_str()), ("/r/a", "yarn"));
         assert_eq!(r.cleaned_at, "2026-11-27T00:00:00Z");
         assert_eq!(r.freed_bytes, 500 * MB, "the bytes of every clean add up");
+    }
+
+    fn experiments_snapshot(db: &Connection, at: u64, root: &str, experiments: &str) {
+        db.execute(
+            "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash, groups, experiments)
+             VALUES (?1, ?2, 0, 0, 0, '{}', '{}', '', '{}', ?3)",
+            params![at, root, experiments],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn stale_experiments_drop_young_folders_and_folders_that_a_newer_scan_left_out() {
+        let store = Store::open_memory();
+        let db = store.db.as_ref().unwrap();
+        // The scan of /r reports /r/a/tries (40 days) and /r/b/experiments, whose newest write
+        // is 20 days old. The newer scan of /r/a no longer reports /r/a/tries.
+        experiments_snapshot(
+            db,
+            NOW - 2 * DAY,
+            "/r",
+            &format!(
+                r#"{{"/r/a/tries":[{},{}],"/r/b/experiments":[{},{}],"/r/c/tries":[{},{}]}}"#,
+                MB,
+                NOW - 40 * DAY,
+                MB,
+                NOW - 20 * DAY,
+                2 * MB,
+                NOW - 50 * DAY
+            ),
+        );
+        experiments_snapshot(db, NOW - DAY, "/r/a", "{}");
+        let a = store.analysis(&AnalysisFilter::default(), NOW).unwrap();
+
+        assert_eq!(
+            a.stale_experiments,
+            [StaleExperiment {
+                path: "/r/c/tries".into(),
+                size: 2 * MB,
+                days_unwritten: 50,
+            }]
+        );
     }
 
     #[test]

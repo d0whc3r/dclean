@@ -171,6 +171,7 @@ mod tests {
                 .collect(),
             groups: projects.iter().map(|(k, v)| ((*k).into(), *v)).collect(),
             rules_hash: rules_hash.into(),
+            experiments: BTreeMap::new(),
         }
     }
 

@@ -124,6 +124,19 @@ fn render(a: &Analysis) -> String {
         "Stale projects: cleanable, days unchanged, project",
         stale.collect(),
     );
+    let experiments = a.stale_experiments.iter().map(|e| {
+        format!(
+            "{:>10}  {:>4}  {}",
+            format_size(e.size),
+            e.days_unwritten,
+            e.path
+        )
+    });
+    table(
+        &mut out,
+        "Stale experiments, a report only with no clean action because the match is by name: size, days unwritten, folder",
+        experiments.collect(),
+    );
     let failing = a.failing_rules.iter().map(|f| {
         format!(
             "{:>4}  {:>4}  {}  {}: {}",

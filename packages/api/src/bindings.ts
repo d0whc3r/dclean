@@ -22,6 +22,7 @@ export const commands = {
 	clean: (paths: string[], method: Method, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean", { paths, method }, options)),
 	runCleanCommand: (path: string, options?: InvokeOptions) => typedError<CommandOutput, AppError>(__TAURI_INVOKE("run_clean_command", { path }, options)),
 	listWorktrees: (options?: InvokeOptions) => typedError<Worktree[], AppError>(__TAURI_INVOKE("list_worktrees", undefined, options)),
+	listStaleExperiments: (options?: InvokeOptions) => typedError<StaleExperiment[], AppError>(__TAURI_INVOKE("list_stale_experiments", undefined, options)),
 	checkWorktreePrs: (options?: InvokeOptions) => typedError<Worktree[], AppError>(__TAURI_INVOKE("check_worktree_prs", undefined, options)),
 	cleanWorktrees: (paths: string[], deleteBranch: boolean, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean_worktrees", { paths, deleteBranch }, options)),
 	startJobs: (items: JobRequest[], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("start_jobs", { items }, options)),
@@ -190,6 +191,7 @@ export type Analysis = {
 	failing_rules: RuleFailures[],
 	regrowth: Regrowth[],
 	stale: StaleProject[],
+	stale_experiments: StaleExperiment[],
 	recommendations: Recommendation[],
 	/**  The values for the filters, from all the cleanups. */
 	ecosystems: string[],
@@ -1558,6 +1560,17 @@ export type Source =
 "appimage" | 
 /**  A program of the uninstall keys of the Windows registry. */
 "registry";
+
+/**
+ *  A folder named `tries`, `experiments`, or `worktrees` with no write for a long time. It is a
+ *  report only, with no clean action, because the match is by name only.
+ */
+export type StaleExperiment = {
+	path: string,
+	size: number,
+	/**  Days since the newest write in the folder. */
+	days_unwritten: number,
+};
 
 /**  A project with artifacts and no change for a long time. */
 export type StaleProject = {

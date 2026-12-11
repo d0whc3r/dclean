@@ -53,6 +53,7 @@ import type {
   ScanRoot,
   SelectionExport,
   SelectionSize,
+  StaleExperiment,
   TrashStatus,
   TreeEntry,
   Worktree,
@@ -248,6 +249,8 @@ export const api = {
   clean: (paths: string[], method: Method) => call<CleanResult[]>('clean', { paths, method }),
   runCleanCommand: (path: string) => call<CommandOutput>('run_clean_command', { path }),
   listWorktrees: () => call<Worktree[]>('list_worktrees'),
+  /** The stale experiments of the last scan: a report only, with no clean action. */
+  listStaleExperiments: () => call<StaleExperiment[]>('list_stale_experiments'),
   /** Reads the GitHub pull request of each pushed worktree with `gh`; a scan never does. */
   checkWorktreePrs: () => call<Worktree[]>('check_worktree_prs'),
   cleanWorktrees: (paths: string[], deleteBranch: boolean) =>

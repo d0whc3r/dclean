@@ -34,13 +34,19 @@ export const trashQuery = queryOptions({
   queryFn: () => api.trashStatus(),
 })
 
+/** The stale experiments of the last scan; a scan event refetches them. */
+export const staleExperimentsQuery = queryOptions({
+  queryKey: ['stale_experiments'],
+  queryFn: () => api.listStaleExperiments(),
+})
+
 /** The growth alerts of the current root; a scan event refetches them. */
 export const alertsQuery = queryOptions({
   queryKey: ['alerts'],
   queryFn: () => api.checkAlerts(),
 })
 
-/** The data of the overview: the state, the candidates, the caches, the disk, the Trash, the totals of the jobs of this session, and the alerts. */
+/** The data of the overview: the state, the candidates, the caches, the disk, the Trash, the totals of the jobs of this session, the alerts, and the stale experiments. */
 export function useOverview() {
   const state = useQuery(stateQuery).data
   const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
@@ -57,5 +63,6 @@ export function useOverview() {
     trash: useQuery(trashQuery).data,
     session: sessionJobTotals(useJobs(), candidates ?? [], caches ?? []),
     alerts: useQuery(alertsQuery).data?.alerts,
+    experiments: useQuery(staleExperimentsQuery).data,
   }
 }

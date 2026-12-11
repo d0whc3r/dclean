@@ -10,7 +10,7 @@ use dclean_app::{
     ExclusionChange, ExclusionList, FolderEntry, FolderList, GuiLink, HistoryEntry, HistoryFilter,
     InstalledApp, ItemList, Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan,
     OrphanReport, PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest,
-    RuleView, ScanDiff, ScanRoot, SelectionExport, SelectionSize, TreeEntry,
+    RuleView, ScanDiff, ScanRoot, SelectionExport, SelectionSize, StaleExperiment, TreeEntry,
 };
 use dclean_core::{GitReport, McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
@@ -140,6 +140,11 @@ async fn clean(
 #[tauri::command]
 async fn run_clean_command(app: State<'_, App>, path: String) -> Result<CommandOutput, AppError> {
     blocking(&app, move |a| a.run_clean_command(&path)).await
+}
+
+#[tauri::command]
+async fn list_stale_experiments(app: State<'_, App>) -> Result<Vec<StaleExperiment>, AppError> {
+    blocking(&app, |a| Ok(a.list_stale_experiments())).await
 }
 
 #[tauri::command]
@@ -498,6 +503,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             clean,
             run_clean_command,
             list_worktrees,
+            list_stale_experiments,
             check_worktree_prs,
             clean_worktrees,
             start_jobs,

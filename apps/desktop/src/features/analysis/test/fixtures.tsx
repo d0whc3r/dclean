@@ -61,6 +61,7 @@ export const DATA: Data = {
     },
   ],
   stale: [{ project: '/src/old', cleanable_bytes: 400 * MIB, days_unchanged: 90 }],
+  stale_experiments: [],
   // Ranked by dclean-app: the largest bytes first, then the failing rules.
   recommendations: [
     { kind: 'stale', subject: '/src/old', bytes: 400 * MIB, count: 90 },
@@ -82,6 +83,7 @@ export const EMPTY_DATA: Data = {
   failing_rules: [],
   regrowth: [],
   stale: [],
+  stale_experiments: [],
   recommendations: [],
 }
 

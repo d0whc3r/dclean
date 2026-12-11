@@ -27,7 +27,7 @@ The UI follows the light or dark theme of the system. To pick another theme, use
 
 | Tab | What it shows |
 | --- | --- |
-| Overview | The total size, the cleanable size, the space per ecosystem, and the largest folders. |
+| Overview | The total size, the cleanable size, the space per ecosystem, the largest folders, and the stale experiments: folders named `tries`, `experiments`, or `worktrees` with no write for 30 days, as a report with no clean action. |
 | Explorer | The folder tree of the scan, largest first, with a treemap, the findings of each folder, and a details panel. |
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |

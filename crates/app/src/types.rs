@@ -516,6 +516,16 @@ pub struct StaleProject {
     pub days_unchanged: u32,
 }
 
+/// A folder named `tries`, `experiments`, or `worktrees` with no write for a long time. It is a
+/// report only, with no clean action, because the match is by name only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct StaleExperiment {
+    pub path: String,
+    pub size: u64,
+    /// Days since the newest write in the folder.
+    pub days_unwritten: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum RecommendationKind {
@@ -631,6 +641,7 @@ pub struct Analysis {
     pub failing_rules: Vec<RuleFailures>,
     pub regrowth: Vec<Regrowth>,
     pub stale: Vec<StaleProject>,
+    pub stale_experiments: Vec<StaleExperiment>,
     pub recommendations: Vec<Recommendation>,
     /// The values for the filters, from all the cleanups.
     pub ecosystems: Vec<String>,

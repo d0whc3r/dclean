@@ -156,6 +156,7 @@ mod tests {
                 .collect(),
             groups: std::collections::BTreeMap::new(),
             rules_hash: rules_hash.into(),
+            experiments: std::collections::BTreeMap::new(),
         });
     }
 

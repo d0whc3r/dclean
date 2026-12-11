@@ -6,6 +6,7 @@ mod browse;
 mod duplicates;
 mod editor;
 mod exclusions;
+mod experiments;
 mod folders;
 mod git_state;
 /// The same helper as `write_script` in dclean-core, whose test code this crate cannot use.
@@ -225,6 +226,8 @@ struct State {
     /// The linked worktrees of the last scan, largest first, with the PR states of the last
     /// `check_worktree_prs`.
     worktrees: Vec<Worktree>,
+    /// The stale experiments of the last scan, by folder: the bytes and the newest mtime.
+    experiments: history::Experiments,
     /// The entries of the last folders that the Explorer listed: an entry job accepts only them.
     listed: Vec<browse::Listed>,
 }
@@ -504,6 +507,7 @@ impl App {
                 app_sizes_epoch: 0,
                 duplicates: None,
                 worktrees: Vec::new(),
+                experiments: history::Experiments::new(),
                 listed: Vec::new(),
             }),
             config_write: Mutex::new(()),
@@ -657,6 +661,7 @@ impl App {
         st.evaluated.clear();
         st.marked.clear();
         st.worktrees.clear();
+        st.experiments.clear();
         st.cache_epoch += 1;
         Ok(ScanJob {
             root,
@@ -791,6 +796,23 @@ impl App {
                 let worktrees =
                     find_worktrees(&tree, &config, &worktree_hints(), &steps(&matching));
                 cancelled()?;
+                // The linked worktrees and the orphan worktree folders: their own rows show them.
+                let known: Vec<PathBuf> = worktrees
+                    .iter()
+                    .map(|w| w.path.clone())
+                    .chain(
+                        found
+                            .iter()
+                            .filter(|c| c.rule_id == dclean_core::ORPHAN_RULE)
+                            .map(|c| c.path.clone()),
+                    )
+                    .collect();
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let experiments =
+                    experiments::stale_experiments(&tree, &config, &known, now, &steps(&matching));
+                cancelled()?;
                 report(ScanPhase::Measuring, 0, 0, &root);
                 measure_candidates(&mut found, &steps(&measuring));
                 cancelled()?;
@@ -798,7 +820,7 @@ impl App {
                 report(ScanPhase::Caches, 0, 0, &root);
                 let caches = caches_of(&rules, &config, engine_clis, &steps(&caches));
                 cancelled()?;
-                Ok((tree, found, projects, caches, worktrees))
+                Ok((tree, found, (projects, experiments), caches, worktrees))
             })
         };
         // Its own pool: a job of another feature on the global pool, such as a duplicate search,
@@ -822,7 +844,7 @@ impl App {
             st.scanning = false;
             st.pending.clear();
             match result {
-                Ok((tree, found, projects, caches, worktrees)) => {
+                Ok((tree, found, (projects, experiments), caches, worktrees)) => {
                     // A rule or config change during the scan makes the caches stale.
                     if st.cache_epoch == cache_epoch {
                         st.caches = caches;
@@ -841,6 +863,7 @@ impl App {
                     st.scanned_at = rfc3339(SystemTime::now());
                     st.found = found;
                     st.worktrees = worktrees;
+                    st.experiments = experiments;
                     st.evaluated = rules.iter().map(|r| r.id.clone()).collect();
                     st.outcome = Some(ScanOutcome::Finished);
                     st.update_summary();
@@ -903,6 +926,7 @@ impl App {
             st.outcome = Some(ScanOutcome::Finished);
             st.pending.clear();
             st.found.clear();
+            st.experiments.clear();
             st.evaluated.clear();
             st.summary = Some(ScanSummary {
                 total_bytes: tree.nodes[0].size,
@@ -1661,6 +1685,7 @@ fn snapshot_of<'a>(
         ecosystems,
         projects,
         groups,
+        experiments: st.experiments.clone(),
         rules_hash: rules_hash(rules, config),
     }
 }

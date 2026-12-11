@@ -13,7 +13,7 @@ import { IncompleteScan, Summary } from './Summary'
 
 /** The first section: what the user can get back, the disk, and where the space is. */
 export function Overview() {
-  const { state, candidates, caches, disk, trash, session, alerts } = useOverview()
+  const { state, candidates, caches, disk, trash, session, alerts, experiments } = useOverview()
 
   if (state?.summary == null) {
     return <NoScan candidates={candidates} />
@@ -58,7 +58,7 @@ export function Overview() {
         parts={bySafety([...candidates, ...caches])}
       />
       <EcosystemPanel candidates={candidates} caches={caches} />
-      <LargestPanel candidates={candidates} caches={caches} />
+      <LargestPanel candidates={candidates} caches={caches} experiments={experiments} />
     </div>
   )
 }

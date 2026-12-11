@@ -13,6 +13,7 @@ use rusqlite_migration::{M, Migrations};
 
 mod alerts;
 mod analysis;
+pub(crate) use analysis::STALE_DAYS;
 mod diff;
 mod mcp;
 
@@ -29,6 +30,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(""),
     M::up(""),
     M::up(""),
+    M::up("ALTER TABLE scan_snapshots ADD COLUMN experiments TEXT NOT NULL DEFAULT '{}';"),
 ];
 
 /// The first `user_version` that [`MIGRATIONS`] can migrate. An older file moves to
@@ -103,6 +105,8 @@ pub(crate) struct Snapshot<'a> {
     pub projects: Projects,
     /// Cleanable bytes by project group key (`ProjectGroup::key`), for `scan_diff`.
     pub groups: BTreeMap<String, u64>,
+    /// The stale experiments of the scan, for `analysis`.
+    pub experiments: Experiments,
     /// The fingerprint of the rules and the exclusions of the scan; see `rules_hash`.
     pub rules_hash: String,
 }
@@ -110,6 +114,10 @@ pub(crate) struct Snapshot<'a> {
 /// By project folder: the cleanable bytes and the newest mtime (Unix seconds) of the folder and
 /// its markers.
 pub(crate) type Projects = BTreeMap<String, (u64, u64)>;
+
+/// By folder: the bytes and the newest mtime (Unix seconds) of a stale experiment
+/// (`experiments::stale_experiments`).
+pub(crate) type Experiments = BTreeMap<String, (u64, u64)>;
 
 pub(crate) struct Store {
     /// `None` only when SQLite cannot open even in memory; then nothing is recorded.
@@ -171,13 +179,14 @@ impl Store {
                     e,
                     serde_json::to_string(&s.projects)?,
                     serde_json::to_string(&s.groups)?,
+                    serde_json::to_string(&s.experiments)?,
                 ))
             })
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))
-            .and_then(|(ecosystems, projects, groups)| {
+            .and_then(|(ecosystems, projects, groups, experiments)| {
                 db.execute(
-                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash, groups)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    "INSERT INTO scan_snapshots (at, root, total_bytes, cleanable_bytes, candidates, ecosystems, projects, rules_hash, groups, experiments)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     params![
                         now(),
                         s.root.display().to_string(),
@@ -188,6 +197,7 @@ impl Store {
                         projects,
                         s.rules_hash,
                         groups,
+                        experiments,
                     ],
                 )
             });
@@ -493,6 +503,7 @@ mod tests {
             projects: BTreeMap::new(),
             groups: BTreeMap::new(),
             rules_hash: String::new(),
+            experiments: BTreeMap::new(),
         });
         let row: (String, u64, String) = store
             .db

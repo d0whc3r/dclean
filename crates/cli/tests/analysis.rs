@@ -97,3 +97,48 @@ fn analysis_reports_the_cleanups_and_applies_each_filter() {
     let stderr = text(&bad_since.stderr);
     assert!(stderr.contains("soon: start with a number"), "{stderr}");
 }
+
+/// Sets the mtime of `path` and of everything in it to `days` ago.
+fn age(path: &Path, days: u64) {
+    if path.is_dir() {
+        for e in fs::read_dir(path).unwrap() {
+            age(&e.unwrap().path(), days);
+        }
+    }
+    let t = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+    fs::File::open(path).unwrap().set_modified(t).unwrap();
+}
+
+#[test]
+fn stale_experiments() {
+    let dir = temp("experiments");
+    setup(&dir);
+    let lab = dir.join("home/lab");
+    fs::create_dir_all(lab.join("experiments/run")).unwrap();
+    fs::write(lab.join("experiments/run/out"), vec![1u8; 8192]).unwrap();
+    age(&lab.join("experiments"), 40);
+    let scan = dclean(&dir, &["scan", &lab.display().to_string()]);
+    let table = dclean(&dir, &["analysis"]);
+    let all = json(&dclean(&dir, &["analysis", "--json"]));
+    let lab_only = json(&dclean(&dir, &["analysis", "--project", "lab", "--json"]));
+    let none = json(&dclean(
+        &dir,
+        &["analysis", "--project", "nomatch", "--json"],
+    ));
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(scan.status.success(), "{}", text(&scan.stderr));
+    assert_eq!(lab_only["stale_experiments"], all["stale_experiments"]);
+    assert_eq!(none["stale_experiments"], serde_json::json!([]));
+    let found = &all["stale_experiments"][0];
+    assert!(
+        found["path"].as_str().unwrap().ends_with("lab/experiments"),
+        "{all}"
+    );
+    assert!(found["size"].as_u64().unwrap() >= 8192, "{all}");
+    assert!(found["days_unwritten"].as_u64().unwrap() >= 39, "{all}");
+    let table = text(&table.stdout);
+    assert!(table.contains("Stale experiments"), "{table}");
+    assert!(table.contains("no clean action"), "{table}");
+    assert!(table.contains("lab/experiments"), "{table}");
+}

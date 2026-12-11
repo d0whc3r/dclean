@@ -491,6 +491,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "run_clean_command" => reply(app.run_clean_command(&args::<PathArgs>(value)?.path)?),
         "list_worktrees" => reply(app.list_worktrees()),
+        "list_stale_experiments" => reply(app.list_stale_experiments()),
         "check_worktree_prs" => reply(app.check_worktree_prs()?),
         "clean_worktrees" => {
             let a: CleanWorktreesArgs = args(value)?;

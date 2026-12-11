@@ -68,6 +68,18 @@ struct Repos {
     orphans: Vec<(PathBuf, Option<u32>)>,
 }
 
+/// True when node `i` of `tree` is a Git folder: a `.git` folder, or a folder with a `HEAD` file
+/// and an `objects` folder, such as a bare repository.
+pub fn is_git_dir(tree: &Tree, i: u32) -> bool {
+    let child = |name: &str, is_dir: bool| {
+        tree.children(i).any(|c| {
+            let node = &tree.nodes[c as usize];
+            node.is_dir == is_dir && &*node.name == name
+        })
+    };
+    &*tree.nodes[i as usize].name == ".git" || child("HEAD", false) && child("objects", true)
+}
+
 /// Finds the main repositories: a Git folder in the tree with a `worktrees` folder, also a bare
 /// repository, and the target of each `.git` file of a worktree in the tree or in the folders
 /// `hints` (see [`worktree_hints`]).
@@ -85,12 +97,6 @@ fn repos(tree: &Tree, hints: &[PathBuf]) -> Repos {
         .flat_map(|h| hinted_gitfiles(h))
         .map(|p| (p, None))
         .collect();
-    let child = |parent: u32, name: &str, is_dir: bool| {
-        tree.children(parent).any(|c| {
-            let node = &tree.nodes[c as usize];
-            node.is_dir == is_dir && &*node.name == name
-        })
-    };
     for (i, node) in tree.nodes.iter().enumerate() {
         let i = i as u32;
         if &*node.name == ".git" && !node.is_dir {
@@ -98,8 +104,7 @@ fn repos(tree: &Tree, hints: &[PathBuf]) -> Repos {
         } else if &*node.name == "worktrees"
             && node.is_dir
             && i != 0
-            && (&*tree.nodes[node.parent as usize].name == ".git"
-                || child(node.parent, "HEAD", false) && child(node.parent, "objects", true))
+            && is_git_dir(tree, node.parent)
         {
             add_main(tree.path(node.parent));
         }

@@ -84,7 +84,7 @@ pub use worktree::finished::{
     Worktree, WorktreeState, check_prs, delete_branch, find_gh, find_worktrees, remove_worktree,
 };
 pub use worktree::git_state::{GitReport, GitState, git_state};
-pub use worktree::worktree_hints;
+pub use worktree::{ORPHAN_RULE, is_git_dir, worktree_hints};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

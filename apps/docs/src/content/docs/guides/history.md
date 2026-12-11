@@ -43,7 +43,7 @@ dclean diff ~/projects
 
 `dclean history` prints one line for each cleanup: the time, the method, the freed size, the result, the safety level, and the path. Filter with `--since`, `--method` (`trash`, `delete`, or `command`), `--ok`, and `--limit`.
 
-`dclean analysis` prints the space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations. Filter with `--since`, `--ecosystem`, `--rule`, and `--project`.
+`dclean analysis` prints the space freed by day, ecosystem, and project, the regrowth, the stale projects, the stale experiments, the failing rules, and the recommendations. A stale experiment is a folder named `tries`, `experiments`, or `worktrees` with no write for 30 days. dclean only reports it and gives no clean action, because the match is by name only. Filter with `--since`, `--ecosystem`, `--rule`, and `--project`.
 
 `dclean diff` compares the newest scan of a folder with the scan before it, the same comparison as **What changed since the previous scan?**.
 
