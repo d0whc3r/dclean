@@ -1,7 +1,17 @@
 ---
-title: dclean
-description: Find and clean developer caches and build artifacts on macOS and Linux.
+title: Free disk space from build artifacts and dev caches
+description: dclean frees disk space on macOS and Linux. It finds node_modules, target, and other build artifacts and tool caches, and moves them to the Trash.
 template: splash
+head:
+  - tag: meta
+    attrs:
+      property: og:type
+      content: website
+  - tag: script
+    attrs:
+      type: application/ld+json
+    content: >-
+      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"dclean", "description":"Find and clean developer caches and build artifacts on macOS and Linux.", "applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux", "url":"https://d0whc3r.github.io/dclean/","downloadUrl":"https://github.com/d0whc3r/dclean/releases/latest", "license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true, "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 hero:
   title: Get your disk space back
   tagline: dclean finds the build artifacts and tool caches of your projects, explains why each one exists, and moves them to the Trash with care.

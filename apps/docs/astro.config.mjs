@@ -7,6 +7,10 @@ import starlightLlmsTxt from 'starlight-llms-txt'
 import starlightSidebarTopics from 'starlight-sidebar-topics'
 
 const repo = 'https://github.com/d0whc3r/dclean'
+const site = 'https://d0whc3r.github.io/dclean'
+// public/og.png is the Overview screenshot cut to 1200x630, the size that link previews show.
+const ogImageAlt =
+  'The Overview tab of dclean, with the space you can get back by ecosystem and safety level'
 
 // https://starlight.astro.build/reference/configuration/
 export default defineConfig({
@@ -25,6 +29,12 @@ export default defineConfig({
         { tag: 'link', attrs: { rel: 'icon', href: '/dclean/favicon.ico', sizes: '32x32' } },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/dclean/apple-touch-icon.png' } },
         { tag: 'link', attrs: { rel: 'manifest', href: '/dclean/manifest.webmanifest' } },
+        { tag: 'meta', attrs: { property: 'og:image', content: `${site}/og.png` } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+        { tag: 'meta', attrs: { property: 'og:image:alt', content: ogImageAlt } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: `${site}/og.png` } },
+        { tag: 'meta', attrs: { name: 'twitter:image:alt', content: ogImageAlt } },
       ],
       social: [{ icon: 'github', label: 'GitHub', href: repo }],
       editLink: { baseUrl: `${repo}/edit/main/apps/docs/` },
