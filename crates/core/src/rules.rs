@@ -159,7 +159,11 @@ impl Rule {
                 .into_iter()
                 .filter_map(|path| {
                     let meta = std::fs::symlink_metadata(&path).ok()?;
-                    (meta.is_dir() || meta.is_file()).then(|| (meta.modified().ok(), path))
+                    let real = dunce::canonicalize(&path).ok();
+                    let allowed =
+                        crate::protect::deny_reason(&path, real.as_deref(), &home).is_none();
+                    (allowed && (meta.is_dir() || meta.is_file()))
+                        .then(|| (meta.modified().ok(), path))
                 })
                 .collect();
             found.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -254,7 +258,11 @@ impl Rule {
         }
         for name in self.markers.iter().chain(&self.dirs) {
             let bare = name.strip_prefix('*').unwrap_or(name);
-            if bare.is_empty() || bare.contains('/') || [".", ".."].contains(&bare) {
+            if bare.is_empty()
+                || bare.contains('/')
+                || crate::protect::holds_replacement_char(OsStr::new(bare))
+                || [".", ".."].contains(&bare)
+            {
                 return fail(format!("{name:?} is not a file or folder name"));
             }
         }
@@ -388,6 +396,10 @@ fn global_rule_path(
     }
     if full.file_name().is_some_and(|n| n == "**") {
         return Err("a path cannot end in **: name the folder or file to find, as in **/cache");
+    }
+    let real = dunce::canonicalize(&full).ok();
+    if let Some(why) = crate::protect::deny_reason(&full, real.as_deref(), home) {
+        return Err(why);
     }
     if recursive
         && XDG_ROOTS
@@ -1304,6 +1316,83 @@ mod tests {
             assert_eq!(found, expected, "{}", rule.id);
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn validate_refuses_protected_path() {
+        let home = crate::expand_home("~");
+        let child = |p: &Path| p.join("cache").display().to_string();
+        // Each path passes the older checks of `global_rule_path` and reaches the deny list.
+        #[cfg(not(windows))]
+        let refused = [
+            "/usr/lib",
+            "/Library/Caches",
+            "/var/cache",
+            "/private/var",
+            "/etc/ssl",
+            "/opt/homebrew",
+            "/private/var/fold*",
+        ];
+        #[cfg(windows)]
+        let refused = [
+            r"C:\Windows\System32",
+            r"C:\Windows\Temp*",
+            r"C:\Program Files\App",
+        ];
+        for path in refused {
+            let err = cache_rule(Path::new(path), 1).validate().unwrap_err();
+            assert!(err.to_string().contains(&format!("{path:?}")), "{err}");
+            assert!(err.to_string().contains("system folder"), "{err}");
+        }
+        #[cfg(not(windows))]
+        let allowed = [
+            "/var/cache/apt/archives".to_string(),
+            "/Library/Caches/com.example".into(),
+            "/usr/local/lib/node_modules".into(),
+            child(&home),
+        ];
+        #[cfg(windows)]
+        let allowed = [r"C:\Windows\Temp\app".to_string(), child(&home)];
+        for path in &allowed {
+            cache_rule(Path::new(path), 0).validate().unwrap();
+        }
+    }
+
+    // APFS ignores case, so `/Private/var/fold*` passes the rule check and expands to
+    // `/Private/var/folders`, which is a folder directly in `/var` (`/private/var`).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn global_paths_skip_a_match_on_the_deny_list() {
+        let found: Vec<PathBuf> = cache_rule(Path::new("/Private/var/fold*"), 0)
+            .global_paths(&Config::default())
+            .collect();
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn validate_refuses_replacement_character() {
+        let home = crate::expand_home("~");
+        let err = cache_rule(&home.join("x\u{FFFD}/cache"), 0)
+            .validate()
+            .unwrap_err();
+        assert!(err.to_string().contains("U+FFFD"), "{err}");
+        let mut project = builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "node")
+            .unwrap();
+        project.dirs = vec!["node_\u{FFFD}".into()];
+        assert!(project.validate().is_err());
+    }
+
+    #[test]
+    fn builtin_rule_paths_pass_the_deny_list() {
+        let home = crate::expand_home("~");
+        for rule in builtin_rules().iter().filter(|r| r.enabled) {
+            for path in &rule.paths {
+                let full = global_rule_path(path, rule.keep_newest, &home, |n| std::env::var_os(n));
+                assert!(full.is_ok(), "{}: {path}: {full:?}", rule.id);
+            }
+        }
     }
 
     #[test]

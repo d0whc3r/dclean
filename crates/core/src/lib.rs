@@ -8,6 +8,7 @@ mod items;
 mod measure;
 mod mounts;
 mod project;
+mod protect;
 mod rules;
 pub mod shell;
 mod trash;

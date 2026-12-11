@@ -284,11 +284,13 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     if config.is_excluded(&path) {
         return Err(refuse("the config protects or ignores it"));
     }
-    let name = path.file_name().map(|n| n.to_string_lossy());
+    // A name that is not valid UTF-8 matches no rule name: a lossy name could match the name of
+    // another folder.
+    let name = path.file_name().and_then(std::ffi::OsStr::to_str);
     let parent = path.parent().ok_or_else(|| refuse("no parent folder"))?;
     let siblings: Vec<String> = std::fs::read_dir(parent)
         .map_err(|e| Error::io(parent, e))?
-        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .collect();
     let (rule, marker) = rules
         .iter()
@@ -299,7 +301,7 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
             {
                 return Some((r, None));
             }
-            if !meta.is_dir() || !r.dirs.iter().any(|d| Some(d.as_str()) == name.as_deref()) {
+            if !meta.is_dir() || !r.dirs.iter().any(|d| Some(d.as_str()) == name) {
                 return None;
             }
             let marker = siblings.iter().find(|s| r.matches_marker(s))?;
@@ -320,8 +322,9 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     Ok(candidate)
 }
 
-/// Checks that `candidate` is still the same real folder or file that the scan saw, and that no
-/// mount point of `mounts` is at its path or below it.
+/// Checks that `candidate` is still the same real folder or file that the scan saw, that the deny
+/// list does not hold it, and that no mount point of `mounts` is at its path or below it. Each
+/// removal runs this check last, so a path that skipped [`Rule::validate`] is still refused.
 pub(crate) fn verify(candidate: &Candidate, mounts: &Mounts) -> Result<(), Error> {
     // A path that is gone or cannot be read is not the folder of the scan; only the removal
     // itself gives `Error::Io`.
@@ -335,6 +338,13 @@ pub(crate) fn verify(candidate: &Candidate, mounts: &Mounts) -> Result<(), Error
     }
     let real =
         dunce::canonicalize(&candidate.path).map_err(|_| Error::Changed(candidate.path.clone()))?;
+    let home = crate::expand_home("~");
+    if let Some(why) = crate::protect::deny_reason(&candidate.path, Some(&real), &home) {
+        return Err(Error::Other(format!(
+            "{}: refused: {why}",
+            candidate.path.display()
+        )));
+    }
     match mounts.at_or_below(&real) {
         Some(mount) => Err(Error::Mounted {
             path: candidate.path.clone(),
@@ -707,6 +717,75 @@ mod tests {
 
         assert!(matches!(result, Err(Error::Changed(_))));
         assert!(kept);
+    }
+
+    /// `path` as a candidate with its own `dev` and `ino`, without a check of the deny list.
+    fn candidate_of(path: &Path) -> Candidate {
+        let meta = fs::symlink_metadata(path).unwrap();
+        let mut c = Candidate::new(path.to_path_buf(), 0, &rule("npm-cache"), None).unwrap();
+        (c.dev, c.ino) = crate::fsmeta::identity(path, &meta).unwrap();
+        c
+    }
+
+    // The test calls `verify` and never a removal: a broken check must not remove a system
+    // folder. `refuses_replacement_character` shows that each method runs `verify`.
+    #[test]
+    fn verify_refuses_protected_path() {
+        let home = crate::expand_home("~");
+        #[cfg(not(windows))]
+        let system = ["/", "/dev", "/usr", "/usr/bin", "/usr/lib"].map(PathBuf::from);
+        #[cfg(windows)]
+        let system = [r"C:\", r"C:\Windows", r"C:\Windows\System32"].map(PathBuf::from);
+        let paths = system
+            .into_iter()
+            .chain([home.clone(), home.parent().unwrap().to_path_buf()]);
+        for path in paths {
+            let err = verify(&candidate_of(&path), &Mounts::none()).unwrap_err();
+            let text = err.to_string();
+            assert!(text.contains(&path.display().to_string()), "{text}");
+            assert!(text.contains("refused"), "{text}");
+        }
+    }
+
+    #[test]
+    fn refuses_replacement_character() {
+        let dir = mount_dir("fffd");
+        let lossy = dir.join("x\u{FFFD}");
+        fs::create_dir_all(lossy.join("inner")).unwrap();
+        let c = candidate_of(&lossy);
+
+        let errors = refusals(&c, &Mounts::none());
+        let kept = lossy.join("inner").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        for e in errors {
+            assert!(e.to_string().contains("U+FFFD"), "{e}");
+        }
+        assert!(kept);
+    }
+
+    /// A clean removes the candidate by its `OsStr`, and the sibling whose name is the lossy text
+    /// of that name stays. APFS and NTFS refuse a name that is not valid UTF-8, so this test runs
+    /// on Linux only; `refuses_replacement_character` covers a candidate built from the lossy text.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cleans_non_utf8_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = mount_dir("utf8");
+        let lossy = dir.join("x\u{FFFD}");
+        fs::create_dir_all(lossy.join("inner")).unwrap();
+        let raw = dir.join(std::ffi::OsStr::from_bytes(b"x\xff"));
+        fs::create_dir_all(raw.join("inner")).unwrap();
+
+        let result = clean(&candidate_of(&raw), Method::Delete, &Mounts::none());
+        let raw_left = raw.exists();
+        let kept = lossy.join("inner").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(raw.to_string_lossy(), lossy.to_string_lossy());
+        result.unwrap();
+        assert!(!raw_left, "the folder with the raw name is gone");
+        assert!(kept, "the sibling with the lossy name stays");
     }
 
     /// The refusal of each method for `c` under `mounts`: trash, delete, clean command, and

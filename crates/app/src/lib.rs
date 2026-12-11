@@ -2459,6 +2459,28 @@ mod tests {
     }
 
     #[test]
+    fn clean_refuses_a_path_with_the_replacement_character() {
+        let dir = std::env::temp_dir().join(format!("dclean-fffd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let web = dir.join("web\u{FFFD}");
+        std::fs::create_dir_all(web.join("node_modules/dep")).unwrap();
+        std::fs::write(web.join("package.json"), "{}").unwrap();
+        std::fs::write(web.join("node_modules/dep/a.js"), vec![1u8; 32 * 1024]).unwrap();
+        let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        app.scan(Some(dir.display().to_string())).unwrap();
+        let cand = app.list_candidates().unwrap().pop().unwrap();
+
+        let results = app.clean(std::slice::from_ref(&cand.path), Method::Delete);
+        let kept = web.join("node_modules/dep/a.js").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!results[0].ok);
+        let error = results[0].error.as_deref().unwrap();
+        assert!(error.contains("U+FFFD"), "{error}");
+        assert!(kept);
+    }
+
+    #[test]
     fn clean_one_shrinks_parent_tree_nodes_and_emits_state_update() {
         let dir = std::env::temp_dir().join(format!("dclean-tree-shrink-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
