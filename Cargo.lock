@@ -975,6 +975,7 @@ name = "dclean-apps"
 version = "0.4.0"
 dependencies = [
  "dclean-core",
+ "dunce",
  "plist",
  "rayon",
  "serde",

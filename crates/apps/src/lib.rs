@@ -286,6 +286,59 @@ pub fn list_apps(roots: &Roots) -> Vec<InstalledApp> {
     apps
 }
 
+impl Roots {
+    /// Why `path` holds or is part of an app bundle that [`list_apps`] reads, or `None`. It
+    /// refuses an app folder, a folder that holds a bundle, a bundle, and a path inside one. Each
+    /// app folder matches as written and canonical, so a path with its symlinks resolved matches
+    /// too.
+    pub fn bundle_reason(&self, path: &Path) -> Option<&'static str> {
+        for dir in &self.app_dirs {
+            let forms: Vec<PathBuf> = [Some(dir.clone()), dunce::canonicalize(dir).ok()]
+                .into_iter()
+                .flatten()
+                .collect();
+            if forms.iter().any(|f| f == path) {
+                return Some("it is an app folder or holds an app bundle");
+            }
+            for bundle in bundles_in(dir) {
+                let Ok(rel) = bundle.strip_prefix(dir) else {
+                    continue;
+                };
+                for bundle in forms.iter().map(|f| f.join(rel)) {
+                    if path.starts_with(&bundle) {
+                        return Some("it is an app bundle or inside one");
+                    }
+                    if bundle.starts_with(path) {
+                        return Some("it is an app folder or holds an app bundle");
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+fn is_bundle(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "app")
+}
+
+/// The `*.app` folders in the app folder `dir`, and in its subfolders that are not bundles
+/// (`/Applications/Utilities`). A symlink is not a bundle.
+fn bundles_in(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    entries(dir)
+        .filter(|(_, m)| m.is_dir())
+        .flat_map(|(path, _)| {
+            if is_bundle(&path) {
+                vec![path]
+            } else {
+                entries(&path)
+                    .filter(|(p, m)| m.is_dir() && is_bundle(p))
+                    .map(|(p, _)| p)
+                    .collect()
+            }
+        })
+}
+
 /// The app with this id, without case.
 pub fn find_app(roots: &Roots, id: &str) -> Option<InstalledApp> {
     list_apps(roots)
@@ -303,23 +356,12 @@ pub(crate) fn entries(dir: &Path) -> impl Iterator<Item = (PathBuf, fs::Metadata
 
 /// The apps in one app folder, and in its subfolders that are not bundles (`/Applications/Utilities`).
 fn apps_in(dir: &Path) -> Vec<InstalledApp> {
-    let mut apps = Vec::new();
-    for (path, meta) in entries(dir) {
-        let ext = path.extension().and_then(|e| e.to_str());
-        if meta.is_dir() && ext == Some("app") {
-            apps.extend(read_bundle(&path));
-        } else if meta.is_dir() {
-            apps.extend(
-                entries(&path)
-                    .filter(|(p, m)| m.is_dir() && p.extension().is_some_and(|e| e == "app"))
-                    .filter_map(|(p, _)| read_bundle(&p)),
-            );
-        } else if ext == Some("desktop") {
-            // A desktop file can be a symlink (flatpak exports): reading it is safe.
-            apps.extend(read_desktop(&path));
-        }
-    }
-    apps
+    let bundles = bundles_in(dir).filter_map(|p| read_bundle(&p));
+    // A desktop file can be a symlink (flatpak exports): reading it is safe.
+    let desktops = entries(dir)
+        .filter(|(p, m)| !m.is_dir() && p.extension().is_some_and(|e| e == "desktop"))
+        .filter_map(|(p, _)| read_desktop(&p));
+    bundles.chain(desktops).collect()
 }
 
 #[derive(Deserialize)]

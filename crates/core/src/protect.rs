@@ -26,7 +26,7 @@ const SYSTEM_TREES: [&str; 3] = [r"C:\", r"C:\Windows", r"C:\Program Files"];
 /// canonical form of `path` when it exists, and `home` is the home folder. The check compares
 /// `path` and `real` with the home folder and the system trees, each as written and canonical,
 /// so `/var` matches `/private/var` on macOS, and a symlinked home matches its target.
-pub(crate) fn deny_reason(path: &Path, real: Option<&Path>, home: &Path) -> Option<&'static str> {
+pub fn deny_reason(path: &Path, real: Option<&Path>, home: &Path) -> Option<&'static str> {
     if !home.is_absolute() {
         return Some("the home folder is unknown: HOME is empty or not an absolute path");
     }

@@ -66,6 +66,7 @@ pub use measure::{
 };
 pub use mounts::Mounts;
 pub use project::{GroupSource, ProjectGroup};
+pub use protect::deny_reason;
 use rules::load_rules;
 pub use rules::{
     Disposition, GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules,

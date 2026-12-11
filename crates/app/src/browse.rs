@@ -7,7 +7,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use dclean_core::{Safety, expand_home, move_to_trash};
+use dclean_apps::Roots;
+use dclean_core::{Safety, deny_reason, expand_home, move_to_trash};
 use rayon::prelude::*;
 
 use crate::jobs::Outcome;
@@ -35,20 +36,31 @@ impl State {
         self.listed.drain(..extra);
     }
 
-    /// The real path of the entry at `path` when it can move to the Trash; else why not.
-    fn entry_target(&self, path: &Path) -> Result<PathBuf, String> {
+    /// The real path of the entry at `path` when it can move to the Trash; else why not. An app
+    /// bundle of `roots`, a path inside one, and a folder that holds one are refused, because the
+    /// apps uninstall also removes the leftovers of an app.
+    fn entry_target(&self, path: &Path, roots: &Roots) -> Result<PathBuf, String> {
         let shown = path.display();
         if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
             return Err(format!("{shown} is not an absolute path"));
         }
-        let home = canonical(&expand_home("~"));
-        let root = canonical(&self.root);
         let real = real_entry(path);
-        let guarded = [Path::new("/"), home.as_path(), root.as_path()];
-        if guarded.iter().any(|g| g.starts_with(&real)) {
+        if let Some(why) = roots
+            .bundle_reason(path)
+            .or_else(|| roots.bundle_reason(&real))
+        {
             return Err(format!(
-                "{shown} is the filesystem root, the home folder, or the scan root, or holds one of them"
+                "{shown}: refused: {why}; uninstall it in the Apps tab or `dclean apps`, which also removes its leftovers"
             ));
+        }
+        let home = expand_home("~");
+        if let Some(why) = deny_reason(path, Some(&real), &home) {
+            return Err(format!("{shown}: refused: {why}"));
+        }
+        let home = canonical(&home);
+        let root = canonical(&self.root);
+        if root.starts_with(&real) {
+            return Err(format!("{shown}: refused: it is the scan root or holds it"));
         }
         if !real.starts_with(&home) && !real.starts_with(&root) {
             return Err(format!(
@@ -184,13 +196,13 @@ impl App {
 
     /// Why an entry job on `path` fails at once; `None` when it can queue.
     pub(crate) fn entry_refusal(&self, path: &Path) -> Option<String> {
-        self.lock().entry_target(path).err()
+        self.lock().entry_target(path, &self.0.roots).err()
     }
 
     /// Moves the entry at `path` to the Trash after its checks, and records it in the history
     /// with the rule id `explorer`.
     pub(crate) fn entry_job(&self, path: &str) -> Outcome {
-        let target = self.lock().entry_target(&expand_home(path));
+        let target = self.lock().entry_target(&expand_home(path), &self.0.roots);
         let path = target.clone().unwrap_or_else(|_| expand_home(path));
         let size = if target.is_ok() {
             let measure = Arc::clone(&self.lock().measure);
@@ -353,7 +365,7 @@ mod tests {
 
         for job in &jobs {
             assert_eq!(job.state, JobState::Failed, "{job:?}");
-            assert!(error(job).contains("holds one of them"), "{job:?}");
+            assert!(error(job).contains(": refused: "), "{job:?}");
         }
         assert!(
             error(&relative).contains("not an absolute path"),
@@ -384,6 +396,118 @@ mod tests {
         assert!(error(&unlisted).contains("not an entry that the Explorer listed"));
         assert!(error(&changed).contains("changed since"), "{changed:?}");
         assert!(error(&link).contains("symlink"), "{link:?}");
+        assert!(kept);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn entry_trash_refuses_protected_path() {
+        let dir =
+            std::env::temp_dir().join(format!("dclean-browse-protected-{}", std::process::id()));
+        let mut config = Config::default();
+        config.scan.roots = vec!["/".to_string()];
+        let app = test_app(config, dir.join("config"), Arc::new(|_| {}));
+        let jobs: Vec<Job> = ["/usr/local", "/opt/homebrew"]
+            .into_iter()
+            .map(|p| entry(&app, Path::new(p)))
+            .collect();
+        let _ = fs::remove_dir_all(&dir);
+
+        for job in &jobs {
+            assert_eq!(job.state, JobState::Failed, "{job:?}");
+            assert_eq!(
+                error(job),
+                format!(
+                    "{}: refused: it is a system folder or a folder directly in one",
+                    job.path
+                ),
+            );
+        }
+    }
+
+    /// The UI sends the lossy display name of a path. APFS and NTFS refuse a name that is not
+    /// valid UTF-8, so the folder with the raw name exists on Linux only; the request with
+    /// U+FFFD is refused on each platform.
+    #[test]
+    fn entry_trash_refuses_replacement_character() {
+        let (dir, app) = fixture("fffd");
+        let root = dir.join("root");
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            fs::create_dir(root.join(std::ffi::OsStr::from_bytes(b"bad\xff"))).unwrap();
+        }
+        // The sibling's name is the lossy display name of the folder above.
+        let sibling = root.join("bad\u{FFFD}");
+        fs::create_dir(&sibling).unwrap();
+        app.list_folder(root.to_str().unwrap()).unwrap();
+        let job = entry(&app, &sibling);
+        let kept = sibling.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(job.state, JobState::Failed, "{job:?}");
+        assert!(error(&job).contains("U+FFFD"), "{job:?}");
+        assert!(kept);
+    }
+
+    /// A bundle, a path inside one, the app folder, and a folder that holds a bundle are refused,
+    /// as written and through a symlink to the app folder.
+    #[test]
+    fn entry_trash_refuses_app_bundle() {
+        let dir = std::env::temp_dir().join(format!("dclean-browse-bundle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("root");
+        let apps = root.join("Applications");
+        fs::create_dir_all(apps.join("Tool.app/Contents")).unwrap();
+        fs::create_dir_all(apps.join("Utilities/Helper.app/Contents")).unwrap();
+        let mut config = Config::default();
+        config.scan.roots = vec![root.display().to_string()];
+        let roots = dclean_apps::Roots {
+            app_dirs: vec![apps.clone()],
+            ..dclean_apps::Roots::default()
+        };
+        let app = App::with_roots(config, dir.join("config"), Arc::new(|_| {}), roots);
+        app.lock().engine_clis = Some(dclean_core::EngineClis::default());
+        for folder in [
+            &root,
+            &apps,
+            &apps.join("Utilities"),
+            &apps.join("Tool.app"),
+        ] {
+            app.list_folder(folder.to_str().unwrap()).unwrap();
+        }
+        let inside = "it is an app bundle or inside one";
+        let holds = "it is an app folder or holds an app bundle";
+        // Only the real path of the last request names the app folder.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&apps, root.join("link")).unwrap();
+        let requests: Vec<(PathBuf, &str)> = [
+            (apps.join("Tool.app"), inside),
+            (apps.join("Utilities/Helper.app"), inside),
+            (apps.join("Tool.app/Contents"), inside),
+            (apps.clone(), holds),
+            (apps.join("Utilities"), holds),
+        ]
+        .into_iter()
+        .chain(cfg!(unix).then(|| (root.join("link/Tool.app"), inside)))
+        .collect();
+        let jobs: Vec<(Job, &str)> = requests
+            .iter()
+            .map(|(p, why)| (entry(&app, p), *why))
+            .collect();
+        let kept = requests.iter().all(|(p, _)| p.exists());
+        fs::remove_dir_all(&dir).unwrap();
+
+        for (job, why) in &jobs {
+            assert_eq!(job.state, JobState::Failed, "{job:?}");
+            assert_eq!(
+                error(job),
+                format!(
+                    "{}: refused: {why}; uninstall it in the Apps tab or `dclean apps`, which also removes its leftovers",
+                    job.path
+                ),
+            );
+        }
         assert!(kept);
     }
 }
