@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/d0whc3r/dclean/compare/v0.3.0...v0.4.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* a Linux CLI of v0.3.0 or earlier asks for the x86_64-unknown-linux-gnu file, which the release no longer has, so dclean update fails there. Run install.sh once again to move to the static build.
+
+### Features
+
+* **bench:** add make bench for scan time and peak memory ([ddc19e3](https://github.com/d0whc3r/dclean/commit/ddc19e3701f424ee04a8eccc9217a5c1521e5c04)), closes [#116](https://github.com/d0whc3r/dclean/issues/116)
+* copy the selection as a prompt for an agent or as a list of paths ([b985fd0](https://github.com/d0whc3r/dclean/commit/b985fd084547ab08ac7fbf11964ef25fa3455384)), closes [#118](https://github.com/d0whc3r/dclean/issues/118)
+* **explorer:** draw nested treemap levels with keyboard focus and folder history ([dec7881](https://github.com/d0whc3r/dclean/commit/dec7881dfde70c9c9fb5537278751e04d2bc4a19)), closes [#120](https://github.com/d0whc3r/dclean/issues/120)
+* **install:** add --uninstall and warn when another dclean comes first on PATH ([8c40662](https://github.com/d0whc3r/dclean/commit/8c406620920870cf3b6495c8d7e8756fe020aab7)), closes [#125](https://github.com/d0whc3r/dclean/issues/125)
+* refuse a candidate that is a mount point or holds one ([d9ad6d8](https://github.com/d0whc3r/dclean/commit/d9ad6d80a17a2a864f4c8033a8773be0b41c3f96)), closes [#106](https://github.com/d0whc3r/dclean/issues/106)
+* refuse protected paths in rule checks and before each cleanup ([c0dd985](https://github.com/d0whc3r/dclean/commit/c0dd985484dfbf4d4a5dc93ca21e88ce2e967380)), closes [#107](https://github.com/d0whc3r/dclean/issues/107)
+* **rules:** report Syncthing versions, microsandbox layers, and macOS logs ([665d5f5](https://github.com/d0whc3r/dclean/commit/665d5f5af2dae69b6c4ca375ddb28cae1a3eba93)), closes [#128](https://github.com/d0whc3r/dclean/issues/128)
+* ship a static musl build of the Linux CLI ([5f6acb8](https://github.com/d0whc3r/dclean/commit/5f6acb877d035c55533b7292571950a8f766d6ee)), closes [#124](https://github.com/d0whc3r/dclean/issues/124)
+* show the Git state of a checkout before it goes to the Trash ([50bc6f2](https://github.com/d0whc3r/dclean/commit/50bc6f24417c55a4018ac105917df962db5bc463)), closes [#119](https://github.com/d0whc3r/dclean/issues/119)
+* support Windows x64 and ship one release file for each platform ([f23d5fe](https://github.com/d0whc3r/dclean/commit/f23d5fe146f5e1fe551f3f894a767c0c4c4305e9))
+
+
+### Bug Fixes
+
+* **deps:** update dependency astro to v7.5.1 ([#95](https://github.com/d0whc3r/dclean/issues/95)) ([d985b74](https://github.com/d0whc3r/dclean/commit/d985b748a18c71f8188558a5f9ce4ff6ee3f4d99))
+* **deps:** update rust crate windows-sys to 0.101 ([#131](https://github.com/d0whc3r/dclean/issues/131)) ([bcafb44](https://github.com/d0whc3r/dclean/commit/bcafb446fb56bb6d4f94b78cb16889b93af90573))
+* keep permanent delete on one filesystem without a second path lookup ([dff60cd](https://github.com/d0whc3r/dclean/commit/dff60cd43da77d266886a05114cf40b950acdbee)), closes [#105](https://github.com/d0whc3r/dclean/issues/105)
+* run no program from a scanned repository in git commands ([f522c3c](https://github.com/d0whc3r/dclean/commit/f522c3ca159f8718bfb9e3e8baaf0d4ffcf12a14)), closes [#104](https://github.com/d0whc3r/dclean/issues/104)
+
 ## [0.3.0](https://github.com/d0whc3r/dclean/compare/v0.2.0...v0.3.0) (2026-12-11)
 
 
