@@ -38,6 +38,16 @@ make ci      # the same checks as the Quality workflow
 
 `make ci` also builds the UI and this site. The site build fails on a broken link. Run `make help` for the full list of targets.
 
+## Measure the scan
+
+`make bench` builds the release `dclean`, makes a fixture tree of fixed size in a temporary folder, and scans it with `dclean scan --json`. Each scan gets an empty home folder and a config that switches off every rule that is not a project rule, so the result does not depend on the caches of your machine. It runs one warm-up scan, then five measured rounds. It prints the size of the fixture tree, and the wall time, CPU time, and peak memory of each round. The last line gives the median wall time, the median CPU time, and the peak memory of one measured scan. It removes the fixture tree at the end. The benchmark runs on macOS and Linux.
+
+```sh
+make bench
+```
+
+A change to the scanner must show its gain. Run `make bench` before and after the change, and put both summary lines in the pull request. `make ci` does not run the benchmark, because it is slow.
+
 ## Update the CLI reference
 
 The [CLI reference](/dclean/reference/cli/) comes from the clap help of `dclean`. After you change a command or an option, run:

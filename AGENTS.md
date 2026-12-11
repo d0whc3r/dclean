@@ -61,6 +61,7 @@ make web          # build the UI and start `dclean web`
 make cli ARGS="scan ~/projects"
 make check        # formatting, oxlint, clippy, and TypeScript
 make e2e          # the Playwright journeys on `dclean web`; docs/testing.md has the seams
+make bench        # scan a fixture tree; prints wall time, CPU time, and peak memory
 make ci           # the same checks as the Quality workflow
 ```
 

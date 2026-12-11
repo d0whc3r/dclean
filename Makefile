@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check docs-mcp docs-mcp-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
-	lint lint-js lint-rust lint-rust-windows typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust test-install e2e deps audit
+	lint lint-js lint-rust lint-rust-windows typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust test-install e2e bench deps audit
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -99,6 +99,9 @@ test-install: ## Test install.sh offline against a fake release
 	sh scripts/test-install.sh
 e2e: ## Build the UI and the CLI, then run the Playwright journeys against `dclean web`
 	pnpm run e2e
+bench: ## Build the release CLI, then scan a fixture tree and print wall time, CPU time, and peak memory
+	cargo build --locked --release -p dclean
+	python3 scripts/bench-scan.py
 
 deps: ## Find unused direct Rust dependencies
 	pnpm run lint:rust:deps
