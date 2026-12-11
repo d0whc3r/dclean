@@ -11,7 +11,7 @@
     "screenshots": "playwright test"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.2",
+    "@astrojs/starlight": "0.43.3",
     "@fontsource/atkinson-hyperlegible-mono": "5.3.1",
     "@fontsource/host-grotesk": "5.3.1",
     "astro": "7.5.0",
@@ -24,6 +24,6 @@
     "starlight-sidebar-topics": "0.9.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.66.0"
   }
 }
