@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::guard::set_guards_with;
 use crate::measure::NEVER;
+use crate::mounts::Mounts;
 use crate::project::ProjectGroup;
 use crate::rules::find_artifacts;
 use crate::worktree::{self, PRUNABLE_RULE};
@@ -319,8 +320,9 @@ pub fn candidate_at(path: &Path, rules: &[Rule], config: &Config) -> Result<Cand
     Ok(candidate)
 }
 
-/// Checks that `candidate` is still the same real folder or file that the scan saw.
-pub(crate) fn verify(candidate: &Candidate) -> Result<(), Error> {
+/// Checks that `candidate` is still the same real folder or file that the scan saw, and that no
+/// mount point of `mounts` is at its path or below it.
+pub(crate) fn verify(candidate: &Candidate, mounts: &Mounts) -> Result<(), Error> {
     // A path that is gone or cannot be read is not the folder of the scan; only the removal
     // itself gives `Error::Io`.
     let meta = std::fs::symlink_metadata(&candidate.path)
@@ -331,7 +333,15 @@ pub(crate) fn verify(candidate: &Candidate) -> Result<(), Error> {
     if !kind_ok || !same {
         return Err(Error::Changed(candidate.path.clone()));
     }
-    Ok(())
+    let real =
+        dunce::canonicalize(&candidate.path).map_err(|_| Error::Changed(candidate.path.clone()))?;
+    match mounts.at_or_below(&real) {
+        Some(mount) => Err(Error::Mounted {
+            path: candidate.path.clone(),
+            mount: mount.to_path_buf(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// The bytes that a cleanup of a candidate of `size` can free: 0 for a match that its rule only
@@ -352,7 +362,7 @@ pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
 
 /// Removes the candidate folder or file. Never follows symlinks. Refuses a candidate of a
 /// command-only rule.
-pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
+pub fn clean(candidate: &Candidate, method: Method, mounts: &Mounts) -> Result<(), Error> {
     if candidate.report_only {
         return Err(Error::Other(format!(
             "{}: the rule {} only reports this folder",
@@ -367,7 +377,7 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
             candidate.rule_id
         )));
     }
-    verify(candidate)?;
+    verify(candidate, mounts)?;
     match method {
         Method::Trash => move_to_trash(&candidate.path).map_err(|e| Error::Other(e.to_string())),
         Method::Delete => crate::trash::remove(&candidate.path, (candidate.dev, candidate.ino)),
@@ -376,23 +386,31 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
 
 /// Runs the rule's own clean command. A project rule runs it in the project folder
 /// (the parent of the artifact), a global rule in the home folder.
-pub fn run_clean_cmd(candidate: &Candidate, rule: &Rule) -> Result<std::process::Output, Error> {
-    let (mut command, _) = clean_cmd_command(candidate, rule)?;
+pub fn run_clean_cmd(
+    candidate: &Candidate,
+    rule: &Rule,
+    mounts: &Mounts,
+) -> Result<std::process::Output, Error> {
+    let (mut command, _) = clean_cmd_command(candidate, rule, mounts)?;
     command
         .output()
         .map_err(|e| Error::io(command.get_current_dir().unwrap_or(Path::new(".")), e))
 }
 
-/// The command of [`run_clean_cmd`], not started yet, after the check of `dev` and `ino`, and
+/// The command of [`run_clean_cmd`], not started yet, after the checks of [`verify`], and
 /// its text for a person. A container engine is no file: its own check runs instead.
-pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<(Command, String), Error> {
+pub fn clean_cmd_command(
+    candidate: &Candidate,
+    rule: &Rule,
+    mounts: &Mounts,
+) -> Result<(Command, String), Error> {
     let cmd = candidate
         .clean_cmd(Some(rule))
         .ok_or_else(|| Error::Other(format!("rule {} has no clean command", rule.id)))?;
     if let Some(Guard::ContainerEngine(engine)) = &candidate.guard {
         return Ok((engine.prune_command()?, cmd));
     }
-    verify(candidate)?;
+    verify(candidate, mounts)?;
     if rule.id == PRUNABLE_RULE {
         return worktree::prune_one(candidate);
     }
@@ -478,11 +496,11 @@ mod tests {
         let mut stale = found[0].clone();
         stale.ino += 1;
         assert!(matches!(
-            clean(&stale, Method::Delete),
+            clean(&stale, Method::Delete, &crate::Mounts::none()),
             Err(Error::Changed(_))
         ));
 
-        clean(&found[0], Method::Delete).unwrap();
+        clean(&found[0], Method::Delete, &crate::Mounts::none()).unwrap();
         assert!(!dir.join("app/node_modules").exists());
         assert!(dir.join("app/package.json").exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -560,7 +578,7 @@ mod tests {
         r.min_size = 0;
         let c = Candidate::new(dir.clone(), 0, &r, None).unwrap();
         for method in [Method::Trash, Method::Delete] {
-            assert!(clean(&c, method).is_err());
+            assert!(clean(&c, method, &crate::Mounts::none()).is_err());
         }
         assert!(dir.exists(), "the folder stays");
         fs::remove_dir_all(&dir).unwrap();
@@ -624,7 +642,7 @@ mod tests {
             assert!(candidate.report_only, "{id}");
             assert_eq!(candidate.cleanable_bytes(), 0, "{id}");
             for method in [Method::Trash, Method::Delete] {
-                let error = clean(&candidate, method).unwrap_err();
+                let error = clean(&candidate, method, &crate::Mounts::none()).unwrap_err();
                 assert!(error.to_string().contains("only reports"), "{error}");
             }
             assert!(dir.is_dir(), "{id}");
@@ -656,10 +674,10 @@ mod tests {
         // The new file exists before the old one goes, so ext4 cannot give it the old inode.
         fs::write(dir.join("new.tmp"), "new").unwrap();
         fs::rename(dir.join("new.tmp"), dir.join("logs.sqlite")).unwrap();
-        let replaced = clean(&at, Method::Delete);
+        let replaced = clean(&at, Method::Delete, &crate::Mounts::none());
         let kept = dir.join("logs.sqlite").exists();
         let fresh = candidate_at(&dir.join("logs.sqlite"), &rules, &Config::default()).unwrap();
-        let deleted = clean(&fresh, Method::Delete);
+        let deleted = clean(&fresh, Method::Delete, &crate::Mounts::none());
         let gone = !dir.join("logs.sqlite").exists();
         fs::remove_dir_all(&dir).unwrap();
 
@@ -682,11 +700,108 @@ mod tests {
         let mut c = Candidate::new(dir.join("link"), 0, &rule("npm-cache"), None).unwrap();
         (c.dev, c.ino) = (meta.dev(), meta.ino());
 
-        let result = clean(&c, Method::Delete);
+        let result = clean(&c, Method::Delete, &crate::Mounts::none());
         let kept = dir.join("real").exists();
         fs::remove_dir_all(&dir).unwrap();
 
         assert!(matches!(result, Err(Error::Changed(_))));
+        assert!(kept);
+    }
+
+    /// The refusal of each method for `c` under `mounts`: trash, delete, clean command, and
+    /// item removal.
+    fn refusals(c: &Candidate, mounts: &Mounts) -> Vec<Error> {
+        let mut r = rule("npm-cache");
+        r.clean_cmd = Some("true".into());
+        [
+            clean(c, Method::Trash, mounts).err(),
+            clean(c, Method::Delete, mounts).err(),
+            clean_cmd_command(c, &r, mounts).err(),
+            crate::item_removal(c, &r, "images", &[], mounts).err(),
+        ]
+        .into_iter()
+        .map(|e| e.expect("refused"))
+        .collect()
+    }
+
+    fn mount_dir(name: &str) -> PathBuf {
+        let dir = dunce::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("dclean-mount-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("cache/inner")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn mount_point_candidate_is_refused() {
+        let dir = mount_dir("at");
+        let cache = dir.join("cache");
+        let c = Candidate::new(cache.clone(), 0, &rule("npm-cache"), None).unwrap();
+        let mounts = Mounts(vec![PathBuf::from("/"), cache.clone()]);
+
+        let errors = refusals(&c, &mounts);
+        let kept = cache.join("inner").exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        for e in errors {
+            assert!(
+                matches!(&e, Error::Mounted { mount, .. } if *mount == cache),
+                "{e}"
+            );
+            assert!(e.to_string().contains(&cache.display().to_string()), "{e}");
+        }
+        assert!(kept);
+    }
+
+    #[test]
+    fn candidate_holding_a_mount_is_refused() {
+        let dir = mount_dir("below");
+        let cache = dir.join("cache");
+        let inner = cache.join("inner");
+        let c = Candidate::new(cache.clone(), 0, &rule("npm-cache"), None).unwrap();
+        let holding = Mounts(vec![PathBuf::from("/"), inner.clone()]);
+        let elsewhere = Mounts(vec![
+            PathBuf::from("/"),
+            dir.join("cache2"),
+            dir.join("other"),
+        ]);
+
+        let errors = refusals(&c, &holding);
+        let kept = inner.exists();
+        let cleaned = clean(&c, Method::Delete, &elsewhere);
+        let gone = !cache.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        for e in errors {
+            assert!(
+                matches!(&e, Error::Mounted { mount, .. } if *mount == inner),
+                "{e}"
+            );
+            assert!(e.to_string().contains(&inner.display().to_string()), "{e}");
+        }
+        assert!(kept);
+        assert!(cleaned.is_ok() && gone, "{cleaned:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn candidate_through_a_symlinked_parent_mount_is_refused() {
+        let dir = mount_dir("link");
+        fs::create_dir_all(dir.join("real/cache/inner")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let inner = dir.join("real/cache/inner");
+        let c = Candidate::new(dir.join("link/cache"), 0, &rule("npm-cache"), None).unwrap();
+        let mounts = Mounts(vec![PathBuf::from("/"), inner.clone()]);
+
+        let result = clean(&c, Method::Delete, &mounts);
+        let kept = inner.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            matches!(&result, Err(Error::Mounted { mount, .. }) if *mount == inner),
+            "{result:?}"
+        );
         assert!(kept);
     }
 
@@ -727,14 +842,14 @@ mod tests {
         project.clean_cmd = Some("true".into());
         project.min_size = 0;
         let c = Candidate::new(dir.join("app/node_modules"), 0, &project, None).unwrap();
-        let (command, text) = clean_cmd_command(&c, &project).unwrap();
+        let (command, text) = clean_cmd_command(&c, &project, &crate::Mounts::none()).unwrap();
         assert_eq!(command.get_current_dir(), Some(dir.join("app").as_path()));
         assert_eq!(text, "true");
 
         let mut global = rule("npm-cache");
         global.clean_cmd = Some("true".into());
         let c = Candidate::new(dir.clone(), 0, &global, None).unwrap();
-        let (command, _) = clean_cmd_command(&c, &global).unwrap();
+        let (command, _) = clean_cmd_command(&c, &global, &crate::Mounts::none()).unwrap();
         assert_eq!(
             command.get_current_dir(),
             Some(crate::expand_home("~").as_path())
@@ -744,7 +859,7 @@ mod tests {
         let mut prunable = rule(PRUNABLE_RULE);
         prunable.min_size = 0;
         let c = Candidate::new(dir.clone(), 0, &prunable, None).unwrap();
-        let err = clean_cmd_command(&c, &prunable).unwrap_err();
+        let err = clean_cmd_command(&c, &prunable, &crate::Mounts::none()).unwrap_err();
         assert!(err.to_string().contains("not a worktree entry"), "{err}");
         fs::remove_dir_all(&dir).unwrap();
     }

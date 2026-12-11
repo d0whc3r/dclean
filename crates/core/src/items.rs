@@ -4,6 +4,7 @@
 
 use crate::clean::{Candidate, verify};
 use crate::guard::Guard;
+use crate::mounts::Mounts;
 use crate::rules::{Rule, placeholders};
 use crate::shell::shell;
 use crate::{Error, run_with_timeout};
@@ -304,14 +305,15 @@ fn rows_at(path: &Path, guard: Option<&Guard>, table: &ItemTable) -> Result<Vec<
 }
 
 /// How to remove the item with `values` of the table `name` of the rule of `candidate`, after
-/// the check of `dev` and `ino`. Refuses an item that the list does not give at this moment.
+/// the checks of [`verify`]. Refuses an item that the list does not give at this moment.
 pub fn item_removal(
     candidate: &Candidate,
     rule: &Rule,
     name: &str,
     values: &[String],
+    mounts: &Mounts,
 ) -> Result<ItemRemoval, Error> {
-    verify(candidate)?;
+    verify(candidate, mounts)?;
     removal_at(
         &candidate.path,
         candidate.guard.as_ref(),
@@ -326,8 +328,9 @@ pub fn item_removal_all(
     candidate: &Candidate,
     rule: &Rule,
     name: &str,
+    mounts: &Mounts,
 ) -> Result<(Command, String), Error> {
-    verify(candidate)?;
+    verify(candidate, mounts)?;
     let table = item_table(rule, name)?;
     let all = table.remove_all.as_deref().ok_or_else(|| {
         Error::Other(format!(

@@ -472,12 +472,12 @@ mod tests {
         let orphan = of(ORPHAN_RULE);
         assert_eq!(orphan.len(), 1, "{orphan:?}");
         assert!(orphan[0].path.ends_with("orphan"));
-        assert!(clean(orphan[0], Method::Trash).is_err());
+        assert!(clean(orphan[0], Method::Trash, &crate::Mounts::none()).is_err());
         assert!(dir.join("orphan").exists());
 
         let rules = builtin_rules();
         let rule = rules.iter().find(|r| r.id == PRUNABLE_RULE).unwrap();
-        let out = run_clean_cmd(prunable[0], rule).unwrap();
+        let out = run_clean_cmd(prunable[0], rule, &crate::Mounts::none()).unwrap();
         assert!(out.status.success(), "{out:?}");
         assert!(!main.join(".git/worktrees/gone").exists());
         assert!(main.join(".git/worktrees/locked").exists());
@@ -604,7 +604,7 @@ mod tests {
             })
             .collect();
         let rule = rules.iter().find(|r| r.id == PRUNABLE_RULE).unwrap();
-        let out = run_clean_cmd(gone[0], rule).unwrap();
+        let out = run_clean_cmd(gone[0], rule, &crate::Mounts::none()).unwrap();
         let list = Command::new("git")
             .arg("--git-dir")
             .arg(&git_dir)
@@ -612,7 +612,7 @@ mod tests {
             .output()
             .unwrap();
         let list = String::from_utf8(list.stdout).unwrap();
-        let again = run_clean_cmd(gone[0], rule);
+        let again = run_clean_cmd(gone[0], rule, &crate::Mounts::none());
         fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(gone.len(), 1, "{found:?}");

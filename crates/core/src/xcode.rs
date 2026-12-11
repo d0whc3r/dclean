@@ -320,10 +320,13 @@ mod tests {
         fs::rename(ios.join("16.4 (20E247)"), home.join("old 16.4")).unwrap();
         folder(&ios.join("16.4 (20E247)"));
         let replaced = crate::artifact_guard(&oldest).refusal().is_none()
-            && matches!(clean(&oldest, Method::Delete), Err(Error::Changed(_)));
+            && matches!(
+                clean(&oldest, Method::Delete, &crate::Mounts::none()),
+                Err(Error::Changed(_))
+            );
         let fresh = candidate_at(&ios.join("16.4 (20E247)"), &rules, &config).unwrap();
         let cleaned = fresh.guard.as_ref().unwrap().refusal().is_none()
-            && clean(&fresh, Method::Delete).is_ok();
+            && clean(&fresh, Method::Delete, &crate::Mounts::none()).is_ok();
         let gone = !ios.join("16.4 (20E247)").exists();
         fs::remove_dir_all(&home).unwrap();
 

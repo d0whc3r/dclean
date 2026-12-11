@@ -62,9 +62,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, EngineClis, MeasureFn, Method, Rule, RuleOrigin, SourcedRule,
-    Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at, clean,
-    clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
+    Candidate as Found, Config, EngineClis, MeasureFn, Method, Mounts, Rule, RuleOrigin,
+    SourcedRule, Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at,
+    clean, clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
     match_candidates, measure_candidates, measure_paths, measure_with, scan_with, sourced_rules,
     worktree_hints,
 };
@@ -1154,7 +1154,11 @@ impl App {
 
     /// Cleans candidates of the last scan or of the last `list_caches`. Other paths are refused.
     pub fn clean(&self, paths: &[String], method: Method) -> Vec<CleanResult> {
-        paths.iter().map(|p| self.clean_one(p, method)).collect()
+        let mounts = job_mounts(Mounts::read());
+        paths
+            .iter()
+            .map(|p| self.clean_one(p, method, &mounts))
+            .collect()
     }
 
     /// The candidate at `path` that a cleanup may act on now: [`State::cleanable`], and the guard
@@ -1173,9 +1177,20 @@ impl App {
         Ok((candidate, generation))
     }
 
-    fn clean_one(&self, path: &str, method: Method) -> CleanResult {
+    /// Cleans the candidate at `path` with the mount table of its job. A job whose table could
+    /// not be read cleans nothing.
+    fn clean_one(
+        &self,
+        path: &str,
+        method: Method,
+        mounts: &Result<Mounts, AppError>,
+    ) -> CleanResult {
         let path_buf = expand_home(path);
-        let (candidate, generation) = match self.guarded(&path_buf) {
+        let target = mounts
+            .as_ref()
+            .map_err(AppError::clone)
+            .and_then(|m| Ok((m, self.guarded(&path_buf)?)));
+        let (mounts, (candidate, generation)) = match target {
             Ok(target) => target,
             Err(e) => {
                 return CleanResult {
@@ -1186,7 +1201,7 @@ impl App {
                 };
             }
         };
-        let result = clean(&candidate, method);
+        let result = clean(&candidate, method, mounts);
         if result.is_ok() && method == Method::Trash {
             self.forget_trash();
         }
@@ -1223,8 +1238,9 @@ impl App {
 
     /// Runs the official clean command of the rule of the candidate at `path`.
     pub fn run_clean_command(&self, path: &str) -> Result<CommandOutput, AppError> {
+        let mounts = job_mounts(Mounts::read())?;
         let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
-        let (mut cmd, command) = clean_cmd_command(&candidate, &rule)?;
+        let (mut cmd, command) = clean_cmd_command(&candidate, &rule, &mounts)?;
         let output = cmd.output()?;
         let error =
             (!output.status.success()).then(|| format!("{command} failed: {}", output.status));
@@ -1789,6 +1805,13 @@ pub fn rfc3339(time: SystemTime) -> String {
         rest % 3600 / 60,
         rest % 60
     )
+}
+
+/// The mount table of a clean job from `read`, the read of [`Mounts::read`] when the job starts.
+/// A failed read stops the job and is logged with its reason; it never gives an empty table.
+pub(crate) fn job_mounts(read: Result<Mounts, dclean_core::Error>) -> Result<Mounts, AppError> {
+    read.inspect_err(|e| eprintln!("dclean: no cleanup without the mount table: {e}"))
+        .map_err(AppError::from)
 }
 
 #[cfg(test)]
@@ -2368,6 +2391,29 @@ mod tests {
             children.contains(&"node_modules".to_string()),
             "{children:?}"
         );
+    }
+
+    #[test]
+    fn mount_table_read_failure_refuses_every_path_and_cleans_nothing() {
+        let (dir, app) = gone_fixture("mounts");
+        let cand = app.list_candidates().unwrap().pop().unwrap();
+        let failed = job_mounts(Err(dclean_core::Error::Other(
+            "cannot read the mount table: test".into(),
+        )));
+
+        let results = [Method::Trash, Method::Delete]
+            .map(|method| app.clean_one(&cand.path, method, &failed));
+        let kept = dir.join("web/node_modules/dep/a.js").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        for r in &results {
+            assert!(!r.ok && r.freed_bytes == 0, "{r:?}");
+            assert_eq!(
+                r.error.as_deref(),
+                Some("cannot read the mount table: test")
+            );
+        }
+        assert!(kept);
     }
 
     #[test]

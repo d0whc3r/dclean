@@ -942,7 +942,7 @@ mod tests {
 
     /// True when `clean_cmd_command` gives a command for `c`.
     fn clean_cmd_command_of(c: &Candidate, rule: &Rule) -> bool {
-        crate::clean_cmd_command(c, rule).is_ok()
+        crate::clean_cmd_command(c, rule, &crate::Mounts::none()).is_ok()
     }
 
     #[test]
@@ -986,11 +986,15 @@ mod tests {
             found.push(rows);
         }
         let docker_row = found[0][0].clone();
-        let ran = crate::clean_cmd_command(&docker_row, &rule("docker-system-prune"))
-            .unwrap()
-            .0
-            .output()
-            .unwrap();
+        let ran = crate::clean_cmd_command(
+            &docker_row,
+            &rule("docker-system-prune"),
+            &crate::Mounts::none(),
+        )
+        .unwrap()
+        .0
+        .output()
+        .unwrap();
         let calls = fs::read_to_string(dir.join("calls")).unwrap();
         fs::remove_dir_all(&dir).unwrap();
 

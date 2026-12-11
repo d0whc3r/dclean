@@ -32,6 +32,7 @@ The MCP server can only move to the Trash, and only when `allow_trash = true`.
 - dclean cleans only a path that is a candidate of the last scan or of the tool caches. It refuses any other path.
 - dclean checks that the folder still has the device and inode (`dev` and `ino`) that the scan saw. It refuses a folder that changed or was replaced.
 - dclean refuses a path that is now a symlink or not a folder. It never follows symlinks.
+- dclean reads the mount table when a cleanup starts. On macOS and Linux, it refuses a folder that is a mount point or holds one, and the error names the mount point.
 - dclean runs a clean command of a project rule in the project folder, and a clean command of a global rule in your home folder.
 
 ## What dclean never proposes

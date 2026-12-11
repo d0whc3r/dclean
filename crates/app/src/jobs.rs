@@ -422,7 +422,11 @@ impl App {
 
     /// A trash or delete through `clean_one`, which records the history.
     fn clean_job(&self, path: &str, method: Method) -> Outcome {
-        let result = self.clean_one(path, method);
+        let result = self.clean_one(
+            path,
+            method,
+            &crate::job_mounts(dclean_core::Mounts::read()),
+        );
         let state = if result.ok {
             JobState::Done
         } else {
@@ -434,19 +438,22 @@ impl App {
     /// Runs the clean command, or the removal of the item of the job, in its own process group
     /// and streams its output into the job. A subfolder item goes to the Trash instead.
     fn command_job(&self, id: u32, path: &str) -> Result<Outcome, AppError> {
+        let mounts = crate::job_mounts(dclean_core::Mounts::read())?;
         let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
         let item = self.jobs().get(id).and_then(|e| e.item.clone());
         let (mut command, text) = match &item {
             Some(ItemJob::Row(table, values)) => {
-                match dclean_core::item_removal(&candidate, &rule, table, values)? {
+                match dclean_core::item_removal(&candidate, &rule, table, values, &mounts)? {
                     ItemRemoval::Command(command, text) => (command, text),
                     ItemRemoval::Trash(entry) => {
                         return Ok(self.trash_entry(&candidate, generation, &entry));
                     }
                 }
             }
-            Some(ItemJob::All(table)) => dclean_core::item_removal_all(&candidate, &rule, table)?,
-            None => clean_cmd_command(&candidate, &rule)?,
+            Some(ItemJob::All(table)) => {
+                dclean_core::item_removal_all(&candidate, &rule, table, &mounts)?
+            }
+            None => clean_cmd_command(&candidate, &rule, &mounts)?,
         };
         let (reader, writer) = std::io::pipe()?;
         command

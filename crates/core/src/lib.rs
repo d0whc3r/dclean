@@ -6,6 +6,7 @@ pub mod fsmeta;
 mod guard;
 mod items;
 mod measure;
+mod mounts;
 mod project;
 mod rules;
 pub mod shell;
@@ -62,6 +63,7 @@ pub use measure::{
     Measure, MeasureFn, RunError, SizeNote, local_snapshots, measure, measure_paths, measure_with,
     mount_point, run_with_timeout,
 };
+pub use mounts::Mounts;
 pub use project::{GroupSource, ProjectGroup};
 use rules::load_rules;
 pub use rules::{
@@ -93,6 +95,8 @@ pub enum Error {
     Parse { path: PathBuf, message: String },
     #[error("{0} changed since the scan; scan again before cleaning it")]
     Changed(PathBuf),
+    #[error("{path} is or holds the mount point {mount}; unmount it before you clean it")]
+    Mounted { path: PathBuf, mount: PathBuf },
     #[error("{0}")]
     Other(String),
 }
