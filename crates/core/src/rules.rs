@@ -1331,6 +1331,9 @@ mod tests {
             "/private/var",
             "/etc/ssl",
             "/opt/homebrew",
+            // On macOS `/var` is a symlink to `/private/var`, so the deny list refuses a folder in
+            // its canonical form; on Linux `/private/var` is an ordinary path.
+            #[cfg(target_os = "macos")]
             "/private/var/fold*",
         ];
         #[cfg(windows)]
