@@ -569,6 +569,25 @@ fn wants_update_notice(command: &Command) -> bool {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    // These two only print the CLI, so they load no config and open no history.db: a package
+    // build runs them with no home folder to write to.
+    match &cli.command {
+        Command::Completions { shell } => {
+            clap_complete::generate(
+                *shell,
+                &mut Cli::command(),
+                "dclean",
+                &mut std::io::stdout(),
+            );
+            return Ok(());
+        }
+        Command::Man { dir } => {
+            std::fs::create_dir_all(dir)?;
+            clap_mangen::generate_to(Cli::command(), dir)?;
+            return Ok(());
+        }
+        _ => {}
+    }
     let dir = config_dir();
     let config = Config::load_from(&dir)?;
     if let Command::Scan {
@@ -1109,12 +1128,8 @@ fn run(cli: Cli) -> Result<()> {
         Command::Trash { action } => trash::run(&app, action)?,
         Command::Worktrees(args) => worktrees::run(&app, args)?,
         Command::Update(args) => update::run(args)?,
-        Command::Completions { shell } => {
-            clap_complete::generate(shell, &mut Cli::command(), "dclean", &mut std::io::stdout());
-        }
-        Command::Man { dir } => {
-            std::fs::create_dir_all(&dir)?;
-            clap_mangen::generate_to(Cli::command(), &dir)?;
+        Command::Completions { .. } | Command::Man { .. } => {
+            unreachable!("run returns for them first")
         }
     }
     Ok(())

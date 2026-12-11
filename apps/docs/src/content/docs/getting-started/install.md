@@ -68,6 +68,16 @@ Each release has the CLI for these platforms:
 
 The Linux CLI is linked statically with musl, so it runs on any Linux x86_64 distribution, Alpine included, with no glibc.
 
+## Install the CLI on Arch Linux
+
+The AUR package [`dclean-bin`](https://aur.archlinux.org/packages/dclean-bin) installs the static Linux CLI of the latest release. Install it with an AUR helper, for example `yay`:
+
+```sh
+yay -S dclean-bin
+```
+
+The package checks the SHA-256 sum of the release file. It installs `dclean` in `/usr/bin`, the license, and the completions for bash, zsh, and fish. The package exists from the first release that has the `x86_64-unknown-linux-musl` file. Update it with your AUR helper, not with `dclean update`, so that pacman keeps the record of the file.
+
 ## Update the CLI
 
 Run `dclean update`. It downloads the CLI of the latest release, checks its SHA-256 sum, and replaces the `dclean` binary. Run `dclean update --check` to only compare the versions. [Update dclean](/dclean/guides/updates/) describes the update of each client.

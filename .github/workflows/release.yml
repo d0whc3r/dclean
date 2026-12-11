@@ -111,3 +111,22 @@ jobs:
           done
           .github/scripts/updater-manifest.sh "$TAG" "$dir"
           gh release upload "$TAG" "$dir"/*.sig "$dir/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Pushes the AUR package dclean-bin of the new release: pkgver, sha256sums, and .SRCINFO.
+  # makepkg --printsrcinfo runs in the official archlinux image, so no third-party action sees the key.
+  aur:
+    needs: [release-please, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - name: Update dclean-bin and push it to the AUR
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: .github/scripts/aur-publish.sh "$TAG"

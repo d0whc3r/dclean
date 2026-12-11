@@ -35,9 +35,23 @@ Before 1.0.0, a breaking change bumps the minor version.
 
 5. The `updater` job signs the macOS `.app.tar.gz` files, the AppImage, and the Windows installer with the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and attaches their `.sig` files and `latest.json`. The desktop app reads `latest.json` of the latest release (`.github/scripts/updater-manifest.sh` writes it), and checks the signature with the public key in `tauri.conf.json`. Each signature carries the version, because `requireSignedVersion` is on.
 
+6. The `aur` job sets `pkgver` and `sha256sums_x86_64` of `packaging/aur/dclean-bin/PKGBUILD` from the release, writes `.SRCINFO` with `makepkg --printsrcinfo` in the official `archlinux` image, and pushes both to the AUR package [`dclean-bin`](https://aur.archlinux.org/packages/dclean-bin) with the secret `AUR_SSH_PRIVATE_KEY`. `.github/scripts/aur-publish.sh` does these steps. When the secret is missing, the job fails with a message that names it. The job pushes nothing for a tag older than the AUR version. When it pushes the same version again with another `PKGBUILD`, it raises `pkgrel`.
+
 To build and attach the files of a tag that exists, for example after a failed build, run the Release workflow by hand with the `tag` input.
 
 All builds run on Linux. The macOS builds use cargo-zigbuild and a macOS SDK.
+
+## Set up the AUR package
+
+The `aur` job needs an AUR account that maintains `dclean-bin`. Do these steps once, by hand:
+
+1. Make an SSH key for the AUR only, with no passphrase: `ssh-keygen -t ed25519 -N '' -C dclean-aur -f aur_ed25519`.
+2. Create an account on [aur.archlinux.org](https://aur.archlinux.org/register), and add the content of `aur_ed25519.pub` as its SSH public key in **My Account**.
+3. In the GitHub repository, open **Settings > Secrets and variables > Actions**, and add the secret `AUR_SSH_PRIVATE_KEY` with the content of `aur_ed25519`.
+4. Do steps 1 to 3 before the next release. Its `aur` job pushes to `ssh://aur@aur.archlinux.org/dclean-bin.git`, and that first push creates the package `dclean-bin` on the AUR.
+5. Delete the local copy of `aur_ed25519`.
+
+The [AUR submission guidelines](https://wiki.archlinux.org/title/AUR_submission_guidelines) describe the account and the push.
 
 ## Config
 

@@ -1,0 +1,34 @@
+# Maintainer: d0whc3r <1378986+d0whc3r@users.noreply.github.com>
+# The aur job of .github/workflows/release.yml sets pkgver and sha256sums_x86_64 for each release,
+# writes .SRCINFO, and pushes both to https://aur.archlinux.org/packages/dclean-bin.
+# In this repository, pkgver and the zero sum are placeholders; the AUR copy has the real values.
+
+pkgname=dclean-bin
+pkgver=0.4.0
+pkgrel=1
+pkgdesc='Find and clean developer caches and build artifacts (static CLI)'
+arch=('x86_64')
+url='https://github.com/d0whc3r/dclean'
+license=('MIT')
+provides=('dclean')
+conflicts=('dclean')
+# The binary is static and stripped: there is nothing for a debug package.
+options=('!debug')
+source_x86_64=("https://github.com/d0whc3r/dclean/releases/download/v${pkgver}/dclean-v${pkgver}-x86_64-unknown-linux-musl.tar.gz")
+sha256sums_x86_64=('0000000000000000000000000000000000000000000000000000000000000000')
+
+package() {
+  cd "dclean-v${pkgver}-x86_64-unknown-linux-musl"
+  install -Dm755 dclean "$pkgdir/usr/bin/dclean"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  # The archive holds no completions. The binary prints them, with no network access. An older
+  # release opens its config folder also for this, so it gets one in $srcdir.
+  local shell
+  for shell in bash zsh fish; do
+    XDG_CONFIG_HOME="$srcdir/xdg" ./dclean completions "$shell" > "$srcdir/completion.$shell"
+  done
+  install -Dm644 "$srcdir/completion.bash" "$pkgdir/usr/share/bash-completion/completions/dclean"
+  install -Dm644 "$srcdir/completion.zsh" "$pkgdir/usr/share/zsh/site-functions/_dclean"
+  install -Dm644 "$srcdir/completion.fish" "$pkgdir/usr/share/fish/vendor_completions.d/dclean.fish"
+}
