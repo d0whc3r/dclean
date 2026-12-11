@@ -44,6 +44,17 @@ export function LiveFolder({ path }: { path: string }) {
   const infoOf = useEntryInfo(pathOf, false)
   const crumbs = liveCrumbs(path)
   const go = (to: string) => void navigate({ search: { path: to } })
+  const open = (entry: TreeEntry) => {
+    if (entry.is_dir) {
+      go(pathOf(entry))
+    }
+  }
+  const up = () => {
+    const parent = crumbs.at(-2)
+    if (parent !== undefined) {
+      go(parent.path)
+    }
+  }
 
   return (
     <div className="grid gap-4">
@@ -87,17 +98,10 @@ export function LiveFolder({ path }: { path: string }) {
           colorBy="cleanable"
           readOnly={false}
           infoOf={infoOf}
-          onOpen={(entry) => {
-            if (entry.is_dir) {
-              go(pathOf(entry))
-            }
-          }}
-          onUp={() => {
-            const parent = crumbs.at(-2)
-            if (parent !== undefined) {
-              go(parent.path)
-            }
-          }}
+          onOpen={open}
+          onUp={up}
+          // A live child has no node of the scan, so the treemap shows one level.
+          tiles={{ depth: 1, focusNode: null, onFocused: () => {}, onEnter: open, onUp: up }}
         />
       )}
     </div>

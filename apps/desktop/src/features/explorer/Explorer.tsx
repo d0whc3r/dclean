@@ -6,9 +6,23 @@ import { SectionPending } from '@/features/shell/NoScan'
 
 import { ExplorerFolder, MissingFolder } from './ExplorerFolder'
 import { ExplorerHeader, ExplorerNoScan } from './ExplorerHeader'
+import { useFolderHistory } from './folder-history'
 import { LiveFolder } from './LiveFolder'
 import { useEntryInfo, useFolder, useLinkedEntry } from './queries'
 import type { ColorBy } from './Treemap'
+
+/**
+ * The tile that takes the focus when the next folder opens from the keyboard of the treemap: it
+ * applies once, and only to a folder other than the one where it was set.
+ */
+function useTileFocus(node: number) {
+  const [pending, setPending] = useState<{ from: number; node: number } | null>(null)
+  return {
+    focusNode: pending !== null && pending.from !== node ? pending.node : null,
+    focusNext: (target: number | null) =>
+      setPending(target === null ? null : { from: node, node: target }),
+  }
+}
 
 /** The folder explorer: the path, a treemap, and the list of the children of one folder. */
 export function Explorer() {
@@ -25,7 +39,14 @@ export function Explorer() {
   const { summary, imported, children, crumbs, path: folder, pathOf } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [colorBy, setColorBy] = useState<ColorBy>('cleanable')
+  const [depth, setDepth] = useState(2)
+  const { focusNode, focusNext } = useTileFocus(node)
   const infoOf = useEntryInfo(pathOf, imported != null)
+  // A folder that Back or Forward leaves from a tile gives the focus to its tile, as Backspace does.
+  const history = useFolderHistory(path === undefined ? node : undefined, (to, fromTile) => {
+    focusNext(fromTile ? node : null)
+    void navigate({ search: { node: to } })
+  })
 
   // A path that the last scan does not have, such as a tool cache, is read from disk.
   if (path !== undefined && linked.isError) {
@@ -39,15 +60,10 @@ export function Explorer() {
   )
   const open = (entry: TreeEntry) => {
     if (entry.is_dir) {
-      void navigate({ search: { node: entry.node } })
+      history.visit(entry.node)
     }
   }
-  const up = () => {
-    const parent = crumbs.at(-2)
-    if (parent !== undefined) {
-      void navigate({ search: { node: parent.node } })
-    }
-  }
+  const up = () => history.visit(crumbs.at(-2)?.node)
 
   return (
     <div className="grid gap-4">
@@ -59,6 +75,11 @@ export function Explorer() {
         onArtifactsOnly={setArtifactsOnly}
         colorBy={colorBy}
         onColorBy={setColorBy}
+        depth={depth}
+        onDepth={setDepth}
+        onBack={history.back}
+        onForward={history.forward}
+        onCrumb={history.record}
       />
       {children.isError && <MissingFolder message={children.error.message} />}
       {children.isPending && <SectionPending label="Reading the folder" />}
@@ -73,6 +94,19 @@ export function Explorer() {
           infoOf={infoOf}
           onOpen={open}
           onUp={up}
+          tiles={{
+            depth,
+            focusNode,
+            onFocused: () => focusNext(null),
+            onEnter: (entry) => {
+              open(entry)
+              focusNext(entry.node)
+            },
+            onUp: () => {
+              up()
+              focusNext(node)
+            },
+          }}
           filtered={{ total: children.data.length, onShowAll: () => setArtifactsOnly(false) }}
         />
       )}

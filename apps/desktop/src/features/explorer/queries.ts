@@ -9,7 +9,7 @@ import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
 import { childPath, entryLink } from './entry-link'
 import { findingsUnder, type EntryInfo } from './findings'
 
-function childrenQuery(node: number) {
+export function childrenQuery(node: number) {
   return queryOptions({ queryKey: ['children', node], queryFn: () => api.listChildren(node) })
 }
 

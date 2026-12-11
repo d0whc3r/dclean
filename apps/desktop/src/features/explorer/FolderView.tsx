@@ -21,6 +21,7 @@ export function FolderView({
   readOnly,
   infoOf,
   onOpen,
+  tiles,
 }: {
   entries: TreeEntry[]
   here: string
@@ -28,6 +29,14 @@ export function FolderView({
   readOnly: boolean
   infoOf: (entry: TreeEntry) => EntryInfo
   onOpen: (entry: TreeEntry) => void
+  /** The depth of the treemap, the tile that takes the focus, and the keyboard moves in and out. */
+  tiles: {
+    depth: number
+    focusNode: number | null
+    onFocused: () => void
+    onEnter: (entry: TreeEntry) => void
+    onUp: () => void
+  }
 }) {
   const folder = useExplorerFolder({ entries, readOnly, infoOf, onOpen })
   const { current, currentInfo, menu, actionsOf } = folder
@@ -41,6 +50,7 @@ export function FolderView({
               entries={entries}
               label={`Treemap of the folders in ${here} by size`}
               colorBy={colorBy}
+              {...tiles}
               activeNode={current?.node ?? null}
               onOpen={onOpen}
               onMenu={folder.openMenu}
