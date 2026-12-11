@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use dclean_apps::Roots;
-use dclean_core::{Safety, deny_reason, expand_home, move_to_trash};
+use dclean_core::{Mounts, Safety, deny_reason, expand_home, move_to_trash};
 use rayon::prelude::*;
 
 use crate::jobs::Outcome;
@@ -200,10 +200,22 @@ impl App {
     }
 
     /// Moves the entry at `path` to the Trash after its checks, and records it in the history
-    /// with the rule id `explorer`.
-    pub(crate) fn entry_job(&self, path: &str) -> Outcome {
-        let target = self.lock().entry_target(&expand_home(path), &self.0.roots);
-        let path = target.clone().unwrap_or_else(|_| expand_home(path));
+    /// with the rule id `explorer`. `mounts` is the mount table of the job: an entry that is a
+    /// mount point or holds one is refused, and a job whose table could not be read moves nothing.
+    pub(crate) fn entry_job(&self, path: &str, mounts: &Result<Mounts, AppError>) -> Outcome {
+        let requested = expand_home(path);
+        let target = mounts
+            .as_ref()
+            .map_err(|e| e.message.clone())
+            .and_then(|mounts| {
+                let real = self.lock().entry_target(&requested, &self.0.roots)?;
+                // `real` is canonical: `entry_target` refuses a symlink entry.
+                mounts
+                    .refuse(&requested, &real)
+                    .map_err(|e| e.to_string())?;
+                Ok(real)
+            });
+        let path = target.clone().unwrap_or(requested);
         let size = if target.is_ok() {
             let measure = Arc::clone(&self.lock().measure);
             measure(&path, &AtomicBool::new(false)).disk_bytes
@@ -423,6 +435,98 @@ mod tests {
                 ),
             );
         }
+    }
+
+    /// Runs an entry job on `path` with the mount table `mounts`, as a job does after it reads it.
+    fn entry_with(app: &App, path: &Path, mounts: &Result<Mounts, AppError>) -> Outcome {
+        app.entry_job(path.to_str().unwrap(), mounts)
+    }
+
+    /// Asserts that `outcome` is the refusal of a cleanup for `path` and the mount point `mount`.
+    fn assert_mount_refusal(outcome: &Outcome, path: &Path, mount: &Path) {
+        let reason = dclean_core::Error::Mounted {
+            path: path.to_path_buf(),
+            mount: mount.to_path_buf(),
+        };
+        assert_eq!(outcome.0, JobState::Failed, "{outcome:?}");
+        assert_eq!(outcome.1, 0, "{outcome:?}");
+        assert_eq!(outcome.2.as_deref(), Some(reason.to_string().as_str()));
+    }
+
+    #[test]
+    fn entry_trash_refuses_mount_point() {
+        let (dir, app) = fixture("mount");
+        let root = dir.join("root");
+        app.list_folder(root.to_str().unwrap()).unwrap();
+        let big = root.join("big");
+        let mount = canonical(&big);
+        let mounts = Ok(Mounts::from(vec![PathBuf::from("/"), mount.clone()]));
+        let outcome = entry_with(&app, &big, &mounts);
+        let kept = big.join("inner/a.bin").is_file();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_mount_refusal(&outcome, &big, &mount);
+        assert!(kept);
+    }
+
+    /// The table holds canonical paths, so the check compares the real path of the entry, not
+    /// the path as written through a symlinked parent.
+    #[cfg(unix)]
+    #[test]
+    fn entry_trash_refuses_mount_through_symlinked_parent() {
+        let (dir, app) = fixture("mount-alias");
+        std::os::unix::fs::symlink(dir.join("root"), dir.join("alias")).unwrap();
+        let big = dir.join("alias/big");
+        app.list_folder(big.to_str().unwrap()).unwrap();
+        let written = big.join("inner");
+        let mount = canonical(&dir.join("root/big/inner"));
+        let mounts = Ok(Mounts::from(vec![PathBuf::from("/"), mount.clone()]));
+        let outcome = entry_with(&app, &written, &mounts);
+        let kept = written.join("a.bin").is_file();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_mount_refusal(&outcome, &written, &mount);
+        assert!(kept);
+    }
+
+    #[test]
+    fn entry_trash_refuses_entry_holding_mount() {
+        let (dir, app) = fixture("holds-mount");
+        let root = dir.join("root");
+        app.list_folder(root.to_str().unwrap()).unwrap();
+        let big = root.join("big");
+        let inner = canonical(&big.join("inner"));
+        let mounts = Ok(Mounts::from(vec![PathBuf::from("/"), inner.clone()]));
+        let outcome = entry_with(&app, &big, &mounts);
+        let kept = big.join("inner/a.bin").is_file();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_mount_refusal(&outcome, &big, &inner);
+        assert!(kept);
+    }
+
+    #[test]
+    fn entry_job_mount_table_read_failure() {
+        let (dir, app) = fixture("mount-read");
+        let root = dir.join("root");
+        app.list_folder(root.to_str().unwrap()).unwrap();
+        let big = root.join("big");
+        let failed = crate::job_mounts(Err(dclean_core::Error::Other(
+            "cannot read the mount table: test".into(),
+        )));
+        let outcome = entry_with(&app, &big, &failed);
+        let kept = big.join("inner/a.bin").is_file();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            outcome,
+            (
+                JobState::Failed,
+                0,
+                Some("cannot read the mount table: test".into())
+            )
+        );
+        assert!(kept);
     }
 
     /// The UI sends the lossy display name of a path. APFS and NTFS refuse a name that is not

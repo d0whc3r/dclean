@@ -403,7 +403,9 @@ impl App {
             JobAction::Uninstall => self.uninstall_job(&job.path),
             JobAction::EmptyTrash => self.empty_trash_job(),
             JobAction::Duplicate => self.duplicate_job(&job.path),
-            JobAction::Entry => self.entry_job(&job.path),
+            JobAction::Entry => {
+                self.entry_job(&job.path, &crate::job_mounts(dclean_core::Mounts::read()))
+            }
         };
         if matches!(job.action, JobAction::Uninstall | JobAction::Duplicate) {
             self.forget_trash();

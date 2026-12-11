@@ -27,5 +27,9 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 [dev-dependencies]
 proptest.workspace = true
 
+[features]
+# `Mounts::from` for the tests of other crates, such as a mount table that a test builds.
+test-util = []
+
 [lints]
 workspace = true

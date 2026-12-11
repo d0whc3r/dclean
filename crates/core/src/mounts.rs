@@ -9,6 +9,14 @@ use crate::Error;
 #[derive(Debug, Clone)]
 pub struct Mounts(pub(crate) Vec<PathBuf>);
 
+/// A table of the mount points `points`, such as one that a test builds.
+#[cfg(any(test, feature = "test-util"))]
+impl From<Vec<PathBuf>> for Mounts {
+    fn from(points: Vec<PathBuf>) -> Self {
+        Self(points)
+    }
+}
+
 impl Mounts {
     /// Reads the mount table of the system now. A failure is an error: an empty table would let
     /// a cleanup enter a mount.
@@ -22,6 +30,18 @@ impl Mounts {
             .iter()
             .find(|m| m.starts_with(canonical))
             .map(PathBuf::as_path)
+    }
+
+    /// Refuses `path`, whose canonical path is `canonical`, when a mount point is at it or below
+    /// it. Every removal (a cleanup and the Explorer) takes this check and its reason text.
+    pub fn refuse(&self, path: &Path, canonical: &Path) -> Result<(), Error> {
+        match self.at_or_below(canonical) {
+            Some(mount) => Err(Error::Mounted {
+                path: path.to_path_buf(),
+                mount: mount.to_path_buf(),
+            }),
+            None => Ok(()),
+        }
     }
 
     #[cfg(test)]

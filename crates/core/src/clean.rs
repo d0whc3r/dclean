@@ -345,13 +345,7 @@ pub(crate) fn verify(candidate: &Candidate, mounts: &Mounts) -> Result<(), Error
             candidate.path.display()
         )));
     }
-    match mounts.at_or_below(&real) {
-        Some(mount) => Err(Error::Mounted {
-            path: candidate.path.clone(),
-            mount: mount.to_path_buf(),
-        }),
-        None => Ok(()),
-    }
+    mounts.refuse(&candidate.path, &real)
 }
 
 /// The bytes that a cleanup of a candidate of `size` can free: 0 for a match that its rule only

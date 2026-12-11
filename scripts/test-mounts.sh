@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Test the mount-point rules against real mounts, without root: in an unprivileged user and mount
 # namespace, a tmpfs mount and a bind mount go in a scanned folder, then the ignored tests of
-# crates/core/tests/real_mounts.rs run against it. Linux only.
+# crates/core/tests/real_mounts.rs and crates/app/tests/real_mounts.rs run against it. Linux only.
 # Usage: sh scripts/test-mounts.sh (or make test-mounts).
 set -eu
 
@@ -28,7 +28,7 @@ EOF
   fi
 }
 
-# Runs in the namespace: builds the mounts in "$1/scan", then runs the test binary "$2".
+# Runs in the namespace: builds the mounts in "$1/scan", then runs each test binary after "$1".
 inside() {
   scan="$1/scan"
   modules="$scan/app/node_modules"
@@ -45,11 +45,17 @@ inside() {
   head -c 1048576 /dev/zero >"$1/other/data/on-mount.bin"
   mount --bind "$1/other/data" "$modules/bind"
   # A Trash in the temp folder, so that a failed refusal never moves a file to the real Trash.
-  DCLEAN_MOUNT_TEST_DIR="$scan" XDG_DATA_HOME="$1/xdg" exec "$2" --ignored
+  tmp="$1"
+  shift
+  for bin in "$@"; do
+    DCLEAN_MOUNT_TEST_DIR="$scan" XDG_DATA_HOME="$tmp/xdg" "$bin" --ignored
+  done
+  exit 0
 }
 
 if [ "${1:-}" = --inside ]; then
-  inside "$2" "$3"
+  shift
+  inside "$@"
 fi
 
 if [ "$(uname -s)" != Linux ]; then
@@ -58,17 +64,22 @@ if [ "$(uname -s)" != Linux ]; then
 fi
 probe_namespaces
 
-# Cargo builds the test binary outside the namespace, as the user, so that the namespace does not
+# Cargo builds the test binaries outside the namespace, as the user, so that the namespace does not
 # own a file of the target folder or the cargo home.
 root="$(cd "$(dirname "$0")/.." && pwd)"
-bin="$(cd "$root" && cargo test --locked -p dclean-core --test real_mounts --no-run --message-format=json |
-  sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1)"
-if [ -z "$bin" ]; then
-  echo "test-mounts: cargo did not build the test binary real_mounts" >&2
-  exit 1
-fi
+build() {
+  bin="$(cd "$root" && cargo test --locked -p "$1" --test real_mounts --no-run --message-format=json |
+    sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1)"
+  if [ -z "$bin" ]; then
+    echo "test-mounts: cargo did not build the test binary real_mounts of $1" >&2
+    exit 1
+  fi
+  echo "$bin"
+}
+core_bin="$(build dclean-core)"
+app_bin="$(build dclean-app)"
 
 # The mounts end with the namespace; the files of the temp folder are the user's.
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-unshare --user --map-root-user --mount sh "$0" --inside "$tmp" "$bin"
+unshare --user --map-root-user --mount sh "$0" --inside "$tmp" "$core_bin" "$app_bin"
