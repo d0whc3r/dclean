@@ -283,8 +283,74 @@ fn blocked(git_dir: &Path, admin: &Path, entry: &Entry, steps: &Steps<'_>) -> bo
     if unpushed.is_none_or(|n| n.trim_ascii() != b"0") {
         return true;
     }
-    entry.path.exists()
-        && git(steps, "-C", &entry.path, &STATUS).is_none_or(|status| !status.is_empty())
+    entry.path.exists() && !status(steps, &entry.path).is_ok_and(|status| status.is_empty())
+}
+
+/// Why [`status`] gave no output.
+pub(super) enum NoStatus {
+    /// The repository config, or the config of a submodule, defines a program that git would
+    /// run. The text names the key, for a person.
+    Blocked(String),
+    /// `git <command>` failed, ran past its time limit, or was cancelled.
+    Failed(&'static str, RunError),
+}
+
+/// The output of `git status` ([`STATUS`]) in the worktree at `path`. First it checks the config
+/// of the repository and of each submodule, with [`check_config`].
+fn status(steps: &Steps<'_>, path: &Path) -> Result<String, NoStatus> {
+    check_config(steps, path, path)?;
+    git_run(steps, "-C", path, &STATUS).map_err(|e| NoStatus::Failed("status", e))
+}
+
+/// Refuses the repository at `path`, below the worktree `root`, when its config defines a filter
+/// driver or a git-lfs extension, and checks each submodule with a `.git` the same way.
+/// `git status` runs a filter driver, and git-lfs runs an extension, so a scanned repository
+/// could run any program. Only the local config, the files that it includes, and
+/// `config.worktree` count: the global and system config stay trusted, because `filter.lfs` of
+/// git-lfs is there.
+fn check_config(steps: &Steps<'_>, root: &Path, path: &Path) -> Result<(), NoStatus> {
+    let args = [
+        "config",
+        "--list",
+        "--show-scope",
+        "--name-only",
+        "--includes",
+        "-z",
+    ];
+    let config = git_run(steps, "-C", path, &args).map_err(|e| NoStatus::Failed("config", e))?;
+    let mut fields = config.split('\0');
+    while let (Some(scope), Some(key)) = (fields.next(), fields.next()) {
+        if !matches!(scope, "local" | "worktree") {
+            continue;
+        }
+        let what = if key.starts_with("filter.") {
+            "the filter driver"
+        } else if key.starts_with("lfs.extension.") {
+            "the git-lfs extension"
+        } else {
+            continue;
+        };
+        let owner = match path.strip_prefix(root) {
+            Ok(sub) if !sub.as_os_str().is_empty() => {
+                format!("the config of the submodule {}", sub.display())
+            }
+            _ => "the repository config".to_owned(),
+        };
+        return Err(NoStatus::Blocked(format!("{owner} defines {what} {key}")));
+    }
+    let args = ["ls-files", "--stage", "-z"];
+    let stage = git_run(steps, "-C", path, &args).map_err(|e| NoStatus::Failed("ls-files", e))?;
+    // Each record is "<mode> <object> <stage>\t<path>"; mode 160000 is a submodule.
+    for file in stage.split('\0').filter_map(|r| r.strip_prefix("160000 ")) {
+        let Some((_, sub)) = file.split_once('\t') else {
+            continue;
+        };
+        let sub = path.join(sub);
+        if std::fs::symlink_metadata(sub.join(".git")).is_ok() {
+            check_config(steps, root, &sub)?;
+        }
+    }
+    Ok(())
 }
 
 /// The file of [`OPERATIONS`] in the worktree entry `admin`, when there is one.
@@ -482,6 +548,8 @@ mod tests {
     fn worktree_git_fails_status_blocks_the_entry() {
         let dir = temp("b");
         let git_dir = prunable_repo(&dir);
+        // `git -C bare` then finds this repository, so the check of its config can run.
+        run(&dir, &["init", "-q"]);
         let printed = prunable_with(&git_dir, &fake_git(&dir, "status", "exit 0"), &NEVER);
         let failed = prunable_with(&git_dir, &fake_git(&dir, "status", "exit 1"), &NEVER);
         fs::remove_dir_all(&dir).unwrap();
@@ -552,6 +620,76 @@ mod tests {
         assert!(!list.contains("/gone\n"), "{list}");
         assert!(list.contains("/held\n"), "the blocked entry stays: {list}");
         assert!(again.is_err(), "the entry is gone");
+    }
+
+    /// Makes `repo` a repository whose config defines a `clean` filter that writes `marker`, with
+    /// a tracked file that the filter must read again at the next `git status`.
+    pub(super) fn add_filter(repo: &Path, marker: &Path) {
+        fs::write(repo.join(".gitattributes"), "* filter=evil\n").unwrap();
+        fs::write(repo.join("f"), "hi").unwrap();
+        run(repo, &["add", ".gitattributes", "f"]);
+        run(repo, &["commit", "-q", "-m", "filter"]);
+        let clean = format!("touch '{}'; cat", marker.display());
+        run(repo, &["config", "filter.evil.clean", &clean]);
+        fs::write(repo.join("f"), "ho").unwrap();
+    }
+
+    #[test]
+    fn worktree_filter_driver_blocks_a_prunable_entry_and_does_not_run() {
+        let dir = temp("filter");
+        let git_dir = prunable_repo(&dir);
+        // The folder of `bare` lost its `.git` file, so `git -C bare` finds this repository.
+        run(&dir, &["init", "-q"]);
+        let marker = dir.join("marker");
+        add_filter(&dir, &marker);
+        let found = prunable_with(&git_dir, Path::new("git"), &NEVER);
+        let ran = marker.exists();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(!ran, "the filter ran");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].ends_with("worktrees/gone"));
+    }
+
+    #[test]
+    fn git_command_strips_config_variables_and_turns_off_the_pager() {
+        let dir = temp("env");
+        fs::create_dir_all(&dir).unwrap();
+        run(&dir, &["init", "-q"]);
+        let mut base = Command::new("git");
+        base.env("GIT_DIR", "/nowhere")
+            .env("GIT_WORK_TREE", "/nowhere")
+            .env("GIT_INDEX_FILE", "/nowhere")
+            .env("GIT_COMMON_DIR", "/nowhere")
+            .env("GIT_CONFIG_PARAMETERS", "'filter.a.clean'='touch a'")
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "filter.b.clean")
+            .env("GIT_CONFIG_VALUE_0", "touch b");
+        let mut cmd = crate::git_command(base);
+        cmd.arg("-C")
+            .arg(&dir)
+            .args(["config", "--list", "--show-scope"]);
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let out = cmd.output().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(out.status.success(), "{out:?}");
+        let list = String::from_utf8(out.stdout).unwrap();
+        let command: Vec<&str> = list.lines().filter(|l| l.starts_with("command")).collect();
+        assert_eq!(
+            command,
+            [
+                "command\tcore.fsmonitor=false",
+                "command\tcore.hookspath=/dev/null",
+                "command\tlog.showsignature=false",
+            ],
+            "{list}"
+        );
+        assert!(list.contains("local\tcore.bare=false"), "{list}");
+        assert!(args.contains(&"--no-pager".to_owned()), "{args:?}");
     }
 
     #[test]

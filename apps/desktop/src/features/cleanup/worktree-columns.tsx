@@ -20,6 +20,7 @@ const STATE_SAFETY: Record<WorktreeState, Safety> = {
   pr_closed: 'caution',
   pushed: 'caution',
   locked: 'caution',
+  blocked: 'caution',
   unknown: 'caution',
   not_pushed: 'dangerous',
   dirty: 'dangerous',

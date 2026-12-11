@@ -20,7 +20,7 @@ ecosystem = "git"
 safety = "caution"
 markers = ["HEAD"]
 dirs = ["objects"]
-clean_cmd = "git maintenance run --task=gc"
+clean_cmd = "git -c core.hooksPath=/dev/null -c core.fsmonitor=false maintenance run --task=gc"
 docs_url = "https://git-scm.com/docs/git-maintenance"
 command_only = true
 min_size = 1073741824
@@ -32,7 +32,7 @@ restore = "git maintenance packs the objects and removes unreachable ones. No co
 # https://developers.openai.com/codex/app/worktrees) and ~/conductor/workspaces (see
 # https://conductor.build/docs/concepts/git-worktrees). Locked entries are skipped. An entry is blocked by an
 # operation in progress, commits that no remote has, or, when its folder exists,
-# changes, untracked files, or submodule changes. A cleanup checks the entry again and runs
+# changes, untracked files, submodule changes, or a filter driver in the repository config. A cleanup checks the entry again and runs
 # `git worktree remove <path>`, which removes only that entry when its folder is gone: a
 # repo-wide `git worktree prune` would also remove the entries that these checks keep.
 [[rule]]

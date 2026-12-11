@@ -544,7 +544,10 @@ mod tests {
         for (id, cmd) in [
             ("docker-system-prune", "docker system prune --force"),
             ("git-lfs-prune", "git lfs prune"),
-            ("git-maintenance", "git maintenance run --task=gc"),
+            (
+                "git-maintenance",
+                "git -c core.hooksPath=/dev/null -c core.fsmonitor=false maintenance run --task=gc",
+            ),
         ] {
             let r = rule(id);
             assert!(r.enabled && r.command_only, "{id}");

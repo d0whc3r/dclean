@@ -1628,6 +1628,12 @@ export type WorktreeState =
 "dirty" | 
 /**  `git worktree lock` holds it. */
 "locked" | 
+/**
+ *  The repository config, or the config of a submodule, defines a filter driver, which
+ *  `git status` would run, or a git-lfs extension, which git-lfs would run, so it is not
+ *  checked.
+ */
+"blocked" | 
 /**  A check failed, ran past its time limit, or was cancelled. */
 "unknown";
 

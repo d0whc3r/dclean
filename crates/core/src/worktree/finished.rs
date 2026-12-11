@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Entry, GIT_TIMEOUT, STATUS, entry_folder, git_run, operation_in_progress};
+use super::{Entry, GIT_TIMEOUT, NoStatus, entry_folder, git_run, operation_in_progress, status};
 use super::{parse_porcelain, repos};
 use crate::clean::Steps;
 use crate::measure::{RunError, run_until};
@@ -47,6 +47,10 @@ pub enum WorktreeState {
     Dirty,
     /// `git worktree lock` holds it.
     Locked,
+    /// The repository config, or the config of a submodule, defines a filter driver, which
+    /// `git status` would run, or a git-lfs extension, which git-lfs would run, so it is not
+    /// checked.
+    Blocked,
     /// A check failed, ran past its time limit, or was cancelled.
     Unknown,
 }
@@ -67,6 +71,7 @@ impl WorktreeState {
             Self::NotPushed => "Not pushed",
             Self::Dirty => "Dirty",
             Self::Locked => "Locked",
+            Self::Blocked => "Blocked",
             Self::Unknown => "Unknown",
         }
     }
@@ -207,11 +212,16 @@ fn local_state(git_dir: &Path, entry: &Entry, steps: &Steps<'_>) -> (WorktreeSta
 /// The state of the clean or changed worktree at `path`; the error says which check could not run.
 fn checked_state(path: &Path, steps: &Steps<'_>) -> Result<(WorktreeState, String), String> {
     let git = |args: &[&str]| git_run(steps, "-C", path, args).map_err(|e| why(&args[0..1], e));
-    if !git(&STATUS)?.is_empty() {
-        return Ok((
-            WorktreeState::Dirty,
-            "git status shows changes or untracked files".into(),
-        ));
+    match status(steps, path) {
+        Err(NoStatus::Blocked(reason)) => return Ok((WorktreeState::Blocked, reason)),
+        Err(NoStatus::Failed(command, e)) => return Err(why(&[command], e)),
+        Ok(changes) if !changes.is_empty() => {
+            return Ok((
+                WorktreeState::Dirty,
+                "git status shows changes or untracked files".into(),
+            ));
+        }
+        Ok(_) => {}
     }
     let (default, name) = default_branch(path, steps)?;
     let integrated = |evidence: String| Ok((WorktreeState::Integrated, evidence));

@@ -3,7 +3,7 @@ use crate::clean::project_candidates;
 use crate::measure::NEVER;
 use crate::rules::builtin_rules;
 use crate::scan;
-use crate::worktree::tests::{fake_git, run};
+use crate::worktree::tests::{add_filter, fake_git, run};
 use std::fs;
 use std::sync::atomic::Ordering;
 
@@ -165,6 +165,73 @@ fn worktree_state_is_dirty_during_an_operation() {
 
     assert_eq!(found[0].state, WorktreeState::Dirty);
     assert!(found[0].evidence.contains("MERGE_HEAD"), "{found:?}");
+}
+
+#[test]
+fn worktree_filter_driver_blocks_the_worktree_and_does_not_run() {
+    let dir = temp("filter");
+    let main = main_repo(&dir);
+    let wt = add(&main, "evil");
+    let marker = dir.join("marker");
+    add_filter(&wt, &marker);
+    let found = find(&dir, &Steps::plain());
+    let ran = marker.exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!ran, "the filter ran");
+    assert_eq!(found[0].state, WorktreeState::Blocked, "{found:?}");
+    assert!(!found[0].cleanable);
+    assert_eq!(
+        found[0].evidence,
+        "the repository config defines the filter driver filter.evil.clean"
+    );
+}
+
+#[test]
+fn worktree_included_filter_blocks_the_worktree() {
+    let dir = temp("include");
+    let main = main_repo(&dir);
+    add(&main, "inc");
+    fs::write(
+        dir.join("evil.cfg"),
+        "[filter \"evil\"]\n\tsmudge = touch x\n",
+    )
+    .unwrap();
+    let include = dir.join("evil.cfg");
+    run(
+        &main,
+        &["config", "include.path", &include.to_string_lossy()],
+    );
+    let found = find(&dir, &Steps::plain());
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(found[0].state, WorktreeState::Blocked, "{found:?}");
+    assert!(
+        found[0].evidence.ends_with("filter.evil.smudge"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn worktree_global_filter_does_not_block_the_worktree() {
+    let dir = temp("global");
+    let main = main_repo(&dir);
+    add(&main, "lfs");
+    let global = dir.join("global.cfg");
+    fs::write(&global, "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n").unwrap();
+    let make = || {
+        let mut git = Command::new("git");
+        git.env("GIT_CONFIG_GLOBAL", &global);
+        git
+    };
+    let steps = Steps {
+        git: &make,
+        ..Steps::plain()
+    };
+    let found = find(&dir, &steps);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(found[0].state, WorktreeState::Integrated, "{found:?}");
 }
 
 fn with_git(git: &Path, cancel: &AtomicBool, dir: &Path) -> Vec<Worktree> {
@@ -554,4 +621,214 @@ fn worktree_clean_gives_the_reason_when_git_worktree_list_fails() {
     let error = refused.unwrap_err().to_string();
     assert!(error.contains("git worktree list failed"), "{error}");
     assert!(none.is_empty());
+}
+
+/// Writes the hook `name` of the main repository `main`, which writes `marker`.
+fn hook(main: &Path, name: &str, marker: &Path) {
+    let hooks = main.join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    crate::write_script(
+        &hooks.join(name),
+        &format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    );
+}
+
+#[test]
+fn worktree_repository_hook_does_not_run() {
+    let dir = temp("hook");
+    let main = main_repo(&dir);
+    let wt = add(&main, "done");
+    commit(&wt, "d");
+    run(&main, &["merge", "-q", "done"]);
+    run(&main, &["push", "-q", "origin", "main"]);
+    let marker = dir.join("marker");
+    hook(&main, "post-index-change", &marker);
+    hook(&main, "reference-transaction", &marker);
+    // The same text with a new mtime, so `git status` refreshes the index.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(wt.join("d"), "d").unwrap();
+    let found = find(&dir, &Steps::plain());
+    let removed = remove_worktree(&found[0], &Steps::plain());
+    let branch = delete_branch(&found[0], &Steps::plain());
+    let ran = marker.exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!ran, "a hook ran");
+    assert_eq!(found[0].state, WorktreeState::Integrated, "{found:?}");
+    assert!(removed.is_ok(), "{removed:?}");
+    assert!(branch.is_ok(), "{branch:?}");
+}
+
+#[test]
+fn worktree_show_signature_does_not_run_gpg() {
+    let dir = temp("sig");
+    let main = main_repo(&dir);
+    let wt = add(&main, "topic");
+    commit(&wt, "t");
+    let marker = dir.join("marker");
+    let gpg = dir.join("gpg");
+    crate::write_script(
+        &gpg,
+        &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+    );
+    // A commit on origin/main with a gpgsig header, so `git log HEAD..origin/main` reads it.
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(&main)
+        .args(["cat-file", "commit", "HEAD"])
+        .output()
+        .unwrap();
+    let head = String::from_utf8(out.stdout).unwrap();
+    let parent = String::from_utf8(
+        Command::new("git")
+            .arg("-C")
+            .arg(&main)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (headers, _) = head.split_once("\n\n").unwrap();
+    let tree = headers.lines().next().unwrap();
+    let people: Vec<&str> = headers
+        .lines()
+        .filter(|l| l.starts_with("author ") || l.starts_with("committer "))
+        .collect();
+    let signed = format!(
+        "{tree}\nparent {}\n{}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nsigned\n",
+        parent.trim(),
+        people.join("\n")
+    );
+    let object = dir.join("object");
+    fs::write(&object, signed).unwrap();
+    let oid = Command::new("git")
+        .arg("-C")
+        .arg(&main)
+        .args(["hash-object", "-t", "commit", "-w"])
+        .arg(&object)
+        .output()
+        .unwrap();
+    let oid = String::from_utf8(oid.stdout).unwrap();
+    run(
+        &main,
+        &["update-ref", "refs/remotes/origin/main", oid.trim()],
+    );
+    run(&main, &["config", "log.showSignature", "true"]);
+    run(&main, &["config", "gpg.program", &gpg.to_string_lossy()]);
+    let found = find(&dir, &Steps::plain());
+    let ran = marker.exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!ran, "gpg ran");
+    assert_eq!(found[0].state, WorktreeState::NotPushed, "{found:?}");
+}
+
+#[test]
+fn worktree_lfs_extension_blocks_the_worktree_and_does_not_run() {
+    if !Command::new("git")
+        .args(["lfs", "version"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        println!("skipped: git lfs version fails");
+        return;
+    }
+    let dir = temp("lfs");
+    let main = main_repo(&dir);
+    let wt = add(&main, "big");
+    commit(&wt, "f");
+    fs::write(wt.join(".gitattributes"), "f filter=lfs\n").unwrap();
+    run(&wt, &["add", ".gitattributes"]);
+    run(&wt, &["commit", "-q", "-m", "lfs"]);
+    let marker = dir.join("marker");
+    let ext = dir.join("ext");
+    crate::write_script(
+        &ext,
+        &format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
+    );
+    let ext = format!("{} %f", ext.display());
+    run(&main, &["config", "lfs.extension.evil.clean", &ext]);
+    run(&main, &["config", "lfs.extension.evil.smudge", "cat"]);
+    run(&main, &["config", "lfs.extension.evil.priority", "0"]);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(wt.join("f"), "g").unwrap();
+    let global = dir.join("global.cfg");
+    fs::write(
+        &global,
+        "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n",
+    )
+    .unwrap();
+    let make = || {
+        let mut git = Command::new("git");
+        git.env("GIT_CONFIG_GLOBAL", &global);
+        git
+    };
+    let steps = Steps {
+        git: &make,
+        ..Steps::plain()
+    };
+    let found = find(&dir, &steps);
+    let ran = marker.exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!ran, "the lfs extension ran");
+    assert_eq!(found[0].state, WorktreeState::Blocked, "{found:?}");
+    assert_eq!(
+        found[0].evidence,
+        "the repository config defines the git-lfs extension lfs.extension.evil.clean"
+    );
+}
+
+#[test]
+fn worktree_submodule_filter_blocks_the_worktree_and_does_not_run() {
+    let dir = temp("sub");
+    let main = main_repo(&dir);
+    run(&dir, &["init", "-q", "lib"]);
+    commit(&dir.join("lib"), "l");
+    let wt = add(&main, "outer");
+    let lib = dir.join("lib");
+    run(
+        &wt,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &lib.to_string_lossy(),
+            "lib",
+        ],
+    );
+    run(&wt, &["commit", "-q", "-m", "sub"]);
+    let marker = dir.join("marker");
+    add_filter(&wt.join("lib"), &marker);
+    let found = find(&dir, &Steps::plain());
+    let ran = marker.exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!ran, "the filter ran");
+    let outer = named(&found, "outer");
+    assert_eq!(outer.state, WorktreeState::Blocked, "{found:?}");
+    assert_eq!(
+        outer.evidence,
+        "the config of the submodule lib defines the filter driver filter.evil.clean"
+    );
+}
+
+#[test]
+fn worktree_worktree_scope_filter_blocks_the_worktree() {
+    let dir = temp("wtcfg");
+    let main = main_repo(&dir);
+    let wt = add(&main, "own");
+    run(&main, &["config", "extensions.worktreeConfig", "true"]);
+    run(&wt, &["config", "--worktree", "filter.x.clean", "touch x"]);
+    let found = find(&dir, &Steps::plain());
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(found[0].state, WorktreeState::Blocked, "{found:?}");
+    assert_eq!(
+        found[0].evidence,
+        "the repository config defines the filter driver filter.x.clean"
+    );
 }

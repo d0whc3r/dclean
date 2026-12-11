@@ -23,11 +23,12 @@ Each worktree has a state from local Git:
 | Not pushed | It has commits that no remote has. | No |
 | Dirty | It has changes, untracked files, or an operation in progress. | No |
 | Locked | `git worktree lock` holds it. | No |
+| Blocked | The config of the repository, or of a submodule, defines a filter driver (`filter.*`), which `git status` would run, or a git-lfs extension (`lfs.extension.*`), which git-lfs would run. dclean does not check it. | No |
 | Unknown | A check failed, ran past its time limit, or was cancelled. | No |
 
 A scan never reads the network. The PR states come only from a check of the pull requests with [`gh`](https://cli.github.com/), which you start yourself.
 
-Two rules report broken worktrees in Cleanup. `git-worktree-prunable` finds a worktree entry whose folder is gone, and its clean command `git worktree remove <path>` removes only that entry. `git-worktree-orphan` finds a folder whose `.git` file points to a missing worktree entry. dclean only reports it.
+Two rules report broken worktrees in Cleanup. `git-worktree-prunable` finds a worktree entry whose folder is gone. A lock, an operation in progress, commits that no remote has, or a filter driver in the repository config blocks the entry. Its clean command `git worktree remove <path>` removes only that entry. `git-worktree-orphan` finds a folder whose `.git` file points to a missing worktree entry. dclean only reports it.
 
 ## In the UI
 

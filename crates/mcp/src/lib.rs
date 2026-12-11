@@ -203,7 +203,7 @@ impl Server {
     }
 
     #[tool(
-        description = "List the linked Git worktrees of the last scan (path, branch, head, repo, size in bytes), largest first, each with its state (integrated, pr_merged, pr_closed, pr_open, pushed, not_pushed, dirty, locked, unknown) and the evidence of the state. Only integrated and pr_merged worktrees are finished. check_prs reads the pull requests with gh. Read-only: it never removes a worktree."
+        description = "List the linked Git worktrees of the last scan (path, branch, head, repo, size in bytes), largest first, each with its state (integrated, pr_merged, pr_closed, pr_open, pushed, not_pushed, dirty, locked, blocked, unknown) and the evidence of the state. Only integrated and pr_merged worktrees are finished. check_prs reads the pull requests with gh. Read-only: it never removes a worktree."
     )]
     async fn list_worktrees(&self, Parameters(args): Parameters<WorktreesArgs>) -> ToolResult {
         self.call(move |app| {

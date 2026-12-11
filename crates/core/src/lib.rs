@@ -114,18 +114,41 @@ impl Error {
 }
 
 /// `base`, the `git` program, made safe for a scanned repository: the Git variables of the
-/// environment cannot point it to another repository, and `core.fsmonitor` of the repository
-/// config cannot run a program.
+/// environment cannot point it to another repository or add config, and the repository config
+/// cannot run a program through `core.fsmonitor`, a hook, `gpg.program` (for
+/// `log.showSignature`), or a pager. A filter driver can still run: see `worktree::status`.
 pub(crate) fn git_command(mut base: std::process::Command) -> std::process::Command {
+    let config_vars: Vec<std::ffi::OsString> = std::env::vars_os()
+        .map(|(key, _)| key)
+        .chain(base.get_envs().map(|(key, _)| key.to_os_string()))
+        .filter(|key| {
+            key.to_str().is_some_and(|key| {
+                key.starts_with("GIT_CONFIG_KEY_") || key.starts_with("GIT_CONFIG_VALUE_")
+            })
+        })
+        .collect();
     for var in [
         "GIT_DIR",
         "GIT_WORK_TREE",
         "GIT_INDEX_FILE",
         "GIT_COMMON_DIR",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
     ] {
         base.env_remove(var);
     }
-    base.args(["-c", "core.fsmonitor=false"]);
+    for var in config_vars {
+        base.env_remove(var);
+    }
+    base.args([
+        "--no-pager",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "log.showSignature=false",
+    ]);
     base
 }
 
