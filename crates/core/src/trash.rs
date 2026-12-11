@@ -180,7 +180,21 @@ pub fn empty_trash(dirs: &[TrashDir]) -> Result<u64, Error> {
             };
             for entry in entries {
                 let path = entry.map_err(|e| Error::io(folder, e))?.path();
-                remove(&path)?;
+                // An entry that is gone, for example because the Finder empties the Trash at the
+                // same time, is skipped.
+                let meta = match fs::symlink_metadata(&path) {
+                    Ok(meta) => meta,
+                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                    Err(e) => return Err(Error::io(&path, e)),
+                };
+                let id = crate::fsmeta::identity(&path, &meta).map_err(|e| Error::io(&path, e))?;
+                match remove(&path, id) {
+                    Err(Error::Changed(_)) => continue,
+                    Err(Error::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
+                        continue;
+                    }
+                    other => other?,
+                }
             }
         }
     }
@@ -192,9 +206,142 @@ fn trash_io(e: ::trash::Error) -> std::io::Error {
     std::io::Error::other(e.to_string())
 }
 
-/// Removes `path` without following a symlink: `remove_dir_all` removes a symlink, not its target.
-pub(crate) fn remove(path: &Path) -> Result<(), Error> {
-    let meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
+/// Removes the folder or file at `path` if its identity is still `id`, else gives
+/// [`Error::Changed`]. Never follows a symlink: a symlink is removed as a link.
+///
+/// On Unix the delete opens the parent folder once and walks the entry through folder handles,
+/// so no later step takes `path` again. It stays on the device of the entry: a child on another
+/// device, such as a mount point, stays with the folders that hold it, and the delete fails with
+/// an error that names that child.
+#[cfg(unix)]
+pub(crate) fn remove(path: &Path, id: (u64, u64)) -> Result<(), Error> {
+    use rustix::fs::{AtFlags, CWD, Mode, OFlags, openat, statat};
+    use rustix::io::Errno;
+
+    let changed = || Error::Changed(path.to_path_buf());
+    // A missing entry is a change since the scan; any other error, such as no permission, is not.
+    let fail = |e: Errno| match e {
+        Errno::NOENT | Errno::NOTDIR => changed(),
+        e => Error::io(path, e.into()),
+    };
+    let name = path.file_name().ok_or_else(changed)?;
+    let parent_path = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    // A parent that the user can search but not read still gives a handle with `O_PATH`.
+    #[cfg(target_os = "linux")]
+    let access = OFlags::PATH;
+    // ponytail: rustix has no O_SEARCH on macOS, so a parent without read permission fails with
+    // "Permission denied". Use O_SEARCH when rustix has it there.
+    #[cfg(not(target_os = "linux"))]
+    let access = OFlags::RDONLY;
+    let parent = openat(
+        CWD,
+        parent_path,
+        access | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(fail)?;
+    let st = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(fail)?;
+    if stat_id(&st) != id {
+        return Err(changed());
+    }
+    remove_at(&parent, name, path, &st)
+}
+
+/// The `(device, inode)` of `st`, cast the same way as std's `MetadataExt`.
+#[cfg(unix)]
+#[allow(
+    clippy::unnecessary_cast,
+    reason = "the stat fields are i32 or u64 by platform"
+)]
+fn stat_id(st: &rustix::fs::Stat) -> (u64, u64) {
+    (st.st_dev as u64, st.st_ino as u64)
+}
+
+/// Removes the entry `name` of the folder `parent`, whose `lstat` is `st` and whose path is
+/// `path`. A folder is opened without following a symlink, and must have the identity of `st`.
+#[cfg(unix)]
+fn remove_at(
+    parent: &rustix::fd::OwnedFd,
+    name: &std::ffi::OsStr,
+    path: &Path,
+    st: &rustix::fs::Stat,
+) -> Result<(), Error> {
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, unlinkat};
+
+    let io = |e: rustix::io::Errno| Error::io(path, e.into());
+    if FileType::from_raw_mode(st.st_mode) != FileType::Directory {
+        return unlinkat(parent, name, AtFlags::empty()).map_err(io);
+    }
+    let dir = openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(io)?;
+    let (dev, ino) = stat_id(st);
+    if stat_id(&fstat(&dir).map_err(io)?) != (dev, ino) {
+        return Err(Error::io(
+            path,
+            std::io::Error::other("changed during the delete"),
+        ));
+    }
+    clear(&dir, path, dev)?;
+    unlinkat(parent, name, AtFlags::REMOVEDIR).map_err(io)
+}
+
+/// Removes the content of the open folder `dir`, whose path is `path`. A child whose device is
+/// not `dev` stays. Goes on after a failed child, and gives the first error.
+#[cfg(unix)]
+fn clear(dir: &rustix::fd::OwnedFd, path: &Path, dev: u64) -> Result<(), Error> {
+    use std::os::unix::ffi::OsStrExt;
+
+    use rustix::fs::{AtFlags, Dir, statat};
+
+    let io = |e: rustix::io::Errno| Error::io(path, e.into());
+    // Read all names before the first unlink: a folder that changes during a read can skip
+    // entries on macOS.
+    let mut names = Vec::new();
+    for entry in Dir::read_from(dir).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        let name = entry.file_name().to_bytes();
+        if name != b"." && name != b".." {
+            names.push(std::ffi::OsStr::from_bytes(name).to_os_string());
+        }
+    }
+    let mut first = Ok(());
+    for name in names {
+        let child = path.join(&name);
+        let result = match statat(dir, &name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(st) if stat_id(&st).0 != dev => Err(Error::io(
+                &child,
+                std::io::Error::other("on another filesystem, so it stays"),
+            )),
+            Ok(st) => remove_at(dir, &name, &child, &st),
+            Err(e) => Err(Error::io(&child, e.into())),
+        };
+        if first.is_ok() {
+            first = result;
+        }
+    }
+    first
+}
+
+/// Removes the folder or file at `path` if its identity is still `id`, else gives
+/// [`Error::Changed`]. Never follows a symlink.
+#[cfg(windows)]
+pub(crate) fn remove(path: &Path, id: (u64, u64)) -> Result<(), Error> {
+    let meta = fs::symlink_metadata(path).map_err(|_| Error::Changed(path.to_path_buf()))?;
+    if crate::fsmeta::identity(path, &meta).ok() != Some(id) {
+        return Err(Error::Changed(path.to_path_buf()));
+    }
+    // ponytail: the delete takes `path` again after the identity check, so a folder swapped in
+    // that window is removed. `remove_dir_all` does not enter a junction or a mounted volume
+    // (CVE-2022-21658). Walk with handles relative to the checked handle (NtCreateFile and
+    // FILE_DISPOSITION_INFO) if that window matters on Windows.
     let result = if meta.is_dir() {
         fs::remove_dir_all(path)
     } else {
@@ -206,7 +353,7 @@ pub(crate) fn remove(path: &Path) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
     use super::*;
 
@@ -306,5 +453,150 @@ mod tests {
         assert_eq!(fs::read_dir(dir.info.as_ref().unwrap()).unwrap().count(), 0);
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn id(path: &Path) -> (u64, u64) {
+        let meta = fs::symlink_metadata(path).unwrap();
+        (meta.dev(), meta.ino())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_refuses_a_replaced_folder_and_keeps_its_files() {
+        let root = temp("replaced");
+        let target = root.join("target");
+        fs::create_dir(&target).unwrap();
+        let planned = id(&target);
+        // The old folder stays, so the new one cannot get its inode.
+        fs::rename(&target, root.join("old")).unwrap();
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("keep"), b"keep").unwrap();
+
+        let result = remove(&target, planned);
+        let kept = fs::read(target.join("keep")).ok();
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(matches!(result, Err(Error::Changed(_))), "{result:?}");
+        assert_eq!(kept.as_deref(), Some(&b"keep"[..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_keeps_a_symlink_target_and_removes_the_link() {
+        let root = temp("link-target");
+        let target = root.join("target");
+        let outside = root.join("outside");
+        fs::create_dir_all(target.join("deep")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        fs::write(target.join("deep/data"), b"data").unwrap();
+        symlink(&outside, target.join("deep/to-outside")).unwrap();
+        symlink(outside.join("keep"), target.join("to-keep")).unwrap();
+
+        let result = remove(&target, id(&target));
+        let gone = !target.exists();
+        let kept = fs::read(outside.join("keep")).ok();
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(result.is_ok(), "{result:?}");
+        assert!(gone);
+        assert_eq!(kept.as_deref(), Some(&b"keep"[..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_stops_at_another_device_and_names_the_child() {
+        use rustix::fs::{Mode, OFlags, open};
+        let root = temp("device");
+        let target = root.join("target");
+        fs::create_dir_all(target.join("mount")).unwrap();
+        fs::write(target.join("mount/data"), b"data").unwrap();
+        let dir = open(
+            &target,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .unwrap();
+
+        // A device that no child has: every child looks like a mount point.
+        let result = clear(&dir, &target, id(&target).0 + 1);
+        let kept = fs::read(target.join("mount/data")).ok();
+        fs::remove_dir_all(root).unwrap();
+
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains(&target.join("mount").display().to_string())
+                && error.contains("another filesystem"),
+            "{error}"
+        );
+        assert_eq!(kept.as_deref(), Some(&b"data"[..]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_goes_on_after_a_failed_child_and_gives_its_error() {
+        let root = temp("failed-child");
+        let target = root.join("target");
+        fs::create_dir_all(target.join("locked")).unwrap();
+        fs::write(target.join("locked/data"), b"data").unwrap();
+        fs::write(target.join("plain"), b"plain").unwrap();
+        fs::set_permissions(target.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+        // The superuser removes the file whatever the mode of its folder.
+        let probe = target.join("locked/probe");
+        let superuser = fs::write(&probe, b"").is_ok();
+
+        let result = remove(&target, id(&target));
+        let plain_gone = !target.join("plain").exists();
+        let locked_kept = target.join("locked/data").exists();
+        if target.join("locked").exists() {
+            fs::set_permissions(target.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(plain_gone);
+        if !superuser {
+            let error = result.unwrap_err().to_string();
+            assert!(
+                error.contains(&target.join("locked/data").display().to_string()),
+                "{error}"
+            );
+            assert!(locked_kept);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_of_a_folder_in_a_parent_without_read_permission() {
+        let root = temp("search-only");
+        let parent = root.join("parent");
+        let target = parent.join("target");
+        fs::create_dir_all(target.join("deep")).unwrap();
+        fs::write(target.join("deep/data"), b"data").unwrap();
+        let planned = id(&target);
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o311)).unwrap();
+        // The superuser reads the folder whatever its mode.
+        let readable = fs::read_dir(&parent).is_ok();
+
+        let result = remove(&target, planned);
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
+        let gone = !target.exists();
+        fs::remove_dir_all(root).unwrap();
+
+        if cfg!(target_os = "linux") || readable {
+            assert!(result.is_ok() && gone, "{result:?}");
+        } else {
+            assert!(
+                matches!(&result, Err(Error::Io { source, .. })
+                    if source.kind() == ErrorKind::PermissionDenied),
+                "{result:?}"
+            );
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Permission denied")
+            );
+        }
     }
 }

@@ -370,7 +370,7 @@ pub fn clean(candidate: &Candidate, method: Method) -> Result<(), Error> {
     verify(candidate)?;
     match method {
         Method::Trash => move_to_trash(&candidate.path).map_err(|e| Error::Other(e.to_string())),
-        Method::Delete => crate::trash::remove(&candidate.path),
+        Method::Delete => crate::trash::remove(&candidate.path, (candidate.dev, candidate.ino)),
     }
 }
 
