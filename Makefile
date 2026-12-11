@@ -97,6 +97,9 @@ test-rust: ## Run the locked Rust workspace tests
 	cargo test --locked --workspace --no-fail-fast
 test-install: ## Test install.sh offline against a fake release
 	sh scripts/test-install.sh
+.PHONY: test-mounts
+test-mounts: ## Test the mount-point rules with real mounts in a user namespace (Linux only)
+	sh scripts/test-mounts.sh
 e2e: ## Build the UI and the CLI, then run the Playwright journeys against `dclean web`
 	pnpm run e2e
 bench: ## Build the release CLI, then scan a fixture tree and print wall time, CPU time, and peak memory

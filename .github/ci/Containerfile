@@ -21,7 +21,7 @@ COPY chromium-packages.txt /tmp/chromium-packages.txt
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && xargs apt-get install -y --no-install-recommends </tmp/tauri-packages.txt \
     && xargs apt-get install -y --no-install-recommends </tmp/chromium-packages.txt \
-    && apt-get install -y --no-install-recommends jq python3-venv xz-utils \
+    && apt-get install -y --no-install-recommends jq mount python3-venv util-linux xz-utils \
     # cargo-xwin links the Windows build with clang-cl, lld-link, and llvm-lib; NSIS packs its installer.
     && apt-get install -y --no-install-recommends clang lld llvm nsis \
     && rm -rf /var/lib/apt/lists/* /tmp/tauri-packages.txt /tmp/chromium-packages.txt

@@ -1,0 +1,88 @@
+//! The mount-point rules against real mounts: the scan does not cross a mount, and the mount check
+//! of the clean (issue #106) refuses a candidate that holds one. The device check of the delete
+//! (issue #105) has its unit test `delete_stops_at_another_device_and_names_the_child` in
+//! `src/trash.rs`. `make test-mounts` runs these tests on Linux in an
+//! unprivileged user and mount namespace, after `scripts/test-mounts.sh` builds this folder in
+//! `DCLEAN_MOUNT_TEST_DIR`:
+//!
+//! ```text
+//! app/package.json
+//! app/node_modules/own.bin       on the filesystem of the folder
+//! app/node_modules/tmpfs/        a tmpfs mount, which holds on-mount.bin
+//! app/node_modules/bind/         a bind mount of a folder on another tmpfs, which holds on-mount.bin
+//! ```
+#![cfg(target_os = "linux")]
+
+use std::path::{Path, PathBuf};
+
+use dclean_core::{
+    Candidate, Config, Error, Method, Mounts, all_rules, clean, project_candidates, scan,
+};
+
+const MOUNTS: [&str; 2] = ["tmpfs", "bind"];
+const ON_MOUNT: &str = "on-mount.bin";
+
+/// The folder that the script built. The tests are ignored by default, so a run without the
+/// folder is a mistake and fails.
+fn folder() -> PathBuf {
+    let dir = std::env::var_os("DCLEAN_MOUNT_TEST_DIR")
+        .expect("DCLEAN_MOUNT_TEST_DIR is not set: run these tests with `make test-mounts`");
+    PathBuf::from(dir)
+}
+
+/// The candidate `app/node_modules` of the built-in rule "node", found by a scan of `dir`.
+fn node_modules(dir: &Path) -> Candidate {
+    let rules = all_rules(Path::new("/nonexistent"), &Default::default()).unwrap();
+    let tree = scan(dir).unwrap();
+    project_candidates(&tree, &rules, &Config::default())
+        .into_iter()
+        .find(|c| c.path.ends_with("app/node_modules"))
+        .expect("the scan finds app/node_modules")
+}
+
+/// Cleans the candidate that holds the mounts with `method`, and checks that the clean is refused
+/// with the first nested mount and that every file stays.
+fn assert_refused(method: Method) {
+    let dir = folder();
+    let candidate = node_modules(&dir);
+    let mounts = Mounts::read().unwrap();
+
+    let result = clean(&candidate, method, &mounts);
+
+    let nested: Vec<PathBuf> = MOUNTS.iter().map(|m| candidate.path.join(m)).collect();
+    assert!(
+        matches!(&result, Err(Error::Mounted { mount, .. }) if nested.contains(mount)),
+        "{result:?}"
+    );
+    assert!(candidate.path.join("own.bin").is_file());
+    for mount in &nested {
+        assert!(mount.join(ON_MOUNT).is_file(), "{}", mount.display());
+    }
+}
+
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn scan_stops_at_a_real_mount() {
+    let dir = folder();
+
+    let tree = scan(&dir).unwrap();
+
+    let names: Vec<&str> = tree.nodes.iter().map(|n| &*n.name).collect();
+    assert!(names.contains(&"own.bin"), "{names:?}");
+    assert!(!names.contains(&ON_MOUNT), "{names:?}");
+    // Each file on a mount is 1 MiB; the files of the folder itself are much smaller.
+    assert!(tree.nodes[0].size < 1024 * 1024, "{}", tree.nodes[0].size);
+}
+
+/// The refusal comes before the move, so the test needs no Trash folder that works.
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn trash_refuses_a_real_mount() {
+    assert_refused(Method::Trash);
+}
+
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn delete_refuses_a_real_mount() {
+    assert_refused(Method::Delete);
+}

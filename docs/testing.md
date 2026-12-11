@@ -17,8 +17,11 @@ Each dclean test checks behavior that a user or a caller sees, through a public 
 | `make e2e` | Builds the UI and `dclean`, then runs Playwright on `dclean web`. |
 | `cargo test -p dclean-tui --test e2e` | The TUI journeys with a real `App`. |
 | `cargo test -p dclean` | The CLI tests, which run the `dclean` binary. |
+| `make test-mounts` | The ignored tests of `crates/core/tests/real_mounts.rs` on real mounts. Linux only. |
 
 `make e2e` needs Chromium once: run `pnpm --filter @dclean/desktop exec playwright install chromium`. Set `DCLEAN_BIN` to test another `dclean` binary.
+
+`make test-mounts` runs `scripts/test-mounts.sh`. The script builds the test binary, then starts an unprivileged user and mount namespace with `unshare --user --map-root-user --mount` from util-linux. In the namespace, it puts a tmpfs mount and a bind mount in `app/node_modules` of a temporary folder, and runs the tests with `--ignored` and `DCLEAN_MOUNT_TEST_DIR` set to that folder. The tests check that the scan does not count the files on the mounts, and that the trash and delete refuse `app/node_modules` and keep every file. These tests cover the mount check of the clean (issue #106). The unit test `delete_stops_at_another_device_and_names_the_child` in `crates/core/src/trash.rs` covers the device check of the delete (issue #105). Without `DCLEAN_MOUNT_TEST_DIR`, the tests fail. The script first mounts a tmpfs in a test namespace. When the kernel or the container does not allow that mount, the script fails and names the setting to change. The Quality workflow runs it after the Rust tests, and `make ci` does not, because macOS cannot run it.
 
 ## Seams and mock boundaries
 

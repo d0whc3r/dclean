@@ -68,6 +68,14 @@ jobs:
         run: make ci-rust-lint
       - name: Run the Rust tests
         run: make ci-rust-test
+      # Real tmpfs and bind mounts in an unprivileged user namespace. Not in `make ci`, because
+      # macOS cannot run it. It fails when the runner does not allow user namespaces.
+      # ponytail: the GitHub-hosted image restricts unprivileged user namespaces through AppArmor. The VM ends with
+      # the job, so the job lifts the restriction. Drop this line with the move back to the self-hosted runner.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run the mount-point tests
+        run: make test-mounts
       # The journeys need the real UI (built by `make ci-js`) and the dclean binary.
       - name: Install Chromium for Playwright
         run: pnpm --filter @dclean/desktop exec playwright install chromium
