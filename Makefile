@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check docs-mcp docs-mcp-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
-	lint lint-js lint-rust lint-rust-windows typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust e2e deps audit
+	lint lint-js lint-rust lint-rust-windows typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust test-install e2e deps audit
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -88,13 +88,15 @@ ci: ci-js ci-rust ## Run all the checks of the Quality workflow
 ci-js: format-check-js lint-js typecheck test-js build-web build-docs ## Run the JavaScript checks of the Quality workflow
 ci-rust: ci-rust-lint ci-rust-test ## Run the Rust checks of the Quality workflow
 ci-rust-lint: format-check-rust deps audit lint-rust lint-rust-windows ## Run the Rust lint checks of the Quality workflow
-ci-rust-test: test-rust docs-cli-check docs-mcp-check ## Run the Rust tests and docs checks of the Quality workflow
+ci-rust-test: test-rust test-install docs-cli-check docs-mcp-check ## Run the Rust tests, the install.sh test, and the docs checks of the Quality workflow
 
 test: test-js test-rust ## Run the frontend and Rust tests
 test-js: ## Run the frontend tests
 	pnpm run test
 test-rust: ## Run the locked Rust workspace tests
 	cargo test --locked --workspace --no-fail-fast
+test-install: ## Test install.sh offline against a fake release
+	sh scripts/test-install.sh
 e2e: ## Build the UI and the CLI, then run the Playwright journeys against `dclean web`
 	pnpm run e2e
 

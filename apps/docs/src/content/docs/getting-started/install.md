@@ -15,7 +15,7 @@ On macOS and Linux, run this command:
 curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh
 ```
 
-The script downloads the CLI of the latest release for your platform from GitHub, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. It needs `curl`, `tar`, and `sha256sum` or `shasum`. When `~/.local/bin` is not in your `PATH`, the script prints the line to add to your shell profile.
+The script downloads the CLI of the latest release for your platform from GitHub, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. It needs `curl`, `tar`, and `sha256sum` or `shasum`. When `~/.local/bin` is not in your `PATH`, the script prints the line to add to your shell profile. When another `dclean` comes first in your `PATH`, the script prints a warning with the two paths.
 
 Check the install:
 
@@ -34,6 +34,14 @@ To install into another folder, set `DCLEAN_BIN_DIR`:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | DCLEAN_BIN_DIR=/usr/local/bin sh
 ```
+
+To remove the CLI, give `--uninstall` after `sh -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh -s -- --uninstall
+```
+
+The script removes only `~/.local/bin/dclean`, or `dclean` in `DCLEAN_BIN_DIR` when you set it. It removes the file only when its `--version` output is `dclean <version>`. It keeps the config folder, which also holds the history. `dclean config path` prints that folder.
 
 To read the script before you run it, download it first:
 
