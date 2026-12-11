@@ -84,8 +84,8 @@ enum Command {
         #[arg(long, conflicts_with = "json")]
         stream: bool,
         /// Also write the scan to FILE as a scan export (JSON, mode 0600): the root, the time,
-        /// the unreadable count and paths, and every folder and file name with its size. The UI
-        /// opens it read-only.
+        /// the unreadable count and paths, and every folder and file name with its size and
+        /// modification time. The UI opens it read-only.
         #[arg(long, value_name = "FILE", conflicts_with = "stream")]
         export: Option<PathBuf>,
     },

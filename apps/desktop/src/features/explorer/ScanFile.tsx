@@ -44,8 +44,8 @@ export function ExportScan({ root }: { root: string }) {
           <DialogTitle>Export the scan</DialogTitle>
           <DialogDescription>
             The file holds the full path <span className="measured wrap-anywhere">{root}</span>, the
-            full name and size of every folder and file in it, and the paths that the scan could not
-            read. Share it only with people who may see these names.
+            full name, size, and modification time of every folder and file in it, and the paths
+            that the scan could not read. Share it only with people who may see these names.
           </DialogDescription>
         </DialogHeader>
         {save.isError && (

@@ -22,8 +22,9 @@ pub const MAX_EXPORT_BYTES: usize = 256 * 1024 * 1024;
 /// The most entries of a scan export that dclean opens.
 pub const MAX_EXPORT_NODES: usize = 8_000_000;
 
-/// The document. `nodes` is the tree in pre-order: `[name, size]` for a file and
-/// `[name, size, descendants]` for a folder, whose subtree is the next `descendants` entries.
+/// The document. `nodes` is the tree in pre-order: `[name, size, mtime]` for a file and
+/// `[name, size, mtime, descendants]` for a folder, whose subtree is the next `descendants`
+/// entries.
 #[derive(Serialize, Deserialize)]
 struct ScanFile<N> {
     schema_version: u32,
@@ -56,9 +57,9 @@ impl Serialize for NodeOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let n = self.0;
         if n.is_dir {
-            (&*n.name, n.size, n.descendants).serialize(s)
+            (&*n.name, n.size, n.mtime, n.descendants).serialize(s)
         } else {
-            (&*n.name, n.size).serialize(s)
+            (&*n.name, n.size, n.mtime).serialize(s)
         }
     }
 }
@@ -112,7 +113,7 @@ impl<'de> Deserialize<'de> for NodeIn {
         impl<'de> Visitor<'de> for Entry {
             type Value = NodeIn;
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("[name, size] or [name, size, descendants]")
+                f.write_str("[name, size, mtime] or [name, size, mtime, descendants]")
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<NodeIn, A::Error> {
                 let name: Box<str> = seq
@@ -121,12 +122,16 @@ impl<'de> Deserialize<'de> for NodeIn {
                 let size: u64 = seq
                     .next_element()?
                     .ok_or_else(|| de::Error::invalid_length(1, &self))?;
+                let mtime: u32 = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(2, &self))?;
                 let descendants: Option<u32> = seq.next_element()?;
                 Ok(NodeIn(Node {
                     name,
                     size,
                     parent: NO_PARENT,
                     descendants: descendants.unwrap_or(0),
+                    mtime,
                     is_dir: descendants.is_some(),
                     cache_tag: false,
                 }))
@@ -203,7 +208,11 @@ fn link(nodes: &mut [Node], root: &str) -> Result<(), String> {
         return Err("it has no entries".into());
     };
     if !Path::new(root).is_absolute() || *first.name != *root || !first.is_dir {
-        return Err("the first entry is not the folder of root, an absolute path".into());
+        return Err(
+            "the first entry is not the folder of root, an absolute path, as [root, size, mtime, \
+             descendants]"
+                .into(),
+        );
     }
     // The folders whose subtree holds the current entry, innermost last.
     let mut open: Vec<u32> = Vec::new();
@@ -327,14 +336,13 @@ mod tests {
         // root, web, package.json, node_modules, dep, a.js: each name once, not a full path.
         let nodes = doc["nodes"].as_array().unwrap();
         assert_eq!(nodes.len(), 6);
-        assert_eq!(
-            nodes[0],
-            serde_json::json!([root.display().to_string(), total, 5])
-        );
+        assert_eq!(nodes[0][0], root.display().to_string());
+        assert_eq!(nodes[0][1], total);
+        assert_eq!(nodes[0][3], 5);
         let a_js = nodes.iter().find(|n| n[0] == "a.js").unwrap();
         assert_eq!(
             a_js.as_array().unwrap().len(),
-            2,
+            3,
             "a file has no descendants"
         );
         assert!(
@@ -346,6 +354,28 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&text).unwrap(),
             doc
         );
+    }
+
+    #[test]
+    fn scan_export_import_keeps_the_mtime_of_each_entry() {
+        let dir = temp_dir("export-mtime");
+        let (app, _) = scanned_project(&dir);
+        let mtimes = |app: &App| -> Vec<(Box<str>, u32)> {
+            let state = app.lock();
+            let tree = state.tree.as_ref().unwrap();
+            tree.nodes
+                .iter()
+                .map(|n| (n.name.clone(), n.mtime))
+                .collect()
+        };
+        let before = mtimes(&app);
+        let text = app.export_scan(None).unwrap().unwrap();
+        app.open_scan_export(&text).unwrap();
+        let after = mtimes(&app);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(before.iter().all(|&(_, t)| t > 0), "{before:?}");
+        assert_eq!(after, before);
     }
 
     #[test]
@@ -439,7 +469,7 @@ mod tests {
             "unreadable_paths": [
                 { "path": "/nonexistent/dclean-export-root/closed", "operation": "read_dir", "reason": "denied" }
             ],
-            "nodes": [["/nonexistent/dclean-export-root", 300, 3], ["a", 200, 1], ["f", 200], ["g", 100]],
+            "nodes": [["/nonexistent/dclean-export-root", 300, 0, 3], ["a", 200, 0, 1], ["f", 200, 0], ["g", 100, 0]],
         })
         .to_string();
         let dir = temp_dir("export-absent");
@@ -475,7 +505,7 @@ mod tests {
 
     #[test]
     fn scan_export_import_refuses_a_malformed_or_unsupported_file_and_says_why() {
-        let wrong_version = doc(serde_json::json!([["/r", 0, 0]]))
+        let wrong_version = doc(serde_json::json!([["/r", 0, 0, 0]]))
             .replace("\"schema_version\":1", "\"schema_version\":2");
         let cases = [
             ("{not json".to_owned(), "not a dclean scan export"),
@@ -487,48 +517,51 @@ mod tests {
             (wrong_version, "schema_version 2"),
             (doc(serde_json::json!([])), "no entries"),
             (
-                doc(serde_json::json!([["/other", 0, 0]])),
+                doc(serde_json::json!([["/other", 0, 0, 0]])),
                 "the first entry",
             ),
-            (doc(serde_json::json!([["/r", 0]])), "the first entry"),
             (
-                doc(serde_json::json!([["/r", 0, 2], ["f", 0]])),
+                doc(serde_json::json!([["/r", 0, 0]])),
+                "the first entry is not the folder of root, an absolute path, as [root, size, mtime, descendants]",
+            ),
+            (
+                doc(serde_json::json!([["/r", 0, 0, 2], ["f", 0, 0]])),
                 "does not hold",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 1], ["f", 0], ["g", 0]])),
+                doc(serde_json::json!([["/r", 0, 0, 1], ["f", 0, 0], ["g", 0, 0]])),
                 "entry 2",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 2], ["d", 0, 2], ["f", 0]])),
+                doc(serde_json::json!([["/r", 0, 0, 2], ["d", 0, 0, 2], ["f", 0, 0]])),
                 "entry 1",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 3], ["a", 0, 1], ["b", 0, 1], ["c", 0]])),
+                doc(serde_json::json!([["/r", 0, 0, 3], ["a", 0, 0, 1], ["b", 0, 0, 1], ["c", 0, 0]])),
                 "entry 2",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 0]])).replace(
+                doc(serde_json::json!([["/r", 0, 0, 0]])).replace(
                     "\"unreadable_paths\":[]",
                     r#""unreadable_paths":[{"path":"/r/x","operation":"read_dir","reason":"denied"}]"#,
                 ),
                 "unreadable is 0, but it lists 1",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 1], ["../x", 0]])),
+                doc(serde_json::json!([["/r", 0, 0, 1], ["../x", 0, 0]])),
                 "entry 1",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 1], ["a/b", 0]])),
+                doc(serde_json::json!([["/r", 0, 0, 1], ["a/b", 0, 0]])),
                 "entry 1",
             ),
-            (doc(serde_json::json!([["/r", 0, 1], ["f"]])), "malformed"),
+            (doc(serde_json::json!([["/r", 0, 0, 1], ["f", 0]])), "malformed"),
             (
-                doc(serde_json::json!([["/r", 0, 1], ["f", -1]])),
+                doc(serde_json::json!([["/r", 0, 0, 1], ["f", -1, 0]])),
                 "malformed",
             ),
             (
-                doc(serde_json::json!([["/r", 0, 1], ["f", 0, 0, 0]])),
+                doc(serde_json::json!([["/r", 0, 0, 1], ["f", 0, 0, 0, 0]])),
                 "malformed",
             ),
         ];
@@ -536,17 +569,17 @@ mod tests {
             let error = refused(&text);
             assert!(error.contains(why), "{text}: {error}");
         }
-        let relative = doc(serde_json::json!([["r", 0, 0]])).replace("\"/r\"", "\"r\"");
+        let relative = doc(serde_json::json!([["r", 0, 0, 0]])).replace("\"/r\"", "\"r\"");
         assert!(refused(&relative).contains("absolute"));
     }
 
     #[test]
     fn scan_export_import_bounds_a_large_tree_by_bytes_and_entries() {
         // A folder of 100 folders of 1000 files each: 100_101 entries.
-        let mut nodes = vec![serde_json::json!(["/r", 0, 100_100])];
+        let mut nodes = vec![serde_json::json!(["/r", 0, 0, 100_100])];
         for d in 0..100 {
-            nodes.push(serde_json::json!([format!("d{d}"), 0, 1000]));
-            nodes.extend((0..1000).map(|f| serde_json::json!([format!("f{f}"), 4096])));
+            nodes.push(serde_json::json!([format!("d{d}"), 0, 0, 1000]));
+            nodes.extend((0..1000).map(|f| serde_json::json!([format!("f{f}"), 4096, 0])));
         }
         let text = doc(serde_json::Value::Array(nodes));
 

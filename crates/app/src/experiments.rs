@@ -2,7 +2,6 @@
 //! with no write for [`STALE_DAYS`]. They are a report only, never a candidate, because the
 //! match is by name only.
 
-use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,9 +13,6 @@ use crate::{App, StaleExperiment};
 
 /// The names of the folders that agents and people use for scratch work.
 const NAMES: [&str; 3] = ["tries", "experiments", "worktrees"];
-
-/// The age check of a folder reads the cancel flag and reports progress after this many entries.
-const CHECK_EVERY: usize = 4096;
 
 impl App {
     /// The stale experiments of the last scan, largest first, with their age now.
@@ -50,8 +46,8 @@ fn unix_secs(t: SystemTime) -> u64 {
 /// mtime (Unix seconds) of the folder and everything in it. A folder in a Git folder (as
 /// `.git/worktrees`), an excluded folder, and a folder that holds or lies in a linked worktree
 /// or orphan worktree folder of `known` are skipped, so their own rows report them once. A
-/// stale folder hides the matches inside it. The pass stops at the cancel flag of `steps` and
-/// reports its progress there.
+/// stale folder hides the matches inside it. The pass reads only the tree, and it stops at the
+/// cancel flag of `steps`.
 pub(crate) fn stale_experiments(
     tree: &Tree,
     config: &Config,
@@ -71,7 +67,7 @@ pub(crate) fn stale_experiments(
                 || known
                     .iter()
                     .any(|w| w.starts_with(&path) || path.starts_with(w));
-            if !skip && let Some(newest) = newest_write(tree, idx, cutoff, steps) {
+            if !skip && let Some(newest) = newest_write(tree, idx, cutoff) {
                 found.insert(path.display().to_string(), (node.size, newest));
                 i += node.descendants as usize + 1;
                 continue;
@@ -82,44 +78,19 @@ pub(crate) fn stale_experiments(
     found
 }
 
-/// The newest mtime of node `i` and its subtree, or `None` when it is at `cutoff` or newer. An
-/// entry that is gone since the scan counts as no write. Any other error, a cancel, or no known
-/// mtime gives `None`, so the folder is not reported as stale.
-// ponytail: one lstat syscall for each entry of a matched folder, because the tree holds no
-// mtime; keep a u32 mtime in the padding of `Node` (tree.rs) and drop this walk if it gets slow.
-fn newest_write(tree: &Tree, i: u32, cutoff: u64, steps: &Steps<'_>) -> Option<u64> {
-    let folder = tree.path(i);
+/// The newest mtime of node `i` and its subtree, from the scan tree, or `None` when it is at
+/// `cutoff` or newer. An entry with mtime 0 (unknown, or at or before 1970) does not hide the
+/// folder, but a folder whose entries are all at 0 gives `None`.
+fn newest_write(tree: &Tree, i: u32, cutoff: u64) -> Option<u64> {
     let last = i + tree.nodes[i as usize].descendants;
-    let total = u64::from(last - i) + 1;
     let mut newest = 0;
-    for (n, j) in (i..=last).enumerate() {
-        if n > 0 && n % CHECK_EVERY == 0 {
-            if steps.cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            (steps.progress)(n as u64, total, &folder);
+    for node in &tree.nodes[i as usize..=last as usize] {
+        if u64::from(node.mtime) >= cutoff {
+            return None;
         }
-        let path = tree.path(j);
-        match std::fs::symlink_metadata(&path).and_then(|m| m.modified()) {
-            Ok(t) => {
-                let t = unix_secs(t);
-                if t >= cutoff {
-                    return None;
-                }
-                newest = newest.max(t);
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => {
-                eprintln!(
-                    "dclean: {}: {e}; {} is not reported as a stale experiment",
-                    path.display(),
-                    folder.display()
-                );
-                return None;
-            }
-        }
+        newest = newest.max(node.mtime);
     }
-    (newest > 0).then_some(newest)
+    (newest > 0).then_some(u64::from(newest))
 }
 
 #[cfg(test)]
@@ -242,31 +213,36 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
-    fn stale_experiments_unreadable_entry_hides_the_folder_and_a_gone_entry_does_not() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = temp("unreadable");
-        write(&dir.join("locked/experiments/sub/f"));
+    fn stale_experiments_read_the_tree_and_an_epoch_mtime_does_not_hide_the_folder() {
+        let dir = temp("from-tree");
         write(&dir.join("gone/experiments/f"));
-        write(&dir.join("gone/experiments/g"));
+        write(&dir.join("epoch/experiments/sub/f"));
+        write(&dir.join("zero/experiments/f"));
         age(&dir, 40);
-        let tree = dclean_core::scan(&dir).unwrap();
-        fs::remove_file(dir.join("gone/experiments/g")).unwrap();
-        age(&dir.join("gone/experiments"), 40);
-        let sub = dir.join("locked/experiments/sub");
-        fs::set_permissions(&sub, fs::Permissions::from_mode(0o000)).unwrap();
-        // A privileged user reads it anyway, so the error path cannot run.
-        let privileged = fs::symlink_metadata(sub.join("f")).is_ok();
+        let mut tree = dclean_core::scan(&dir).unwrap();
+        // The age comes from the scan, so a folder removed since then is still reported.
+        fs::remove_dir_all(dir.join("gone")).unwrap();
+        let sub = tree.nodes.iter().position(|n| &*n.name == "sub").unwrap();
+        tree.nodes[sub].mtime = 0;
+        let zero = tree.path(0).join("zero/experiments");
+        let z = (0..tree.nodes.len())
+            .find(|&j| tree.path(j as u32) == zero)
+            .unwrap();
+        let last = z + tree.nodes[z].descendants as usize;
+        for node in &mut tree.nodes[z..=last] {
+            node.mtime = 0;
+        }
         let found =
             super::stale_experiments(&tree, &Config::default(), &[], now(), &Steps::plain());
-        fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
-        let gone = dir.join("gone/experiments").display().to_string();
-        let locked = dir.join("locked/experiments").display().to_string();
-        assert!(found.contains_key(&gone), "{found:?}");
-        assert_eq!(found.contains_key(&locked), privileged, "{found:?}");
+        let paths: Vec<&String> = found.keys().collect();
+        let expected = [
+            dir.join("epoch/experiments").display().to_string(),
+            dir.join("gone/experiments").display().to_string(),
+        ];
+        assert_eq!(paths, expected.iter().collect::<Vec<_>>());
     }
 
     #[test]

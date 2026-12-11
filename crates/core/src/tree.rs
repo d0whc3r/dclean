@@ -86,6 +86,9 @@ pub struct Node {
     pub size: u64,
     pub parent: u32,
     pub descendants: u32,
+    /// The modification time of the entry itself, in Unix seconds: 0 when it is unknown or before
+    /// 1970, and `u32::MAX` after 2106. It fits in the padding of the node, so it adds no byte.
+    pub mtime: u32,
     pub is_dir: bool,
     /// A directory that holds a valid `CACHEDIR.TAG`. This flag fits in the padding of the
     /// node, so it adds no byte per node.
@@ -344,6 +347,14 @@ fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {
     crate::fsmeta::disk_bytes(meta)
 }
 
+/// The `Node::mtime` of `meta`, which the scan has already read: no extra syscall.
+fn mtime(meta: &fs::Metadata) -> u32 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
+}
+
 /// Returns the pre-order subtree of one directory. Parent indices are local to it.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
 // ponytail: std::fs stats each entry; use getattrlistbulk (macOS) / statx on a dir fd if the scan is IO-call bound.
@@ -359,6 +370,7 @@ fn scan_dir<'a>(
         size: disk_size(meta, ctx),
         parent: NO_PARENT,
         descendants: 0,
+        mtime: mtime(meta),
         is_dir: true,
         cache_tag: false,
     }];
@@ -411,6 +423,7 @@ fn scan_dir<'a>(
             size: disk_size(&meta, ctx),
             parent: 0,
             descendants: 0,
+            mtime: mtime(&meta),
             is_dir: false,
             cache_tag: false,
         });
@@ -780,6 +793,40 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn node_keeps_mtime() {
+        let dir = tmp("mtime");
+        fs::create_dir_all(dir.join("old")).unwrap();
+        fs::write(dir.join("old/f"), b"x").unwrap();
+        fs::write(dir.join("late"), b"x").unwrap();
+        fs::write(dir.join("early"), b"x").unwrap();
+        let set = |name: &str, t: std::time::SystemTime| {
+            fs::File::open(dir.join(name))
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
+        };
+        let epoch = std::time::UNIX_EPOCH;
+        let secs = std::time::Duration::from_secs;
+        set("old/f", epoch + secs(1_000_000_000));
+        set("old", epoch + secs(1_500_000_000));
+        set("late", epoch + secs(u64::from(u32::MAX) + 10));
+        set("early", epoch - secs(10));
+
+        let tree = scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let mtime = |name: &str| tree.nodes.iter().find(|n| &*n.name == name).unwrap().mtime;
+        assert_eq!(mtime("f"), 1_000_000_000);
+        assert_eq!(mtime("old"), 1_500_000_000, "a folder keeps its own mtime");
+        assert!(
+            tree.nodes[0].mtime > 1_500_000_000,
+            "the root was written now"
+        );
+        assert_eq!(mtime("late"), u32::MAX, "after 2106 saturates");
+        assert_eq!(mtime("early"), 0, "before 1970 is unknown");
     }
 
     #[test]

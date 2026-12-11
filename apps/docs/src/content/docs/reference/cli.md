@@ -93,7 +93,7 @@ Options:
           Print the scan events as they happen, one JSON object per line: `scan_progress`, `scan_found` (a candidate preview), and a last `scan_ended`. Ctrl-C cancels the scan
 
       --export <FILE>
-          Also write the scan to FILE as a scan export (JSON, mode 0600): the root, the time, the unreadable count and paths, and every folder and file name with its size. The UI opens it read-only
+          Also write the scan to FILE as a scan export (JSON, mode 0600): the root, the time, the unreadable count and paths, and every folder and file name with its size and modification time. The UI opens it read-only
 
   -h, --help
           Print help (see a summary with '-h')
