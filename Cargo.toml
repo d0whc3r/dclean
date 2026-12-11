@@ -40,7 +40,7 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 dunce = "1"
 winapi-util = "0.1"
-windows-sys = "0.61"
+windows-sys = "0.101"
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 rusqlite_migration = "2.9"
 
