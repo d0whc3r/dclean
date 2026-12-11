@@ -1,5 +1,6 @@
-//! The persistent history in `<config dir>/history.db`: the cleanups (`events`), the scan
-//! totals (`scan_snapshots`), and the MCP tool calls (`mcp_calls`).
+//! The persistent history in `<config dir>/history.db`: the cleanups (`events`), the free space
+//! of the volume before and after each cleanup (`clean_space`), the scan totals
+//! (`scan_snapshots`), and the MCP tool calls (`mcp_calls`).
 //! The app, the CLI, and the MCP server all write through [`App`].
 //!
 //! [`App`]: crate::App
@@ -31,6 +32,16 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(""),
     M::up(""),
     M::up("ALTER TABLE scan_snapshots ADD COLUMN experiments TEXT NOT NULL DEFAULT '{}';"),
+    M::up(
+        "CREATE TABLE clean_space (
+            run_id INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            volume TEXT NOT NULL,
+            free_before INTEGER NOT NULL,
+            free_after INTEGER NOT NULL
+        );
+        CREATE INDEX clean_space_run_id ON clean_space (run_id);",
+    ),
 ];
 
 /// The first `user_version` that [`MIGRATIONS`] can migrate. An older file moves to
@@ -147,8 +158,9 @@ impl Store {
         Self { db }
     }
 
-    pub fn record(&self, c: &Cleanup<'_>) {
-        let Some(db) = &self.db else { return };
+    /// Records a cleanup in `events` and returns its id, or `None` when nothing was recorded.
+    pub fn record(&self, c: &Cleanup<'_>) -> Option<i64> {
+        let db = self.db.as_ref()?;
         let result = db.execute(
             "INSERT INTO events (at, path, method, freed_bytes, ok, error, rule_id, ecosystem, project, safety, command)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -166,8 +178,25 @@ impl Store {
                 c.command,
             ],
         );
+        match result {
+            Ok(_) => Some(db.last_insert_rowid()),
+            Err(e) => {
+                eprintln!("dclean: cannot record the cleanup of {:?}: {e}", c.path);
+                None
+            }
+        }
+    }
+
+    /// Records the free bytes of `volume` before and after the cleanup `run_id` of `events`.
+    pub fn record_space(&self, run_id: i64, volume: &str, free_before: u64, free_after: u64) {
+        let Some(db) = &self.db else { return };
+        let result = db.execute(
+            "INSERT INTO clean_space (run_id, at, volume, free_before, free_after)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![run_id, now(), volume, free_before, free_after],
+        );
         if let Err(e) = result {
-            eprintln!("dclean: cannot record the cleanup of {:?}: {e}", c.path);
+            eprintln!("dclean: cannot record the free space of {volume}: {e}");
         }
     }
 
@@ -406,6 +435,30 @@ mod tests {
             std::env::temp_dir().join(format!("dclean-history-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn record_space_reads_back_the_free_bytes_of_the_cleanup() {
+        let dir = temp_dir("space");
+        let store = Store::open(&dir);
+        let run = store
+            .record(&cleanup(Path::new("/a"), HistoryMethod::Delete, None))
+            .unwrap();
+
+        store.record_space(run, "/v", 10, 20);
+        let row: (i64, String, u64, u64) = store
+            .db
+            .as_ref()
+            .unwrap()
+            .query_row(
+                "SELECT run_id, volume, free_before, free_after FROM clean_space",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(row, (run, "/v".into(), 10, 20));
     }
 
     fn cleanup<'a>(path: &'a Path, method: HistoryMethod, error: Option<&'a str>) -> Cleanup<'a> {

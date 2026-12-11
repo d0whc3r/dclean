@@ -143,6 +143,42 @@ fn dry_run_format_prints_the_prompt_and_the_paths_of_the_app() {
 }
 
 #[test]
+fn dry_run_free_after() {
+    let dir = temp("free-after");
+    let home = setup(&dir);
+    let path = home.join("web/node_modules").display().to_string();
+    let delete = dclean(&dir, &["clean", "--dry-run", "--delete", &path]);
+    let trash = dclean(&dir, &["clean", "--dry-run", &path]);
+    let json = dclean(&dir, &["clean", "--dry-run", "--delete", "--json", &path]);
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(delete.status.success(), "{}", text(&delete.stderr));
+    let deleted = text(&delete.stdout);
+    let line = deleted
+        .lines()
+        .find(|l| l.starts_with("free on "))
+        .unwrap_or_else(|| panic!("no free space line: {deleted}"));
+    assert!(
+        line.contains(" now, ") && line.ends_with(" after"),
+        "{line}"
+    );
+    let trashed = text(&trash.stdout);
+    assert!(
+        trashed.contains("; 1 moved to the Trash (8.0 KiB): frees space when the Trash is emptied"),
+        "{trashed}"
+    );
+    let plan: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let volume = &plan["free_space"]["volumes"][0];
+    let gain = volume["free_after"].as_u64().unwrap() - volume["free_bytes"].as_u64().unwrap();
+    assert_eq!(gain, plan["reclaimable_bytes"].as_u64().unwrap(), "{plan}");
+    assert_eq!(
+        plan["free_space"]["left_out"],
+        serde_json::json!([]),
+        "{plan}"
+    );
+}
+
+#[test]
 fn dry_run_shows_disk_logical_and_reclaimable_bytes() {
     let dir = temp("sizes");
     let home = setup(&dir);

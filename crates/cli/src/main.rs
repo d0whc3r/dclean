@@ -39,8 +39,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use cleanup::{
-    FilterArgs, GroupBy, apply_filters, approx_size, group_candidates, parse_age, print_groups,
-    print_size_notes, size_columns, size_header,
+    FilterArgs, GroupBy, apply_filters, approx_size, group_candidates, parse_age, print_free_after,
+    print_groups, print_size_notes, size_columns, size_header,
 };
 use dclean_app::{
     App, AppError, CleanItemReport, CleanPlan, CleanPlanItem, CleanReport, ExcludeKind,
@@ -778,14 +778,20 @@ fn run(cli: Cli) -> Result<()> {
             };
 
             if dry_run {
-                let selection = app
-                    .measure_selection(
-                        &candidates
-                            .iter()
-                            .map(|c| c.path.clone())
-                            .collect::<Vec<_>>(),
-                    )
-                    .map_err(err)?;
+                let requests: Vec<JobRequest> = candidates
+                    .iter()
+                    .map(|c| JobRequest {
+                        path: c.path.clone(),
+                        action: match plan_action(c) {
+                            PlanAction::Command => JobAction::Command,
+                            PlanAction::Delete => JobAction::Delete,
+                            PlanAction::Trash | PlanAction::Ignore => JobAction::Trash,
+                        },
+                    })
+                    .collect();
+                // One walk gives the sizes and the free space after; `--ignore` frees nothing.
+                let selection = app.measure_plan(&requests).map_err(err)?;
+                let free = (!ignore).then(|| selection.free.clone());
                 if json {
                     let plan = CleanPlan::new(
                         candidates
@@ -805,6 +811,9 @@ fn run(cli: Cli) -> Result<()> {
                     );
                     let mut body = serde_json::to_value(plan)?;
                     body["skipped"] = serde_json::to_value(&skipped)?;
+                    if let Some(free) = &free {
+                        body["free_space"] = serde_json::to_value(free)?;
+                    }
                     if let Some(groups) = groups {
                         body["groups"] = serde_json::to_value(groups)?;
                     }
@@ -844,6 +853,9 @@ fn run(cli: Cli) -> Result<()> {
                     approx_size(selection.reclaimable_bytes, selection.estimated)
                 );
                 print_size_notes(&selection.size_notes);
+                if let Some(free) = &free {
+                    print_free_after(free);
+                }
                 return Ok(());
             }
 

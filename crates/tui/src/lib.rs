@@ -365,8 +365,8 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(()) => send(load(&app, Load::Mcp)),
                     Err(e) => error(e),
                 },
-                Effect::MeasureSelection(paths) => match app.measure_selection(&paths) {
-                    Ok(size) => send(Loaded::Selection(paths, size)),
+                Effect::MeasureSelection(requests) => match app.measure_plan(&requests) {
+                    Ok(size) => send(Loaded::Selection(requests, size)),
                     Err(e) => error(e),
                 },
                 Effect::Load(l) => send(load(&app, l)),

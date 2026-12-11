@@ -8,6 +8,8 @@ mod editor;
 mod exclusions;
 mod experiments;
 mod folders;
+mod free_space;
+use free_space::Batch;
 mod git_state;
 /// The same helper as `write_script` in dclean-core, whose test code this crate cannot use.
 /// Writes the executable script `path` through a child `sh`. When a test writes the file
@@ -68,8 +70,7 @@ use dclean_core::{
     Candidate as Found, Config, EngineClis, MeasureFn, Method, Mounts, Rule, RuleOrigin,
     SourcedRule, Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at,
     clean, clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
-    match_candidates, measure_candidates, measure_paths, measure_with, scan_with, sourced_rules,
-    worktree_hints,
+    match_candidates, measure_candidates, measure_with, scan_with, sourced_rules, worktree_hints,
 };
 
 pub use dclean_apps::{
@@ -82,6 +83,7 @@ pub use dclean_core::{
 pub use editor::edit_in_editor;
 pub use exclusions::{Exclusion, ExclusionEntry, ExclusionList, PathState};
 pub use folders::{Folder, FolderList, list_folders};
+pub use free_space::{FreeAfter, VolumeFree};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
 pub use mcp_clients::{
@@ -261,6 +263,15 @@ impl State {
         }
         self.find(path)
             .ok_or_else(|| AppError::new("not a candidate of the last scan or cache list"))
+    }
+
+    /// The candidate of the last scan or cache list at `path`, for an operation on a selection.
+    fn selected(&self, path: &str) -> Result<Found, AppError> {
+        self.find(&expand_home(path)).ok_or_else(|| {
+            AppError::new(format!(
+                "{path}: not a candidate of the last scan or cache list"
+            ))
+        })
     }
 
     fn find(&self, path: &Path) -> Option<Found> {
@@ -535,7 +546,7 @@ impl App {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Records a cleanup of `candidate` in the history.
+    /// Records a cleanup of `candidate` in the history, and returns the id of its event.
     fn record(
         &self,
         candidate: &Found,
@@ -543,7 +554,7 @@ impl App {
         freed_bytes: u64,
         error: Option<&str>,
         command: Option<&str>,
-    ) {
+    ) -> Option<i64> {
         self.record_at(
             candidate,
             &candidate.path,
@@ -551,7 +562,7 @@ impl App {
             freed_bytes,
             error,
             command,
-        );
+        )
     }
 
     /// [`App::record`] for `path`, a part of `candidate` such as one of its subfolders.
@@ -563,7 +574,7 @@ impl App {
         freed_bytes: u64,
         error: Option<&str>,
         command: Option<&str>,
-    ) {
+    ) -> Option<i64> {
         let rules = self.rule_book().unwrap_or_else(|e| {
             eprintln!(
                 "dclean: the history of {path:?} has no rule name: {}",
@@ -582,7 +593,7 @@ impl App {
             project: shown.project.as_deref(),
             safety: shown.safety,
             command,
-        });
+        })
     }
 
     /// Hold it from the read of the config to the update of `state`.
@@ -1149,43 +1160,18 @@ impl App {
         Ok(shown)
     }
 
-    /// Measures the candidates at `paths` together. Only candidates of the last scan or cache
-    /// list are accepted, as in [`App::clean`].
-    pub fn measure_selection(&self, paths: &[String]) -> Result<SelectionSize, AppError> {
-        let mut found: Vec<PathBuf> = {
-            let st = self.lock();
-            paths
-                .iter()
-                .map(|p| {
-                    let path = expand_home(p);
-                    st.find(&path).map(|c| c.path).ok_or_else(|| {
-                        AppError::new(format!(
-                            "{p}: not a candidate of the last scan or cache list"
-                        ))
-                    })
-                })
-                .collect::<Result<_, _>>()?
-        };
-        found.sort();
-        found.dedup();
-        let m = measure_paths(&found);
-        Ok(SelectionSize {
-            count: found.len() as u64,
-            size: m.disk_bytes,
-            logical_bytes: m.logical_bytes,
-            reclaimable_bytes: m.reclaimable_bytes,
-            estimated: m.estimated(),
-            size_notes: m.notes,
-        })
-    }
-
     /// Cleans candidates of the last scan or of the last `list_caches`. Other paths are refused.
+    /// The call is one batch: it records the free space of each volume before and after it.
     pub fn clean(&self, paths: &[String], method: Method) -> Vec<CleanResult> {
         let mounts = job_mounts(Mounts::read());
-        paths
+        let selected: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let batch = self.start_batch(&selected, 1);
+        let results = paths
             .iter()
-            .map(|p| self.clean_one(p, method, &mounts))
-            .collect()
+            .map(|p| self.clean_one(p, method, &mounts, Some(&batch)))
+            .collect();
+        self.end_batch_item(&batch);
+        results
     }
 
     /// The candidate at `path` that a cleanup may act on now: [`State::cleanable`], and the guard
@@ -1211,6 +1197,7 @@ impl App {
         path: &str,
         method: Method,
         mounts: &Result<Mounts, AppError>,
+        batch: Option<&Batch>,
     ) -> CleanResult {
         let path_buf = expand_home(path);
         let target = mounts
@@ -1248,13 +1235,16 @@ impl App {
             Method::Delete => HistoryMethod::Delete,
         };
         let error = result.err().map(|e| e.to_string());
-        self.record(
+        let run = self.record(
             &candidate,
             history_method,
             freed_bytes,
             error.as_deref(),
             None,
         );
+        if let Some(batch) = batch {
+            batch.note(run);
+        }
         CleanResult {
             path: path.into(),
             ok: error.is_none(),
@@ -1268,10 +1258,19 @@ impl App {
         let mounts = job_mounts(Mounts::read())?;
         let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
         let (mut cmd, command) = clean_cmd_command(&candidate, &rule, &mounts)?;
+        let batch = self.start_batch(&[path], 1);
+        // A command that does not start records nothing, so its batch writes no row.
         let output = cmd.output()?;
         let error =
             (!output.status.success()).then(|| format!("{command} failed: {}", output.status));
-        self.finish_command(&candidate, generation, error.as_deref(), &command);
+        self.finish_command(
+            &candidate,
+            generation,
+            error.as_deref(),
+            &command,
+            Some(&batch),
+        );
+        self.end_batch_item(&batch);
         Ok(CommandOutput {
             command,
             status: output.status.code(),
@@ -1326,25 +1325,30 @@ impl App {
     }
 
     /// After a clean command or the removal of an item, with the text of the command that ran:
-    /// [`App::settle`] and the history. Returns the freed bytes.
+    /// [`App::settle`] and the history, whose event id goes to `batch`. Returns the freed bytes.
     fn finish_command(
         &self,
         candidate: &Found,
         generation: u64,
         error: Option<&str>,
         command: &str,
+        batch: Option<&Batch>,
     ) -> u64 {
+        // An engine prune frees space in the VM disk of the engine, so its batch has no volume.
         if matches!(candidate.guard, Some(Guard::ContainerEngine(_))) {
             return self.finish_engine_prune(candidate, error, command);
         }
         let freed_bytes = self.settle(candidate, generation);
-        self.record(
+        let run = self.record(
             candidate,
             HistoryMethod::Command,
             freed_bytes,
             error,
             Some(command),
         );
+        if let Some(batch) = batch {
+            batch.note(run);
+        }
         freed_bytes
     }
 
@@ -1647,6 +1651,15 @@ fn statvfs_mount(resolved: &ResolvedMount, original: &Path) -> Result<DiskUsage,
         mount: resolved.mount.clone(),
         local_snapshots: dclean_core::local_snapshots(&resolved.canonical),
     })
+}
+
+/// The mount point of the volume of `path` and its free bytes, without the local snapshots of
+/// [`disk_usage_of`], for a measure before and after a clean.
+pub(crate) fn free_bytes_of(path: &Path) -> Result<(String, u64), AppError> {
+    let resolved = resolve_mount(path)?;
+    let vfs = fs4::statvfs(&resolved.canonical)
+        .map_err(|e| AppError::new(format!("{}: {e}", path.display())))?;
+    Ok((resolved.mount, vfs.available_space()))
 }
 
 /// Total, used, and free bytes of the volume of `path`, from statvfs or GetDiskFreeSpaceEx, and
@@ -2316,8 +2329,27 @@ mod tests {
             .unwrap();
         let after_empty_candidates = app2.list_candidates().unwrap();
         let after_empty_summary = app2.get_state().summary.unwrap();
+        let db = rusqlite::Connection::open(dir.join("config/history.db")).unwrap();
+        let spaces: Vec<(String, String)> = db
+            .prepare(
+                "SELECT e.path, e.method FROM clean_space s JOIN events e ON e.id = s.run_id
+                 ORDER BY s.run_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        drop(db);
 
         std::fs::remove_dir_all(&dir).unwrap();
+
+        let art = art_path.display().to_string();
+        assert_eq!(
+            spaces,
+            [(art.clone(), "command".into()), (art, "command".into())],
+            "each clean command records the free space of its volume"
+        );
 
         assert!(after_empty_candidates.is_empty());
         assert_eq!(after_empty_summary.cleanable_bytes, 0);
@@ -2430,7 +2462,7 @@ mod tests {
         )));
 
         let results = [Method::Trash, Method::Delete]
-            .map(|method| app.clean_one(&cand.path, method, &failed));
+            .map(|method| app.clean_one(&cand.path, method, &failed, None));
         let kept = dir.join("web/node_modules/dep/a.js").exists();
         std::fs::remove_dir_all(&dir).unwrap();
 
@@ -3324,8 +3356,13 @@ mod tests {
         app.list_caches().unwrap();
         let ran = app.run_clean_command("docker:colima").unwrap();
         let colima = app.lock().find(Path::new("docker:colima"));
-        let cancelled =
-            app.finish_command(colima.as_ref().unwrap(), 0, Some("cancelled"), &ran.command);
+        let cancelled = app.finish_command(
+            colima.as_ref().unwrap(),
+            0,
+            Some("cancelled"),
+            &ran.command,
+            None,
+        );
         let listed = app.list_caches().unwrap();
         let history = app.history(&HistoryFilter::default()).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

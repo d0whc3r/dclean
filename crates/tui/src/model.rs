@@ -149,8 +149,8 @@ pub enum Effect {
     StartApps,
     /// The uninstall plan of the app with this id.
     PlanApp(String),
-    /// The sizes of the candidates of a cleanup confirmation.
-    MeasureSelection(Vec<String>),
+    /// The sizes of the jobs of a cleanup confirmation, and the free space of each volume after.
+    MeasureSelection(Vec<JobRequest>),
     /// Writes `[mcp]` in config.toml.
     SetMcp(McpConfig),
     /// Starts the binary that a newer release installed in place of this process.
@@ -213,7 +213,7 @@ pub enum Loaded {
     Plan(Plan),
     Mcp(Box<McpPage>),
     Worktrees(Vec<Worktree>),
-    Selection(Vec<String>, SelectionSize),
+    Selection(Vec<JobRequest>, SelectionSize),
     /// The copied text of a selection, and the line for the status bar.
     Copied {
         text: String,
@@ -249,7 +249,8 @@ pub struct Confirm {
     pub bytes: u64,
     /// The text typed so far; a permanent delete needs [`DELETE_WORD`].
     pub typed: String,
-    /// The sizes of a cleanup, from `App::measure_selection`; `None` while it measures.
+    /// The sizes of a cleanup and the free space of each volume after it, from
+    /// `App::measure_plan`; the footer shows the free space. `None` while it measures.
     pub size: Option<SelectionSize>,
 }
 
@@ -263,12 +264,22 @@ impl Confirm {
         }
     }
 
-    /// The candidates of a cleanup confirmation.
-    fn paths(&self) -> Option<Vec<String>> {
+    /// The jobs of a cleanup confirmation, each with its action.
+    fn requests(&self) -> Option<Vec<JobRequest>> {
         match &self.pending {
-            Pending::Jobs(JobAction::Uninstall | JobAction::EmptyTrash, _) => None,
-            Pending::Jobs(_, paths) => Some(paths.clone()),
-            Pending::MixedJobs(requests) => Some(requests.iter().map(|r| r.path.clone()).collect()),
+            Pending::Jobs(
+                action @ (JobAction::Trash | JobAction::Delete | JobAction::Command),
+                paths,
+            ) => Some(
+                paths
+                    .iter()
+                    .map(|path| JobRequest {
+                        path: path.clone(),
+                        action: *action,
+                    })
+                    .collect(),
+            ),
+            Pending::MixedJobs(requests) => Some(requests.clone()),
             _ => None,
         }
     }
@@ -1322,11 +1333,11 @@ impl Model {
         )]
     }
 
-    /// Measures the candidates of an open cleanup confirmation.
+    /// Measures the jobs of an open cleanup confirmation, and the free space after them.
     fn measure_confirm(&self) -> Vec<Effect> {
         self.confirm
             .as_ref()
-            .and_then(Confirm::paths)
+            .and_then(Confirm::requests)
             .map(Effect::MeasureSelection)
             .into_iter()
             .collect()
@@ -1712,9 +1723,9 @@ impl Model {
             Loaded::Plan(plan) => self.plan = Some(plan),
             Loaded::Mcp(page) => self.mcp = Some(*page),
             // A late answer for a confirmation that is no longer open is dropped.
-            Loaded::Selection(paths, size) => {
+            Loaded::Selection(requests, size) => {
                 if let Some(c) = &mut self.confirm
-                    && c.paths().as_ref() == Some(&paths)
+                    && c.requests().as_ref() == Some(&requests)
                 {
                     c.bytes = size.size;
                     c.size = Some(size);
@@ -2291,15 +2302,43 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn confirm_prefer_command_measures_each_item_with_its_action() {
+        let mut m = scanned();
+        m.update(Action::Tab(Tab::Cleanup));
+        press(&mut m, "a");
+        let effects = press(&mut m, "X");
+
+        let [Effect::MeasureSelection(requests)] = &effects[..] else {
+            panic!("one measure of the confirmation: {effects:?}");
+        };
+        let mut requests = requests.clone();
+        requests.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(
+            requests,
+            [
+                JobRequest {
+                    path: "/home/u/code/dclean/target".into(),
+                    action: JobAction::Command,
+                },
+                JobRequest {
+                    path: "/home/u/code/web/node_modules".into(),
+                    action: JobAction::Trash,
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn confirm_trash_asks_once_with_the_size() {
         let mut m = scanned();
         m.update(Action::Tab(Tab::Cleanup));
         press(&mut m, " ");
         assert_eq!(
             press(&mut m, "d"),
-            [Effect::MeasureSelection(vec![
-                "/home/u/code/dclean/target".into()
-            ])]
+            [Effect::MeasureSelection(vec![JobRequest {
+                path: "/home/u/code/dclean/target".into(),
+                action: JobAction::Trash,
+            }])]
         );
         let confirm = m.confirm.clone().expect("a confirmation");
         assert_eq!(confirm.bytes, 8 << 30);

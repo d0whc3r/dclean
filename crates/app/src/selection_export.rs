@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use dclean_core::{expand_home, format_size};
+use dclean_core::format_size;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -49,25 +49,20 @@ impl App {
         let items = paths
             .iter()
             .map(|p| {
-                let path = expand_home(p);
                 // A name that is not valid UTF-8 comes from the UI as its lossy text. The exact
                 // match goes first, so a valid name with U+FFFD keeps its own candidate.
-                st.find(&path)
-                    .or_else(|| {
+                st.selected(p)
+                    .or_else(|e| {
                         st.found
                             .iter()
                             .chain(&st.caches)
                             .find(|c| c.path.to_string_lossy() == p.as_str())
                             .cloned()
+                            .ok_or(e)
                     })
                     .map(|c| {
                         let view = crate::view(&c, &rules);
                         (c.path, view)
-                    })
-                    .ok_or_else(|| {
-                        AppError::new(format!(
-                            "{p}: not a candidate of the last scan or cache list"
-                        ))
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;

@@ -241,6 +241,7 @@ export async function renderExplorer(
       reclaimable_bytes: 1024 ** 2,
       estimated: false,
       size_notes: [],
+      free: { volumes: [], left_out: [] },
     }),
     ...answers,
   })

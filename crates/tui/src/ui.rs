@@ -240,6 +240,53 @@ fn disk_status_span(m: &Model, room: usize) -> Option<Span<'static>> {
     })
 }
 
+/// The free space of each volume after the cleanup of the open confirmation: the longest form
+/// that fits in `room` columns, else the shortest. A move to the Trash keeps its bytes on the
+/// disk, so it adds nothing to the free space after.
+fn free_after_span(m: &Model, room: usize) -> Option<Span<'static>> {
+    let free = &m.confirm.as_ref()?.size.as_ref()?.free;
+    if free.volumes.is_empty() {
+        return None;
+    }
+    let full: Vec<String> = free
+        .volumes
+        .iter()
+        .map(|v| {
+            let trash = if v.trashed > 0 {
+                format!(", {} to Trash", format_size(v.trashed_bytes))
+            } else {
+                String::new()
+            };
+            format!(
+                "{} {} free, {} after{trash}",
+                volume_label(&v.mount),
+                format_size(v.free_bytes),
+                format_size(v.free_after)
+            )
+        })
+        .collect();
+    let left_out = if free.left_out.is_empty() {
+        String::new()
+    } else {
+        format!("; {} left out", free.left_out.len())
+    };
+    let short: Vec<String> = free
+        .volumes
+        .iter()
+        .map(|v| format!("{} after", format_size(v.free_after)))
+        .collect();
+    let forms = [
+        format!(" {}{left_out} ", full.join("; ")),
+        format!(" {} ", short.join("; ")),
+    ];
+    let text = forms
+        .iter()
+        .find(|f| f.chars().count() <= room)
+        .unwrap_or(&forms[1])
+        .clone();
+    Some(Span::from(text).bold())
+}
+
 fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
     let left = if let Some(msg) = &m.message {
         Line::from(format!(" ! {}", clean_line(msg)))
@@ -280,7 +327,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
         Line::from(format!(" {keys}")).dim()
     };
     let room = usize::from(area.width).saturating_sub(left.width());
-    if let Some(disk) = disk_status_span(m, room) {
+    if let Some(disk) = free_after_span(m, room).or_else(|| disk_status_span(m, room)) {
         let disk_w = (disk.content.chars().count() as u16).min(area.width);
         let [keys_area, disk_area] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(disk_w)]).areas(area);
@@ -1545,7 +1592,7 @@ mod tests {
     use super::*;
     use crate::model::tests::{candidate, job, press, rule, scanned};
     use crate::model::{Action, Effect, Load, Loaded};
-    use dclean_app::{DiskUsage, HistoryEntry, HistoryMethod, JobState};
+    use dclean_app::{DiskUsage, HistoryEntry, HistoryMethod, JobRequest, JobState};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -1854,7 +1901,10 @@ mod tests {
         let mut m = full();
         m.update(Action::Tab(Tab::Cleanup));
         m.update(Action::Trash);
-        let paths = vec!["/home/u/code/dclean/target".to_string()];
+        let requests = vec![JobRequest {
+            path: "/home/u/code/dclean/target".into(),
+            action: JobAction::Trash,
+        }];
         let size = dclean_app::SelectionSize {
             count: 1,
             size: 8 << 30,
@@ -1862,8 +1912,12 @@ mod tests {
             reclaimable_bytes: 8 << 30,
             estimated: true,
             size_notes: vec![SizeNote::Snapshots, SizeNote::CloudOnly],
+            free: dclean_app::FreeAfter {
+                volumes: Vec::new(),
+                left_out: Vec::new(),
+            },
         };
-        m.update(Action::Loaded(Loaded::Selection(paths, size)));
+        m.update(Action::Loaded(Loaded::Selection(requests, size)));
         let text = draw(&mut m, 120, 30);
         // The dialog wraps the long reason.
         assert!(
@@ -1962,10 +2016,13 @@ mod tests {
         let mut m = full();
         m.update(Action::Tab(Tab::Cleanup));
         let effects = m.update(Action::Trash);
-        let paths = vec!["/home/u/code/dclean/target".to_string()];
+        let requests = vec![JobRequest {
+            path: "/home/u/code/dclean/target".into(),
+            action: JobAction::Trash,
+        }];
         assert_eq!(
             effects,
-            [crate::model::Effect::MeasureSelection(paths.clone())]
+            [crate::model::Effect::MeasureSelection(requests.clone())]
         );
         let size = dclean_app::SelectionSize {
             count: 1,
@@ -1977,14 +2034,21 @@ mod tests {
                 dclean_core::SizeNote::HardLinks,
                 dclean_core::SizeNote::Clones,
             ],
+            free: dclean_app::FreeAfter {
+                volumes: Vec::new(),
+                left_out: Vec::new(),
+            },
         };
         // An answer for another selection is dropped.
         m.update(Action::Loaded(Loaded::Selection(
-            vec!["/x".into()],
+            vec![JobRequest {
+                path: "/x".into(),
+                action: JobAction::Trash,
+            }],
             size.clone(),
         )));
         assert!(m.confirm.as_ref().is_some_and(|c| c.size.is_none()));
-        m.update(Action::Loaded(Loaded::Selection(paths, size)));
+        m.update(Action::Loaded(Loaded::Selection(requests, size)));
         let text = draw(&mut m, 80, 24);
         assert!(text.contains("Disk 8.0 GiB, logical 9.0 GiB."), "{text}");
         assert!(text.contains("Reclaimable: ~6.0 GiB."), "{text}");
@@ -1993,6 +2057,45 @@ mod tests {
             "{text}"
         );
         insta::assert_snapshot!(text);
+    }
+
+    #[test]
+    fn footer_free_after_selection() {
+        let mut m = full();
+        m.update(Action::Tab(Tab::Cleanup));
+        m.update(Action::Delete);
+        let requests = vec![JobRequest {
+            path: "/home/u/code/dclean/target".into(),
+            action: JobAction::Delete,
+        }];
+        let free = dclean_app::FreeAfter {
+            volumes: vec![dclean_app::VolumeFree {
+                mount: "/".into(),
+                free_bytes: 412 << 30,
+                free_after: 420 << 30,
+                removed: 1,
+                trashed: 0,
+                trashed_bytes: 0,
+            }],
+            left_out: vec!["/home/u/gone/target".into()],
+        };
+        let size = dclean_app::SelectionSize {
+            count: 2,
+            size: 8 << 30,
+            logical_bytes: 8 << 30,
+            reclaimable_bytes: 8 << 30,
+            estimated: false,
+            size_notes: Vec::new(),
+            free,
+        };
+        m.update(Action::Loaded(Loaded::Selection(requests, size)));
+
+        let text = draw(&mut m, 140, 24);
+        let footer = text.lines().last().unwrap_or("");
+        assert!(
+            footer.contains("/ 412.0 GiB free, 420.0 GiB after; 1 left out"),
+            "{footer}"
+        );
     }
 
     #[test]

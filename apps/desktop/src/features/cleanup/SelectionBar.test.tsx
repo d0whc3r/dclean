@@ -59,6 +59,8 @@ function stubMeasure(size?: SelectionSize): string[] {
   return bodies
 }
 
+const NO_FREE = { volumes: [], left_out: [] }
+
 function withQueries(node: ReactNode) {
   return <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
 }
@@ -96,6 +98,7 @@ describe('SelectionBar sizes', () => {
       reclaimable_bytes: 2 * 1024 ** 2,
       estimated: true,
       size_notes: ['hard_links', 'clones'],
+      free: NO_FREE,
     })
     const { host, root } = mount([candidate('/p/web/node_modules'), candidate('/p/api/target')])
     expect(host.textContent).toContain('measuring…')
@@ -125,6 +128,7 @@ describe('SelectionBar sizes', () => {
       reclaimable_bytes: 1024 ** 2,
       estimated: true,
       size_notes: ['snapshots', 'cloud_only'],
+      free: NO_FREE,
     })
     const { host, root } = mount([candidate('/p/web/node_modules')])
     await act(async () => {
@@ -150,6 +154,7 @@ describe('SelectionBar sizes', () => {
       reclaimable_bytes: 1024 ** 2,
       estimated: false,
       size_notes: [],
+      free: NO_FREE,
     })
     const { host, root } = mount([candidate('/p/web/node_modules')])
     await act(async () => {
@@ -170,6 +175,7 @@ describe('SelectionBar sizes', () => {
       reclaimable_bytes: 1024 ** 2,
       estimated: false,
       size_notes: [],
+      free: NO_FREE,
     })
     const { host, root } = mount([candidate('/p/web/node_modules')])
     await act(async () => {

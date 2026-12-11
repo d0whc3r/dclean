@@ -1,6 +1,5 @@
 import { api, type Candidate, type SelectionSize } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
-import type { Safety } from '@dclean/ui/patterns/safety'
 import { type UseQueryResult, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Bot, EyeOff, ListTree, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
@@ -9,6 +8,7 @@ import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 import { SafetySummary } from './CandidateCells'
 import { copySelection, projectsOf } from './clean-actions'
+import { FreeSpaceAfter } from './FreeSpaceAfter'
 import { SIZE_NOTE_TEXT, estimateNotes } from './size-notes'
 
 export interface SelectionBarProps {
@@ -71,6 +71,7 @@ function SelectionSizes({ items }: { items: readonly Candidate[] }) {
           {SIZE_NOTE_TEXT.cloud_only}
         </p>
       )}
+      {query.data !== undefined && <FreeSpaceAfter free={query.data.free} />}
     </>
   )
 }
@@ -87,7 +88,7 @@ export function SelectionBar({
   onIgnore,
   onProtect,
 }: SelectionBarProps) {
-  const safetyCounts: Record<Safety, number> = { safe: 0, caution: 0, dangerous: 0 }
+  const safetyCounts: Record<Candidate['safety'], number> = { safe: 0, caution: 0, dangerous: 0 }
   let withCommand = 0
   for (const item of items) {
     safetyCounts[item.safety] += 1

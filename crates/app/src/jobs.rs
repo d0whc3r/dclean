@@ -10,12 +10,13 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use dclean_core::{DuplicateGroup, ItemRemoval, Method, clean_cmd_command, expand_home};
 
+use crate::free_space::Batch;
 use crate::{App, AppError, Event, Found, HistoryMethod, Job, JobAction, JobRequest, JobState};
 
 const MAX_RUNNING: usize = 4;
@@ -55,6 +56,8 @@ struct Entry {
     /// What a job from [`App::remove_items`] or [`App::remove_all_items`] removes instead of
     /// cleaning the cache.
     item: Option<ItemJob>,
+    /// The batch of a trash, delete, or command job of [`App::start_jobs`].
+    batch: Option<Arc<Batch>>,
 }
 
 /// The part of a cache that an item job removes.
@@ -139,10 +142,18 @@ impl App {
         self.0.jobs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Changes job `id` and sends it. Call it with the jobs lock held.
+    /// Changes job `id` and sends it. Call it with the jobs lock held. When a job of a batch
+    /// ends, it ends its item of the batch first, so a waiter sees the rows of a finished batch.
     fn set_job(&self, jobs: &mut Jobs, id: u32, change: impl FnOnce(&mut Job)) {
         if let Some(entry) = jobs.get(id) {
+            let was_active = entry.job.state.is_active();
             change(&mut entry.job);
+            if was_active
+                && !entry.job.state.is_active()
+                && let Some(batch) = &entry.batch
+            {
+                self.end_batch_item(batch);
+            }
             (self.0.emit)(Event::JobUpdated(entry.job.clone()));
             self.0.jobs_changed.notify_all();
         }
@@ -152,11 +163,38 @@ impl App {
     /// overlaps a job in progress, or that is not a candidate (an item of an uninstall plan for
     /// [`JobAction::Uninstall`]), becomes a failed job with the reason in `error`. Returns the
     /// jobs as they were queued.
+    ///
+    /// The trash, delete, and command jobs of one call are one batch: it records the free
+    /// space of each volume before the first job starts and after the last one ends.
     pub fn start_jobs(&self, items: Vec<JobRequest>) -> Vec<Job> {
-        let jobs = items
-            .into_iter()
-            .map(|item| self.add_job(item, None))
+        let cleans = |action| {
+            matches!(
+                action,
+                JobAction::Trash | JobAction::Delete | JobAction::Command
+            )
+        };
+        let paths: Vec<&str> = items
+            .iter()
+            .filter(|i| cleans(i.action))
+            .map(|i| i.path.as_str())
             .collect();
+        // One more item than the jobs, so no job ends the batch before all are queued.
+        let batch = self.start_batch(&paths, paths.len() + 1);
+        let jobs: Vec<Job> = items
+            .into_iter()
+            .map(|item| {
+                let of_batch = cleans(item.action).then(|| Arc::clone(&batch));
+                self.add_job(item, None, of_batch)
+            })
+            .collect();
+        // A job refused at the queue never runs.
+        for _ in jobs
+            .iter()
+            .filter(|j| cleans(j.action) && j.state == JobState::Failed)
+        {
+            self.end_batch_item(&batch);
+        }
+        self.end_batch_item(&batch);
         self.pump();
         jobs
     }
@@ -183,7 +221,7 @@ impl App {
                     path: path.to_owned(),
                     action,
                 };
-                self.add_job(request, Some(ItemJob::Row(table.to_owned(), values)))
+                self.add_job(request, Some(ItemJob::Row(table.to_owned(), values)), None)
             })
             .collect();
         self.pump();
@@ -197,12 +235,17 @@ impl App {
             path: path.to_owned(),
             action: JobAction::Command,
         };
-        let job = self.add_job(request, Some(ItemJob::All(table.to_owned())));
+        let job = self.add_job(request, Some(ItemJob::All(table.to_owned())), None);
         self.pump();
         job
     }
 
-    fn add_job(&self, item: JobRequest, removed: Option<ItemJob>) -> Job {
+    fn add_job(
+        &self,
+        item: JobRequest,
+        removed: Option<ItemJob>,
+        batch: Option<Arc<Batch>>,
+    ) -> Job {
         let path = expand_home(&item.path);
         let mut group = None;
         let item = if item.action == JobAction::EmptyTrash {
@@ -259,6 +302,7 @@ impl App {
             cancelled: false,
             measuring: false,
             item: removed,
+            batch,
         });
         jobs.prune();
         job
@@ -391,14 +435,16 @@ impl App {
         let job = self.jobs().get(id).map(|e| e.job.clone());
         let Some(job) = job else { return };
         let removes_an_item = self.jobs().get(id).is_some_and(|e| e.item.is_some());
+        let batch = self.jobs().get(id).and_then(|e| e.batch.clone());
+        let batch = batch.as_deref();
         let (state, freed_bytes, error) = match job.action {
             _ if removes_an_item => self
-                .command_job(id, &job.path)
+                .command_job(id, &job.path, None)
                 .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
-            JobAction::Trash => self.clean_job(&job.path, Method::Trash),
-            JobAction::Delete => self.clean_job(&job.path, Method::Delete),
+            JobAction::Trash => self.clean_job(&job.path, Method::Trash, batch),
+            JobAction::Delete => self.clean_job(&job.path, Method::Delete, batch),
             JobAction::Command => self
-                .command_job(id, &job.path)
+                .command_job(id, &job.path, batch)
                 .unwrap_or_else(|e| (JobState::Failed, 0, Some(e.message))),
             JobAction::Uninstall => self.uninstall_job(&job.path),
             JobAction::EmptyTrash => self.empty_trash_job(),
@@ -423,11 +469,12 @@ impl App {
     }
 
     /// A trash or delete through `clean_one`, which records the history.
-    fn clean_job(&self, path: &str, method: Method) -> Outcome {
+    fn clean_job(&self, path: &str, method: Method, batch: Option<&Batch>) -> Outcome {
         let result = self.clean_one(
             path,
             method,
             &crate::job_mounts(dclean_core::Mounts::read()),
+            batch,
         );
         let state = if result.ok {
             JobState::Done
@@ -439,7 +486,7 @@ impl App {
 
     /// Runs the clean command, or the removal of the item of the job, in its own process group
     /// and streams its output into the job. A subfolder item goes to the Trash instead.
-    fn command_job(&self, id: u32, path: &str) -> Result<Outcome, AppError> {
+    fn command_job(&self, id: u32, path: &str, batch: Option<&Batch>) -> Result<Outcome, AppError> {
         let mounts = crate::job_mounts(dclean_core::Mounts::read())?;
         let (candidate, rule, generation) = self.command_target(&expand_home(path))?;
         let item = self.jobs().get(id).and_then(|e| e.item.clone());
@@ -504,7 +551,8 @@ impl App {
         } else {
             (!status.success()).then(|| format!("the clean command failed: {status}"))
         };
-        let freed_bytes = self.finish_command(&candidate, generation, error.as_deref(), &text);
+        let freed_bytes =
+            self.finish_command(&candidate, generation, error.as_deref(), &text, batch);
         Ok(if cancelled {
             (JobState::Cancelled, freed_bytes, None)
         } else if status.success() {

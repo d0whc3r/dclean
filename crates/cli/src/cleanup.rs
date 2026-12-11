@@ -273,6 +273,33 @@ pub fn print_size_notes(notes: &[SizeNote]) {
     }
 }
 
+/// Prints the free space of each volume now and after the cleanup of the dry run, and the
+/// items whose volume is unknown. A move to the Trash keeps its bytes on the disk.
+pub fn print_free_after(free: &dclean_app::FreeAfter) {
+    for v in &free.volumes {
+        let mut line = format!(
+            "free on {}: {} now, {} after",
+            dclean_app::clean_line(&v.mount),
+            format_size(v.free_bytes),
+            format_size(v.free_after)
+        );
+        if v.trashed > 0 {
+            line.push_str(&format!(
+                "; {} moved to the Trash ({}): frees space when the Trash is emptied",
+                v.trashed,
+                format_size(v.trashed_bytes)
+            ));
+        }
+        println_clean!("{line}");
+    }
+    for path in &free.left_out {
+        println_clean!(
+            "left out {}: the volume is unknown",
+            dclean_app::clean_line(path)
+        );
+    }
+}
+
 /// Prints grouped candidates in human-readable text format.
 pub fn print_groups(groups: &[CandidateGroup]) {
     for group in groups {

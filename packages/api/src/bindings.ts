@@ -636,6 +636,14 @@ export type FolderList = {
 	folders: Folder[],
 };
 
+/**  The free space of each volume after a cleanup of a selection. */
+export type FreeAfter = {
+	/**  One entry for each volume that holds a selected item, by mount point. */
+	volumes: VolumeFree[],
+	/**  The items whose volume could not be read. No volume counts them. */
+	left_out: string[],
+};
+
 /**
  *  The Git state of a folder, and the text that names its work, so that each view shows the same
  *  text.
@@ -1523,6 +1531,8 @@ export type SelectionSize = {
 	reclaimable_bytes: number,
 	estimated: boolean,
 	size_notes: SizeNote[],
+	/**  The free space of each volume after the cleanup of the selection. */
+	free: FreeAfter,
 };
 
 /**  Why a measure can differ from what a cleanup frees. */
@@ -1639,6 +1649,23 @@ export type UpdateConfig = {
 	 *  offer a restart; the other commands print a notice.
 	 */
 	auto?: boolean,
+};
+
+/**  The free space of one volume now and after the cleanup of its selected items. */
+export type VolumeFree = {
+	mount: string,
+	/**  The free bytes now. */
+	free_bytes: number,
+	/**  The free bytes after a delete or a clean command removes the items of `removed`. */
+	free_after: number,
+	/**  The items that a delete or a clean command removes. */
+	removed: number,
+	/**
+	 *  The items that move to the Trash. The Trash keeps them on this disk, so they free space
+	 *  only when the Trash is emptied, and `free_after` does not count them.
+	 */
+	trashed: number,
+	trashed_bytes: number,
 };
 
 /**  A linked worktree of a main repository, with its state and the evidence of the state. */

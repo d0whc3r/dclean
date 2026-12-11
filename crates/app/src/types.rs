@@ -207,6 +207,8 @@ pub struct SelectionSize {
     pub reclaimable_bytes: u64,
     pub estimated: bool,
     pub size_notes: Vec<SizeNote>,
+    /// The free space of each volume after the cleanup of the selection.
+    pub free: crate::FreeAfter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
