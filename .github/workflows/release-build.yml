@@ -27,7 +27,7 @@ env:
 # Set runs-on back to [self-hosted, linux, x64, dclean, oci] when it is online again.
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: write
@@ -109,7 +109,7 @@ jobs:
         run: sccache --show-stats
 
   macos:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: write
