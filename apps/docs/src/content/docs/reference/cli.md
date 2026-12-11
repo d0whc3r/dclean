@@ -136,6 +136,13 @@ Options:
       --dry-run
           Show what would be cleaned or ignored without making any changes
 
+      --format <FORMAT>
+          With --dry-run, print the matched folders as text for another tool instead of the plan
+
+          Possible values:
+          - prompt: A prompt for a coding agent: it asks the agent to check each folder for Git work and to prefer the official clean command of the tool
+          - paths:  One path in each line
+
       --group-by <GROUP_BY>
           Group matched candidates by project, ecosystem, or rule
 

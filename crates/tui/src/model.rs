@@ -3,6 +3,7 @@
 //! and `lib.rs` runs each effect on [`dclean_app::App`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use dclean_app::{
@@ -152,6 +153,21 @@ pub enum Effect {
     SetMcp(McpConfig),
     /// Starts the binary that a newer release installed in place of this process.
     Restart,
+    /// Builds the text of the candidates at these paths, and writes it to a file in the folder,
+    /// when there is one. [`Loaded::Copied`] brings the text back.
+    Copy(CopyText, Vec<String>, Option<PathBuf>),
+    /// Sends the text to the clipboard of the terminal with OSC 52. The event loop runs it,
+    /// because it writes to the terminal.
+    Clipboard(String),
+}
+
+/// The text of a selection that `y` and `Y` copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyText {
+    /// The prompt for a coding agent.
+    Prompt,
+    /// One path in each line.
+    Paths,
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -194,6 +210,11 @@ pub enum Loaded {
     Mcp(Box<McpPage>),
     Worktrees(Vec<Worktree>),
     Selection(Vec<String>, SelectionSize),
+    /// The copied text of a selection, and the line for the status bar.
+    Copied {
+        text: String,
+        message: String,
+    },
     /// A line for the status bar.
     Info(String),
     Error(String),
@@ -297,6 +318,8 @@ pub enum Action {
     NewRule,
     ToggleSystem,
     Uninstall,
+    /// Copies the marked candidates, or the selected one, as text.
+    Copy(CopyText),
     /// Reads the pull requests of the worktrees with `gh`.
     CheckPrs,
     Mcp(McpSwitch),
@@ -399,6 +422,9 @@ pub struct Model {
     pub color: bool,
     /// The home folder, shown as `~` in paths.
     pub home: Option<String>,
+    /// The config folder of dclean, where a copy of a selection also goes as a file, because
+    /// some terminals ignore OSC 52.
+    pub config_dir: Option<PathBuf>,
     pub quit: bool,
     pub areas: Areas,
 }
@@ -454,6 +480,7 @@ impl Model {
             ascii,
             color,
             home: None,
+            config_dir: None,
             quit: false,
             areas: Areas::default(),
         }
@@ -832,6 +859,8 @@ impl Model {
             KeyCode::Char('X') => Action::PreferCommand,
             KeyCode::Char('i') => Action::Ignore,
             KeyCode::Char('p') => Action::Protect,
+            KeyCode::Char('y') => Action::Copy(CopyText::Prompt),
+            KeyCode::Char('Y') => Action::Copy(CopyText::Paths),
             KeyCode::Char('/') => Action::Filter,
             KeyCode::Char('s') => Action::Sort,
             KeyCode::Char('r') => Action::Rescan,
@@ -1000,6 +1029,7 @@ impl Model {
                 return self.measure_confirm();
             }
             Action::Ignore => return self.exclude_targets(ExcludeKind::Ignore),
+            Action::Copy(text) => return self.copy_targets(text),
             Action::Protect => return self.exclude_targets(ExcludeKind::Protect),
             Action::Filter if self.tab != Tab::Overview => self.filtering = true,
             Action::Filter => {}
@@ -1040,6 +1070,10 @@ impl Model {
                 let effects = self.event(event);
                 self.set_sel(self.sel());
                 return effects;
+            }
+            Action::Loaded(Loaded::Copied { text, message }) => {
+                self.message = Some(message);
+                return vec![Effect::Clipboard(text)];
             }
             Action::Loaded(loaded) => self.loaded(loaded),
             Action::Tick => self.spinner = self.spinner.wrapping_add(1),
@@ -1188,6 +1222,19 @@ impl Model {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Copies the targets of the Cleanup or the Tool caches tab as `text`.
+    fn copy_targets(&mut self, text: CopyText) -> Vec<Effect> {
+        if !matches!(self.tab, Tab::Cleanup | Tab::Caches) {
+            return Vec::new();
+        }
+        let paths: Vec<String> = self.targets().iter().map(|c| c.path.clone()).collect();
+        if paths.is_empty() {
+            self.message = Some("nothing to copy: mark a candidate first".into());
+            return Vec::new();
+        }
+        vec![Effect::Copy(text, paths, self.config_dir.clone())]
     }
 
     fn exclude_targets(&mut self, kind: ExcludeKind) -> Vec<Effect> {
@@ -1625,6 +1672,8 @@ impl Model {
                 self.message = Some(crate::rules::describe_test(&id, &test));
             }
             Loaded::Info(text) | Loaded::Error(text) => self.message = Some(text),
+            // `update` takes it, because it starts an effect.
+            Loaded::Copied { .. } => {}
         }
         self.sort_lists();
         self.set_sel(self.sel());

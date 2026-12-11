@@ -5,11 +5,13 @@ import {
   type ExclusionChange,
   type JobAction,
   type JobRequest,
+  type SelectionExport,
 } from '@dclean/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { splitPath } from '@/lib/format'
+import { copyText } from '@/lib/clipboard'
+import { formatCount, splitPath } from '@/lib/format'
 import { useStartJobs } from '@/lib/job-queries'
 
 import { deselect } from './view'
@@ -203,5 +205,22 @@ export function useCandidateActions(onDone: Deselect = deselect) {
           .filter((candidate) => candidate.project != null && projects.includes(candidate.project))
           .map((candidate) => candidate.path),
       }),
+  }
+}
+
+/** Copies the selection as the prompt for a coding agent or as the list of paths. */
+export async function copySelection(items: readonly Candidate[], text: 'prompt' | 'paths') {
+  let exported: SelectionExport
+  try {
+    exported = await api.exportSelection(items.map((item) => item.path))
+  } catch (error) {
+    toast(`The selection was not copied: ${error instanceof Error ? error.message : String(error)}`)
+    return
+  }
+  await copyText(exported[text], text === 'prompt' ? 'prompt for an agent' : 'list of paths')
+  if (exported.left_out > 0) {
+    toast(
+      `${formatCount(exported.left_out)} left out of the copy: the name is not valid UTF-8 or holds a control character.`,
+    )
   }
 }

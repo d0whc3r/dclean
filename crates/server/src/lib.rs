@@ -483,6 +483,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "list_caches" => reply(app.list_caches()?),
         "refresh_caches" => reply(app.refresh_caches()?),
         "measure_selection" => reply(app.measure_selection(&args::<PathsArgs>(value)?.paths)?),
+        "export_selection" => reply(app.export_selection(&args::<PathsArgs>(value)?.paths)?),
         "list_rules" => reply(app.list_rules()?),
         "clean" => {
             let a: CleanArgs = args(value)?;

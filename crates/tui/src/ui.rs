@@ -266,7 +266,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
                 "1-9 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
             }
             Tab::Cleanup | Tab::Caches => {
-                "space mark  a all  d trash  D delete  x command  / filter  ? help  q quit"
+                "space mark  a all  d trash  D delete  x command  y copy  / filter  ? help"
             }
             Tab::Rules => {
                 "Enter details  o origin  A approve  t test  e edit  C clone  D remove  ? help"
@@ -1476,7 +1476,7 @@ fn snapshot_note(local_snapshots: Option<u32>) -> Option<String> {
     }
 }
 
-const HELP: [(&str, &str); 22] = [
+const HELP: [(&str, &str); 23] = [
     ("1-9, Tab", "switch tab"),
     ("j/k, arrows", "move, or scroll the MCP tab"),
     ("Enter, l", "open folder, details, plan, or an Overview row"),
@@ -1486,6 +1486,7 @@ const HELP: [(&str, &str); 22] = [
     ("d", "move to the Trash"),
     ("D", "delete, or remove a rule"),
     ("x, E", "clean command, empty Trash"),
+    ("y, Y", "copy as agent prompt, as paths"),
     ("/", "filter; eco:js keeps one ecosystem"),
     ("s", "sort by size or name"),
     ("r", "scan again"),

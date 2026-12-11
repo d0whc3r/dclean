@@ -17,6 +17,7 @@ export const commands = {
 	listCaches: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("list_caches", undefined, options)),
 	refreshCaches: (options?: InvokeOptions) => typedError<Candidate[], AppError>(__TAURI_INVOKE("refresh_caches", undefined, options)),
 	measureSelection: (paths: string[], options?: InvokeOptions) => typedError<SelectionSize, AppError>(__TAURI_INVOKE("measure_selection", { paths }, options)),
+	exportSelection: (paths: string[], options?: InvokeOptions) => typedError<SelectionExport, AppError>(__TAURI_INVOKE("export_selection", { paths }, options)),
 	listRules: (options?: InvokeOptions) => typedError<RuleView[], AppError>(__TAURI_INVOKE("list_rules", undefined, options)),
 	clean: (paths: string[], method: Method, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean", { paths, method }, options)),
 	runCleanCommand: (path: string, options?: InvokeOptions) => typedError<CommandOutput, AppError>(__TAURI_INVOKE("run_clean_command", { path }, options)),
@@ -1458,6 +1459,22 @@ export type Scope =
 "root" | 
 /**  Part of the OS: under `/System` or protected by SIP on macOS. dclean never removes it. */
 "system";
+
+/**  The two texts of a selection. */
+export type SelectionExport = {
+	/**
+	 *  A prompt that asks a coding agent to check each path for Git work and to prefer the
+	 *  official clean command of the tool. It holds no command that deletes files.
+	 */
+	prompt: string,
+	/**  One path in each line. */
+	paths: string,
+	/**
+	 *  The selected paths that the two texts leave out, because the name is not valid UTF-8 or
+	 *  holds a control character, so a text copy of it could point to another file.
+	 */
+	left_out: number,
+};
 
 /**
  *  The sizes of a selection of candidates, measured together: a repeated or nested path counts

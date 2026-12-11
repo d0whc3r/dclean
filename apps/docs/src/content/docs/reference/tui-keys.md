@@ -30,23 +30,27 @@ This page lists every key of `dclean tui`. Press `?` in the terminal UI to see a
 
 ## Cleanup and Caches
 
-These keys act on the marked candidates. When no candidate is marked, `d`, `D`, `x`, `X`, `i`, and `p` act on the selected candidate.
+These keys act on the marked candidates. When no candidate is marked, `d`, `D`, `x`, `X`, `i`, `p`, `y`, and `Y` act on the selected candidate.
 
-| Key     | Action                                                                               |
-| ------- | ------------------------------------------------------------------------------------ |
-| `space` | Mark or unmark a candidate. On a group row, mark or unmark the group.                |
-| `a`     | Mark all the visible candidates, or none.                                            |
-| `S`     | Mark the visible `safe` candidates, or unmark them.                                  |
-| `T`     | Mark the visible candidates that did not change for 30 days or more, or unmark them. |
-| `d`     | Move to the Trash.                                                                   |
-| `D`     | Delete permanently. Type `delete` and press `Enter` to confirm.                      |
-| `x`     | Run the clean command of the rule.                                                   |
-| `X`     | Run the clean command where the rule has one, else move to the Trash.                |
-| `i`     | Ignore the folders: add them to `ignored`.                                           |
-| `p`     | Protect the folders: add them to `protected`.                                        |
-| `g`     | In Cleanup, group by project, ecosystem, or rule, or show a flat list.               |
-| `e`     | In a grouped Cleanup list, fold or unfold all the groups.                            |
-| `E`     | Empty the Trash, after a confirmation. This key works in all tabs.                   |
+| Key | Action |
+| --- | --- |
+| `space` | Mark or unmark a candidate. On a group row, mark or unmark the group. |
+| `a` | Mark all the visible candidates, or none. |
+| `S` | Mark the visible `safe` candidates, or unmark them. |
+| `T` | Mark the visible candidates that did not change for 30 days or more, or unmark them. |
+| `d` | Move to the Trash. |
+| `D` | Delete permanently. Type `delete` and press `Enter` to confirm. |
+| `x` | Run the clean command of the rule. |
+| `X` | Run the clean command where the rule has one, else move to the Trash. |
+| `i` | Ignore the folders: add them to `ignored`. |
+| `p` | Protect the folders: add them to `protected`. |
+| `y` | Copy a prompt for a coding agent: it asks the agent to check each folder for Git work and to prefer the official clean command. |
+| `Y` | Copy the paths, one in each line. |
+| `g` | In Cleanup, group by project, ecosystem, or rule, or show a flat list. |
+| `e` | In a grouped Cleanup list, fold or unfold all the groups. |
+| `E` | Empty the Trash, after a confirmation. This key works in all tabs. |
+
+`y` and `Y` send the text to the clipboard with an OSC 52 escape sequence. Some terminals ignore OSC 52, so dclean also writes the text to `selection-prompt.txt` or `selection-paths.txt` in the config folder, and the status line shows the path. A text larger than 74,994 bytes goes only to the file, because many terminals refuse a longer OSC 52 sequence. A path whose name is not valid UTF-8 or holds a control character is left out, and the status line says how many.
 
 A bulk mark (`a`, `S`, or `T`) skips a report-only candidate and a candidate whose guard is not clear.
 

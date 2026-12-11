@@ -2,13 +2,13 @@ import { api, type Candidate, type SelectionSize } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import type { Safety } from '@dclean/ui/patterns/safety'
 import { type UseQueryResult, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, EyeOff, Shield, SquareTerminal, Trash2 } from 'lucide-react'
+import { AlertTriangle, Bot, EyeOff, ListTree, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
 import { SelectionDock } from '@/components/SelectionDock'
 import { formatBytes, formatCount, sumSizes } from '@/lib/format'
 
 import { SafetySummary } from './CandidateCells'
-import { projectsOf } from './clean-actions'
+import { copySelection, projectsOf } from './clean-actions'
 import { SIZE_NOTE_TEXT, estimateNotes } from './size-notes'
 
 export interface SelectionBarProps {
@@ -118,6 +118,19 @@ export function SelectionBar({
         </>
       }
     >
+      <Button
+        variant="ghost"
+        size="sm"
+        title="Copy a prompt that asks a coding agent to check each folder for Git work first"
+        onClick={() => void copySelection(items, 'prompt')}
+      >
+        <Bot aria-hidden="true" />
+        Copy prompt
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => void copySelection(items, 'paths')}>
+        <ListTree aria-hidden="true" />
+        Copy paths
+      </Button>
       <Button variant="ghost" size="sm" disabled={busy} onClick={onIgnore}>
         <EyeOff aria-hidden="true" />
         Ignore

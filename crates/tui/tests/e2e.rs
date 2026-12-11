@@ -102,6 +102,51 @@ fn cleanup_rows(text: &str) -> Vec<&str> {
 }
 
 #[test]
+fn tui_copies_selection_as_a_prompt_and_as_paths() {
+    isolated("tui_copies_selection_as_a_prompt_and_as_paths", |home| {
+        let root = home.join("code");
+        let node_modules = project(&root, "my web", "package.json", "node_modules");
+        let target = project(&root, "api", "Cargo.toml", "target");
+        let mut s = start(home, &root);
+        wait_for(&mut s, "the scan totals", |t| t.contains("in 2 candidates"));
+        press(&mut s, "3");
+        wait_for(&mut s, "the rows", |t| cleanup_rows(t).len() == 2);
+        press(&mut s, " j ");
+
+        press(&mut s, "y");
+        wait_for(&mut s, "the prompt", |t| {
+            t.contains("wrote the prompt for an agent to")
+        });
+        let dir = home.join(".config/dclean");
+        let prompt = fs::read_to_string(dir.join("selection-prompt.txt")).expect("the prompt");
+        assert!(prompt.contains("git status"), "{prompt}");
+        assert!(
+            prompt.contains("Official clean command: `cargo clean`"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains(&node_modules.display().to_string()),
+            "{prompt}"
+        );
+
+        press(&mut s, "Y");
+        wait_for(&mut s, "the paths", |t| {
+            t.contains("wrote the list of paths to")
+        });
+        let paths = fs::read_to_string(dir.join("selection-paths.txt")).expect("the paths");
+        let mut lines: Vec<&str> = paths.lines().collect();
+        lines.sort_unstable();
+        let mut expected = [
+            target.display().to_string(),
+            node_modules.display().to_string(),
+        ];
+        expected.sort_unstable();
+        assert_eq!(lines, expected, "{paths}");
+        assert!(paths.ends_with('\n'));
+    });
+}
+
+#[test]
 fn journey_scan_filter_delete() {
     isolated("journey_scan_filter_delete", |home| {
         let root = home.join("code");

@@ -113,6 +113,9 @@ enum Command {
         /// Show what would be cleaned or ignored without making any changes.
         #[arg(long)]
         dry_run: bool,
+        /// With --dry-run, print the matched folders as text for another tool instead of the plan.
+        #[arg(long, value_enum, requires = "dry_run", conflicts_with_all = ["json", "group_by", "ignore"])]
+        format: Option<DryRunFormat>,
         /// Group matched candidates by project, ecosystem, or rule.
         #[arg(long, value_enum)]
         group_by: Option<GroupBy>,
@@ -247,6 +250,15 @@ enum Command {
     /// Write the man pages (`dclean.1` and one page per subcommand) into a folder.
     #[command(hide = true)]
     Man { dir: PathBuf },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DryRunFormat {
+    /// A prompt for a coding agent: it asks the agent to check each folder for Git work and to
+    /// prefer the official clean command of the tool.
+    Prompt,
+    /// One path in each line.
+    Paths,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -687,6 +699,7 @@ fn run(cli: Cli) -> Result<()> {
             prefer_command,
             ignore,
             dry_run,
+            format,
             group_by,
             filters,
             json,
@@ -695,6 +708,28 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let (candidates, skipped) = collect_clean_candidates(&app, &paths)?;
             let candidates = apply_filters(candidates, &filters);
+            if let Some(format) = format {
+                // The text goes alone to stdout, so another tool can read it.
+                for s in &skipped {
+                    eprintln_clean!("skipped  {}: {}", dclean_app::clean_line(&s.path), s.reason);
+                }
+                let paths: Vec<String> = candidates.iter().map(|c| c.path.clone()).collect();
+                let export = app.export_selection(&paths).map_err(err)?;
+                print!(
+                    "{}",
+                    match format {
+                        DryRunFormat::Prompt => export.prompt,
+                        DryRunFormat::Paths => export.paths,
+                    }
+                );
+                if export.left_out > 0 {
+                    eprintln!(
+                        "left out {}: the name is not valid UTF-8 or holds a control character",
+                        export.left_out
+                    );
+                }
+                return Ok(());
+            }
             if !json {
                 for s in &skipped {
                     println_clean!("skipped  {}: {}", dclean_app::clean_line(&s.path), s.reason);

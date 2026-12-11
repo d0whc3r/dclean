@@ -9,8 +9,8 @@ mod rules;
 mod ui;
 mod worktrees;
 
-use std::io::{IsTerminal, stdin, stdout};
-use std::path::PathBuf;
+use std::io::{IsTerminal, Write, stdin, stdout};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -34,7 +34,7 @@ const STOP_SIGNALS: [i32; 3] = [SIGTERM, signal_hook::consts::SIGHUP, SIGINT];
 #[cfg(windows)]
 const STOP_SIGNALS: [i32; 2] = [SIGTERM, SIGINT];
 
-use model::{Action, Effect, Load, Loaded, Model};
+use model::{Action, CopyText, Effect, Load, Loaded, Model};
 
 /// The time between two ticks, which move the spinner and check the signals.
 const TICK: Duration = Duration::from_millis(100);
@@ -163,6 +163,7 @@ impl Session {
                 .map(|r| r.id)
                 .collect();
         }
+        model.config_dir = Some(dir);
         model.scanning = true;
         perform(Effect::Scan(root), &app, &tx);
         perform(Effect::Load(Load::Disk), &app, &tx);
@@ -261,6 +262,14 @@ fn event_loop(
                             continue;
                         }
                     },
+                    Effect::Clipboard(text) => {
+                        // ponytail: tmux and screen pass OSC 52 on only when set up for it; the
+                        // file of the selection is the fallback.
+                        let mut out = stdout();
+                        let _ = out.write_all(osc52(&text).as_bytes());
+                        let _ = out.flush();
+                        continue;
+                    }
                     Effect::NewRule(path) => app.rule_draft_from(&path),
                     Effect::EditRule { id, clone: true } => app.rule(&id).map(|rule| Rule {
                         id: format!("{id}-copy"),
@@ -322,8 +331,14 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(test) => send(Loaded::RuleTest(id, test)),
                     Err(e) => error(e),
                 },
-                // The event loop runs them: the editor needs the terminal.
-                Effect::EditRule { .. } | Effect::NewRule(_) | Effect::Restart => {}
+                // The event loop runs them: the editor and the clipboard need the terminal.
+                Effect::EditRule { .. }
+                | Effect::NewRule(_)
+                | Effect::Restart
+                | Effect::Clipboard(_) => {}
+                Effect::Copy(text, paths, dir) => {
+                    send(copy_selection(&app, text, &paths, dir.as_deref()));
+                }
                 Effect::Exclude(items) => {
                     for (path, kind) in items {
                         if let Err(e) = app.exclude_path(&path, kind) {
@@ -352,6 +367,87 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
     if let Err(e) = spawned {
         eprintln!("dclean: cannot start a thread: {e}");
     }
+}
+
+// ponytail: the largest text for OSC 52 is the cap of tmux and hterm (100,000 base64 characters).
+// Terminals differ: some take more, some take less. Make it a setting if a user needs another cap.
+/// The largest text, in bytes, that the TUI sends with OSC 52.
+const MAX_OSC52_BYTES: usize = 74_994;
+
+/// The `text` of the candidates at `paths`, and the status line that says where it went. With
+/// `dir`, the text also goes to a file there, because some terminals ignore OSC 52.
+fn copy_selection(app: &App, text: CopyText, paths: &[String], dir: Option<&Path>) -> Loaded {
+    let export = match app.export_selection(paths) {
+        Ok(export) => export,
+        Err(e) => return Loaded::Error(e.message),
+    };
+    let (text, what, name) = match text {
+        CopyText::Prompt => (
+            export.prompt,
+            "the prompt for an agent",
+            "selection-prompt.txt",
+        ),
+        CopyText::Paths => (export.paths, "the list of paths", "selection-paths.txt"),
+    };
+    let too_large = text.len() > MAX_OSC52_BYTES;
+    // The path of the file comes first, so a narrow status line still shows it.
+    let mut message = match (dir, too_large) {
+        (Some(dir), _) => {
+            let file = dir.join(name);
+            let written = std::fs::create_dir_all(dir)
+                .and_then(|()| dclean_app::write_private(&file, text.as_bytes()));
+            match (written, too_large) {
+                (Ok(()), false) => {
+                    format!("wrote {what} to {} and copied it (OSC 52)", file.display())
+                }
+                (Ok(()), true) => {
+                    format!("too large for OSC 52; wrote {what} to {}", file.display())
+                }
+                (Err(e), false) => format!(
+                    "copied {what} (OSC 52); cannot write {}: {e}",
+                    file.display()
+                ),
+                (Err(e), true) => {
+                    format!("too large for OSC 52; cannot write {}: {e}", file.display())
+                }
+            }
+        }
+        (None, false) => format!("copied {what} (OSC 52)"),
+        (None, true) => format!("{what} is too large for OSC 52"),
+    };
+    if export.left_out > 0 {
+        message.push_str(&format!(
+            "; left out {}: the name is not valid UTF-8 or holds a control character",
+            export.left_out
+        ));
+    }
+    if too_large {
+        return Loaded::Info(message);
+    }
+    Loaded::Copied { text, message }
+}
+
+/// The OSC 52 sequence that puts `text` on the clipboard of the terminal.
+fn osc52(text: &str) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::from("\u{1b}]52;c;");
+    for chunk in text.as_bytes().chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = u32::from(b[0]) << 16 | u32::from(b[1]) << 8 | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out.push('\u{7}');
+    out
 }
 
 /// Reads the rules and the candidates again after a rule change, or shows its error.
@@ -473,6 +569,68 @@ fn unicode() -> bool {
 mod tests {
     use super::*;
     use dclean_core::Method;
+
+    #[test]
+    fn tui_copies_selection_to_a_file_only_when_it_is_too_large_for_osc52() {
+        let dir = env::temp_dir().join(format!("dclean-tui-osc52-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("big/target")).unwrap();
+        std::fs::write(dir.join("big/huge.mark"), "").unwrap();
+        std::fs::create_dir_all(dir.join("small/target")).unwrap();
+        std::fs::write(dir.join("small/tiny.mark"), "").unwrap();
+        std::fs::create_dir_all(dir.join("config/rules.d")).unwrap();
+        let long = "x".repeat(MAX_OSC52_BYTES);
+        std::fs::write(
+            dir.join("config/rules.d/sizes.toml"),
+            format!(
+                "[[rule]]\nid = \"huge\"\nname = \"Huge\"\nsafety = \"safe\"\n\
+                 markers = [\"huge.mark\"]\ndirs = [\"target\"]\nclean_cmd = \"{long}\"\n\n\
+                 [[rule]]\nid = \"tiny\"\nname = \"Tiny\"\nsafety = \"safe\"\n\
+                 markers = [\"tiny.mark\"]\ndirs = [\"target\"]\n"
+            ),
+        )
+        .unwrap();
+        let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
+        let add = |p: &str| {
+            app.add_candidate(&dir.join(p).display().to_string())
+                .unwrap()
+                .path
+        };
+        let (big, small) = (add("big/target"), add("small/target"));
+        let out = dir.join("out");
+        let large = copy_selection(&app, CopyText::Prompt, &[big], Some(&out));
+        let file_len = std::fs::metadata(out.join("selection-prompt.txt")).map(|m| m.len());
+        let fits = copy_selection(
+            &app,
+            CopyText::Paths,
+            std::slice::from_ref(&small),
+            Some(&out),
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let file = out.join("selection-prompt.txt").display().to_string();
+        match large {
+            Loaded::Info(message) => assert_eq!(
+                message,
+                format!("too large for OSC 52; wrote the prompt for an agent to {file}")
+            ),
+            other => panic!("expected no OSC 52 for a large text: {other:?}"),
+        }
+        assert!(file_len.unwrap() > MAX_OSC52_BYTES as u64);
+        match fits {
+            Loaded::Copied { text, .. } => assert_eq!(text, format!("{small}\n")),
+            other => panic!("expected OSC 52 for a small text: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn tui_copies_selection_as_osc52_in_base64() {
+        assert_eq!(osc52(""), "\u{1b}]52;c;\u{7}");
+        assert_eq!(osc52("f"), "\u{1b}]52;c;Zg==\u{7}");
+        assert_eq!(osc52("fo"), "\u{1b}]52;c;Zm8=\u{7}");
+        assert_eq!(osc52("foobar"), "\u{1b}]52;c;Zm9vYmFy\u{7}");
+        assert_eq!(osc52("/a b/é\n"), "\u{1b}]52;c;L2EgYi/DqQo=\u{7}");
+    }
 
     #[test]
     fn tui_job_sizes_crumb_sizes_follow_a_delete() {

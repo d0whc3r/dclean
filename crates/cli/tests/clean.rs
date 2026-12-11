@@ -79,6 +79,70 @@ fn clean_dry_run_prints_the_plan_and_changes_nothing() {
 }
 
 #[test]
+fn dry_run_format_prints_the_prompt_and_the_paths_of_the_app() {
+    let dir = temp("format");
+    let home = setup(&dir);
+    fs::create_dir_all(home.join("my web/node_modules")).unwrap();
+    fs::write(home.join("my web/package.json"), "{}").unwrap();
+    let paths: Vec<String> = ["my web/node_modules", "bad/art"]
+        .iter()
+        .map(|p| home.join(p).display().to_string())
+        .collect();
+    let run = |format: &str| {
+        let mut args = vec!["clean", "--dry-run", "--format", format];
+        args.extend(paths.iter().map(String::as_str));
+        dclean(&dir, &args)
+    };
+    let (prompt, list) = (run("prompt"), run("paths"));
+    let refused = dclean(&dir, &["clean", "--format", "paths", &paths[0]]);
+    let ignore = dclean(
+        &dir,
+        &[
+            "clean",
+            "--dry-run",
+            "--ignore",
+            "--format",
+            "paths",
+            &paths[0],
+        ],
+    );
+    let app = dclean_app::App::new(
+        dclean_core::Config::default(),
+        dir.join("config/dclean"),
+        std::sync::Arc::new(|_| {}),
+    );
+    for p in &paths {
+        app.add_candidate(p).unwrap();
+    }
+    let expected = app.export_selection(&paths).unwrap();
+    let kept = home.join("bad/art/f").exists();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(prompt.status.success(), "{}", text(&prompt.stderr));
+    assert_eq!(text(&prompt.stdout), expected.prompt);
+    assert!(
+        expected.prompt.contains("Official clean command: `false`"),
+        "{}",
+        expected.prompt
+    );
+    assert_eq!(text(&list.stdout), expected.paths);
+    assert_eq!(expected.paths, format!("{}\n{}\n", paths[0], paths[1]));
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused.stderr).contains("--dry-run"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert!(!ignore.status.success());
+    assert!(
+        text(&ignore.stderr).contains("--ignore"),
+        "{}",
+        text(&ignore.stderr)
+    );
+    assert!(kept);
+}
+
+#[test]
 fn dry_run_shows_disk_logical_and_reclaimable_bytes() {
     let dir = temp("sizes");
     let home = setup(&dir);

@@ -10,7 +10,7 @@ use dclean_app::{
     ExclusionChange, ExclusionList, FolderEntry, FolderList, GuiLink, HistoryEntry, HistoryFilter,
     InstalledApp, ItemList, Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan,
     OrphanReport, PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest,
-    RuleView, ScanDiff, ScanRoot, SelectionSize, TreeEntry,
+    RuleView, ScanDiff, ScanRoot, SelectionExport, SelectionSize, TreeEntry,
 };
 use dclean_core::{McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
@@ -113,6 +113,14 @@ async fn measure_selection(
     paths: Vec<String>,
 ) -> Result<SelectionSize, AppError> {
     blocking(&app, move |a| a.measure_selection(&paths)).await
+}
+
+#[tauri::command]
+async fn export_selection(
+    app: State<'_, App>,
+    paths: Vec<String>,
+) -> Result<SelectionExport, AppError> {
+    blocking(&app, move |a| a.export_selection(&paths)).await
 }
 
 #[tauri::command]
@@ -480,6 +488,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_caches,
             refresh_caches,
             measure_selection,
+            export_selection,
             list_rules,
             clean,
             run_clean_command,
