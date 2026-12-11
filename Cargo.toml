@@ -48,6 +48,7 @@ ratatui = "=0.30.2"
 # The version that crossterm 0.29 uses, so the tree has one copy.
 signal-hook = "0.4"
 insta = "=1.49.0"
+proptest = { version = "1.12", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
