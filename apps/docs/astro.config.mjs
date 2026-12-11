@@ -29,6 +29,8 @@ export default defineConfig({
         { tag: 'link', attrs: { rel: 'icon', href: '/dclean/favicon.ico', sizes: '32x32' } },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/dclean/apple-touch-icon.png' } },
         { tag: 'link', attrs: { rel: 'manifest', href: '/dclean/manifest.webmanifest' } },
+        // The same colour as theme_color of the manifest: the background of the dark theme.
+        { tag: 'meta', attrs: { name: 'theme-color', content: '#0d1013' } },
         { tag: 'meta', attrs: { property: 'og:image', content: `${site}/og.png` } },
         { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
         { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
