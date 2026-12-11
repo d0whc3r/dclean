@@ -19,6 +19,8 @@ At start, the app checks the latest GitHub release. When a newer version exists,
 
 Start a scan from the top bar with **Rescan**. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan). The progress shows the number of entries, the bytes, and the current folder. You can cancel a scan.
 
+On Linux, the AppImage offers dclean in **Open with** for a folder in the file manager. dclean then opens and scans that folder. A path that is missing or that is not a folder shows an error, and no scan starts. A second **Open with** while dclean is open starts a second dclean app. The file manager shows the AppImage only when a desktop integration tool, such as [Gear Lever](https://github.com/mijorus/gearlever), installs its desktop entry. If folders then open in dclean, set your file manager again with `xdg-mime default <file-manager>.desktop inode/directory`.
+
 ## Pick the theme
 
 The UI follows the light or dark theme of the system. To pick another theme, use the switch in the top bar: **System**, **Light**, or **Dark**. The UI keeps the choice after a restart.

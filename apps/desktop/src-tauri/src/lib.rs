@@ -1,6 +1,7 @@
 //! The Tauri shell of dclean: one command per operation of docs/api.md, each a thin wrapper
 //! over `dclean-app`, and the app events as Tauri events.
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use dclean_app::ipc::GuiState;
@@ -16,6 +17,7 @@ use dclean_core::{GitReport, McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::Event as _;
 
 #[cfg(any(debug_assertions, test))]
@@ -589,6 +591,40 @@ fn emitter(handle: tauri::AppHandle) -> Emit {
     })
 }
 
+/// The folder to scan from the first argument of the app, which a file manager passes with
+/// Open with. `Ok(None)` when there is no argument; an error for a path that is not a folder.
+fn folder_argument(arg: Option<OsString>) -> Result<Option<String>, String> {
+    let Some(arg) = arg else {
+        return Ok(None);
+    };
+    let path = arg
+        .into_string()
+        .map_err(|a| format!("{}: the path is not UTF-8", a.to_string_lossy()))?;
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok(Some(path)),
+        Ok(_) => Err(format!("{path}: not a folder")),
+        Err(e) => Err(format!("{path}: {e}")),
+    }
+}
+
+/// Starts a scan of the folder of the first argument, or shows why it cannot.
+fn scan_folder_argument(app: &tauri::App, state: &App) {
+    // Only the Linux desktop entry passes a folder; old macOS Finder passes `-psn_*`.
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let result = folder_argument(std::env::args_os().nth(1)).and_then(|folder| {
+        folder.map_or(Ok(()), |f| state.start_scan(Some(f)).map_err(|e| e.message))
+    });
+    if let Err(message) = result {
+        app.dialog()
+            .message(message)
+            .title("dclean cannot scan the folder")
+            .kind(MessageDialogKind::Error)
+            .show(|_| {});
+    }
+}
+
 pub fn run() {
     let specta = specta_builder();
 
@@ -615,6 +651,7 @@ pub fn run() {
                     e.message
                 ),
             }
+            scan_folder_argument(app, &state);
             app.manage(state);
             Ok(())
         })
@@ -640,5 +677,35 @@ mod tests {
     #[test]
     fn export_bindings() {
         super::export_bindings(&super::specta_builder()).expect("export the TypeScript bindings");
+    }
+
+    fn parse(arg: Option<&str>) -> Result<Option<String>, String> {
+        super::folder_argument(arg.map(std::ffi::OsString::from))
+    }
+
+    #[test]
+    fn folder_argument() {
+        let dir = env!("CARGO_MANIFEST_DIR");
+        assert_eq!(parse(Some(dir)), Ok(Some(dir.to_owned())));
+        assert_eq!(parse(None), Ok(None));
+    }
+
+    #[test]
+    fn folder_argument_refuses() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for path in [dir.join("no-such-folder"), dir.join("Cargo.toml")] {
+            let path = path.display().to_string();
+            let error = parse(Some(&path)).expect_err("a refusal");
+            assert!(error.starts_with(&path), "{error}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_argument_refuses_non_utf8() {
+        use std::os::unix::ffi::OsStringExt;
+        let arg = std::ffi::OsString::from_vec(b"/tmp/\xff".to_vec());
+        let error = super::folder_argument(Some(arg)).expect_err("a refusal");
+        assert!(error.ends_with("the path is not UTF-8"), "{error}");
     }
 }
