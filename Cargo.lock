@@ -939,7 +939,7 @@ dependencies = [
 
 [[package]]
 name = "dclean"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dclean-apps",
  "dclean-core",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-apps"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dclean-core",
  "plist",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rayon",
  "rustix",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dclean-app",
  "dclean-core",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dclean-app",
@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "dclean-app",
@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "dclean-tui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dclean-app",
