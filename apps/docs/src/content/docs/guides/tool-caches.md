@@ -7,6 +7,8 @@ sidebar:
 
 Global rules point to the caches of your tools in your home folder, such as `~/.npm/_cacache` or `~/Library/Developer/Xcode/DerivedData`. dclean shows only the caches that exist on this machine.
 
+![The Tool caches tab, with the global caches of the tools on this machine and their sizes](../../../assets/screenshots/caches-dark.png)
+
 ## See the caches
 
 - In the terminal, run `dclean caches`.

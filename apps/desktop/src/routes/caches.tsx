@@ -10,6 +10,7 @@ export const Route = createFileRoute('/caches')({
       id: 'caches',
       label: 'Tool caches',
       order: 4,
+      docs: 'guides/tool-caches/',
       count: cachesQuery,
     },
   },

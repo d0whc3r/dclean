@@ -7,6 +7,8 @@ sidebar:
 
 dclean never proposes a protected or ignored folder. Use these settings for a folder that you want to keep.
 
+![The Protected tab, with each protected and ignored path and its state](../../../assets/screenshots/protected-dark.png)
+
 | Setting     | Effect                                                               |
 | ----------- | -------------------------------------------------------------------- |
 | `protected` | dclean never proposes this folder or anything in it.                 |

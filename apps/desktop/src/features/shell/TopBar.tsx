@@ -5,13 +5,11 @@ import { RefreshCw } from 'lucide-react'
 
 import { useCancelScan, useScanStopping, useStartScan } from '@/lib/scan-actions'
 
-import { DiskMeter } from './DiskMeter'
-import { JobsPanel } from './JobsPanel'
 import { ScanStatus } from './ScanProgress'
 import { ScopeDialog } from './ScopeDialog'
-import { ThemeSwitch } from './ThemeSwitch'
+import { TopBarTools } from './TopBarTools'
 
-/** The top bar: the wordmark, the scan root, the scan status, the theme, and Rescan. */
+/** The top bar: the wordmark, the scan root, the scan status, the docs, the theme, and Rescan. */
 export function TopBar({ state, progress }: { state: AppState; progress: Progress | null }) {
   const start = useStartScan()
   const cancel = useCancelScan()
@@ -36,9 +34,7 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
         />
       </div>
       <div className="ms-auto flex shrink-0 items-center gap-2">
-        <DiskMeter state={state} />
-        <JobsPanel />
-        <ThemeSwitch />
+        <TopBarTools state={state} />
         <Button
           variant="outline"
           size="sm"

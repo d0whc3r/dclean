@@ -36,6 +36,12 @@ allow_trash = false
 # Lets an AI client see and drive the open desktop app (tabs, filters, selection).
 gui_link = true
 
+[update]
+# Checks GitHub for a newer release of dclean. The desktop app, `dclean web`, and `dclean tui`
+# download it in the background and offer a restart; the other commands print a notice, at most
+# once a day. `dclean update` works also when this is false.
+auto = true
+
 # Growth alerts: dclean compares each scan of a root with the last scan of that root under the
 # same rules, and reports a rule whose growth reaches a threshold. An alert never cleans.
 # scope is total, cleanable, ecosystem (key = "rust", the ecosystem of a rule), or project (key = "/path/to/project").

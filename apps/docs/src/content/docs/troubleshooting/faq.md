@@ -15,7 +15,7 @@ Yes, when you moved the folder to the Trash. Restore it from the Trash. A perman
 
 ## Does dclean send data anywhere?
 
-No. The scan, the UI, and the MCP server run on your machine. `dclean web` listens on `127.0.0.1` only.
+No. The scan, the UI, and the MCP server run on your machine. `dclean web` listens on `127.0.0.1` only. To check for an update, dclean reads the latest release from GitHub at start. Set [`[update] auto = false`](/dclean/reference/config/#update) to switch this off.
 
 ## Does dclean run on Windows?
 

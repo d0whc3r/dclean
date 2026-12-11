@@ -7,6 +7,8 @@ sidebar:
 
 `dclean mcp` is an MCP (Model Context Protocol) server on stdin and stdout. An AI client can read scans, explain a path, propose rules, and drive the open dclean UI. It never deletes permanently and never runs a clean command. The [MCP reference](/dclean/reference/mcp/) lists the tools.
 
+![The MCP tab, with the setup steps and the calls of AI clients](../../../assets/screenshots/mcp-dark.png)
+
 ## Turn on the server
 
 The server starts only when the config allows it. Use the switches of the MCP tab in the desktop app or `dclean web`, or the keys `e`, `t`, and `g` of the MCP tab in `dclean tui`. They write `[mcp]` in `config.toml`. Turning on the moves to the Trash asks for a confirmation.

@@ -16,6 +16,7 @@ pub struct Config {
     pub ignored: Vec<String>,
     pub rules: RulesConfig,
     pub mcp: McpConfig,
+    pub update: UpdateConfig,
     /// Growth alerts, checked against the scan history. Read-only: an alert never cleans.
     pub alerts: Vec<AlertRule>,
 }
@@ -120,6 +121,21 @@ pub struct McpConfig {
     pub enabled: bool,
     pub allow_trash: bool,
     pub gui_link: bool,
+}
+
+/// The automatic update from the latest GitHub release.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpdateConfig {
+    /// Checks for a newer release: the desktop app, `dclean web`, and the TUI install it and
+    /// offer a restart; the other commands print a notice.
+    pub auto: bool,
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        Self { auto: true }
+    }
 }
 
 /// Folders under home where developers keep their projects, the most likely first.

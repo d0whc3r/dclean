@@ -110,7 +110,12 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
         let _ = execute!(stdout(), DisableMouseCapture);
     }
     ratatui::restore();
-    result
+    match result? {
+        Some(exe) => Err(anyhow::anyhow!(
+            dclean_app::update::restart(&exe, &[]).message
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The model of the TUI, the app that it drives, and the channel of their events. [`run`] feeds
@@ -155,6 +160,7 @@ impl Session {
         perform(Effect::Scan(root), &app, &tx);
         perform(Effect::Load(Load::Disk), &app, &tx);
         perform(Effect::Load(Load::Trash), &app, &tx);
+        app.start_update();
         Self { model, app, rx, tx }
     }
 
@@ -194,12 +200,13 @@ impl Session {
     }
 }
 
+/// Returns the binary to restart into when the user pressed U after an update.
 fn event_loop(
     terminal: &mut DefaultTerminal,
     session: &mut Session,
     stop: &AtomicBool,
     input: &Input,
-) -> Result<()> {
+) -> Result<Option<PathBuf>> {
     let Session { model, app, rx, tx } = session;
     let (app, rx, tx) = (&*app, &*rx, &*tx);
     let mut dirty = true;
@@ -240,6 +247,13 @@ fn event_loop(
         if let Some(action) = action {
             for effect in model.update(action) {
                 let draft = match effect {
+                    Effect::Restart => match app.ready_to_restart() {
+                        Ok(exe) => return Ok(Some(exe)),
+                        Err(e) => {
+                            model.message = Some(format!("Cannot restart: {}", e.message));
+                            continue;
+                        }
+                    },
                     Effect::NewRule(path) => app.rule_draft_from(&path),
                     Effect::EditRule { id, clone: true } => app.rule(&id).map(|rule| Rule {
                         id: format!("{id}-copy"),
@@ -261,7 +275,7 @@ fn event_loop(
             dirty = true;
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Runs `effect` on a thread, so a slow operation does not freeze the screen. The result comes
@@ -302,7 +316,7 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Err(e) => error(e),
                 },
                 // The event loop runs them: the editor needs the terminal.
-                Effect::EditRule { .. } | Effect::NewRule(_) => {}
+                Effect::EditRule { .. } | Effect::NewRule(_) | Effect::Restart => {}
                 Effect::Exclude(items) => {
                     for (path, kind) in items {
                         if let Err(e) = app.exclude_path(&path, kind) {

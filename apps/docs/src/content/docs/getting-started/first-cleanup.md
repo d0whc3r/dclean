@@ -27,6 +27,8 @@ This page shows a first cleanup with the CLI and with the UI. The scan only read
 
 ## Clean with the UI
 
+![The Cleanup tab, with the cleanable folders, their rules, and their safety levels](../../../assets/screenshots/cleanup-dark.png)
+
 1. Start the web UI with `dclean web`, or open the desktop app.
 2. Start a scan. Without a folder, the app scans [the start folder](/dclean/reference/config/#scan): the first of `scan.roots`, else the folder where dclean runs, else a likely project folder such as `~/projects`.
 3. Open the **Cleanup** tab. It lists each artifact with its rule, its safety level, and how it comes back.

@@ -782,6 +782,8 @@ pub enum Event {
     AppsProgress(AppsProgress),
     /// The run of `start_apps` ended.
     AppsEnded(AppsEnded),
+    /// A newer release replaced the binary of `dclean web` or the TUI: a restart starts it.
+    UpdateReady(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

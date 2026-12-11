@@ -15,6 +15,10 @@ dclean web
 
 The command prints a URL such as `http://127.0.0.1:PORT/?token=T` and opens it. Keep the terminal open while you use the UI. Press `Ctrl+C` to stop it.
 
+## Update the web UI
+
+At start, `dclean web` checks the latest GitHub release. When a newer version exists, it downloads the CLI in the background and replaces its binary. The UI then shows a toast with **Restart**. **Restart** starts the new version on the same port with the same session token, and the page reloads. While a scan or a cleanup job runs, the server refuses the restart with the status 409, and the toast comes back. Wait for the scan or the job to end, and then click **Restart** again. To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update).
+
 ## Options
 
 | Option      | Effect                                                                |

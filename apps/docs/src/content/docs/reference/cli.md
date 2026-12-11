@@ -40,6 +40,8 @@ Commands:
 Options:
   -h, --help     Print help
   -V, --version  Print version
+
+Docs: https://d0whc3r.github.io/dclean/
 ```
 
 ### `dclean scan`

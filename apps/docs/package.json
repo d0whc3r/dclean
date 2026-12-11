@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@astrojs/starlight": "0.43.2",
+    "@fontsource/atkinson-hyperlegible-mono": "5.3.1",
+    "@fontsource/host-grotesk": "5.3.1",
     "astro": "7.5.0",
     "sharp": "0.35.6",
     "smol-toml": "1.9.1",

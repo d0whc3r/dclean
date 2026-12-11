@@ -29,3 +29,44 @@
   --sl-color-gray-7: #f5f6f8;
   --sl-color-black: #ffffff;
 }
+
+/* The fonts of the app (packages/ui/src/tokens.css), and its corner radius. */
+:root {
+  --sl-font: 'Host Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+  --dclean-radius: 0.45rem;
+}
+
+h1,
+h2,
+h3,
+.site-title {
+  letter-spacing: -0.02em;
+}
+
+/* The landing page: a large screenshot of the app in a frame, below the install command. */
+.app-shot {
+  margin-block: 2rem;
+}
+
+.app-shot img {
+  width: 100%;
+  height: auto;
+  border-radius: calc(var(--dclean-radius) * 1.8);
+  box-shadow: 0 1.5rem 3rem -1rem rgb(0 0 0 / 0.45);
+}
+
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: var(--dclean-radius);
+}
+
+.sl-markdown-content .card {
+  border-radius: calc(var(--dclean-radius) * 1.4);
+}
+
+/* A section of the landing page that a short line introduces. */
+.lead {
+  color: var(--sl-color-gray-2);
+  font-size: var(--sl-text-lg);
+}

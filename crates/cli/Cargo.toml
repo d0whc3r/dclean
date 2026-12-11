@@ -3,6 +3,7 @@ name = "dclean"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 [dependencies]
@@ -20,9 +21,6 @@ toml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }
-ureq = "3.6"
-semver = "1"
-sha2.workspace = true
 rustix = { workspace = true, features = ["process"] }
 
 [lints]

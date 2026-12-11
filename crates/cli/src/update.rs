@@ -1,28 +1,22 @@
-//! `dclean update`: replace this binary with the CLI of the latest GitHub release.
+//! `dclean update`, which replaces this binary with the CLI of the latest GitHub release, and the
+//! notice of a newer release after the other commands.
 
-use std::fs::{self, DirBuilder};
-use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::fs;
+use std::io::IsTerminal;
 use std::path::Path;
-use std::process;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use clap::Args;
-use semver::Version;
-use sha2::{Digest, Sha256};
+use dclean_app::AppError;
+use dclean_app::update::{current_version, install, latest_tag, newer_tag, tag_version};
+use dclean_core::Config;
 
-const REPO: &str = "d0whc3r/dclean";
-
-/// The target triple of the release archive, the same names as `install.sh`.
-const TARGET: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    "aarch64-apple-darwin"
-} else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-    "x86_64-apple-darwin"
-} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
-    "aarch64-unknown-linux-gnu"
-} else {
-    "x86_64-unknown-linux-gnu"
-};
+/// The least time between two checks of the notice.
+const NOTICE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The file in the config folder that holds the time of the last check of the notice, in seconds
+/// since the Unix epoch.
+const NOTICE_STAMP: &str = "update-check";
 
 #[derive(Args)]
 pub struct UpdateArgs {
@@ -32,9 +26,9 @@ pub struct UpdateArgs {
 }
 
 pub fn run(args: UpdateArgs) -> Result<()> {
-    let current = Version::parse(env!("CARGO_PKG_VERSION"))?;
-    let tag = latest_tag()?;
-    let latest = tag_version(&tag)?;
+    let current = current_version();
+    let tag = latest_tag().map_err(crate::err)?;
+    let latest = tag_version(&tag).map_err(crate::err)?;
     if latest <= current {
         println_clean!("dclean {current} is the latest version.");
         return Ok(());
@@ -45,195 +39,93 @@ pub fn run(args: UpdateArgs) -> Result<()> {
         );
         return Ok(());
     }
-    install(&ureq::Agent::new_with_defaults(), &tag)?;
+    println_clean!("Downloading dclean {latest}");
+    install(&tag).map_err(crate::err)?;
     println_clean!("Updated dclean from {current} to {latest}.");
     Ok(())
 }
 
-fn latest_tag() -> Result<String> {
-    // GitHub answers /releases/latest with a redirect to /releases/tag/<tag>; this agent stops
-    // there. The downloads use an agent that follows redirects: GitHub serves the assets from a CDN.
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .build()
-        .into();
-    let url = format!("https://github.com/{REPO}/releases/latest");
-    let response = agent
-        .get(&url)
-        .call()
-        .with_context(|| format!("cannot find the latest release of {REPO}"))?;
-    let location = response
-        .headers()
-        .get("location")
-        .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| anyhow!("{REPO} has no release yet"))?;
-    tag_from_location(location)
-}
-
-/// The tag at the end of `https://github.com/<repo>/releases/tag/<tag>`.
-fn tag_from_location(location: &str) -> Result<String> {
-    let (_, tag) = location
-        .rsplit_once("/releases/tag/")
-        .ok_or_else(|| anyhow!("{REPO} has no release yet"))?;
-    tag_version(tag)?;
-    Ok(tag.to_owned())
-}
-
-fn tag_version(tag: &str) -> Result<Version> {
-    let version = tag
-        .strip_prefix('v')
-        .ok_or_else(|| anyhow!("the release tag {tag} does not start with v"))?;
-    Version::parse(version).with_context(|| format!("the release tag {tag} is not a version"))
-}
-
-fn install(agent: &ureq::Agent, tag: &str) -> Result<()> {
-    let work = std::env::temp_dir().join(format!("dclean-update-{}", process::id()));
-    // Private and new: another user must not swap the archive between the check and the extraction.
-    // `create` fails on an existing path, a planted symlink included.
-    DirBuilder::new()
-        .mode(0o700)
-        .create(&work)
-        .with_context(|| format!("cannot create {}", work.display()))?;
-    let result = download_and_replace(agent, tag, &work);
-    if let Err(e) = fs::remove_dir_all(&work) {
-        eprintln_clean!("dclean: cannot remove {}: {e}", work.display());
+/// Prints one line on stderr when a newer release exists. It checks GitHub at most once in
+/// [`NOTICE_EVERY`], only when `[update] auto` is on and stderr is a terminal, and never installs.
+pub fn notice(config: &Config, dir: &Path) {
+    if !config.update.auto || !std::io::stderr().is_terminal() {
+        return;
     }
-    result
-}
-
-fn download_and_replace(agent: &ureq::Agent, tag: &str, work: &Path) -> Result<()> {
-    let name = format!("dclean-{tag}-{TARGET}");
-    let url = format!("https://github.com/{REPO}/releases/download/{tag}/{name}.tar.gz");
-    let archive = work.join(format!("{name}.tar.gz"));
-    println_clean!("Downloading {url}");
-    let mut body = agent
-        .get(&url)
-        .call()
-        .with_context(|| format!("cannot download {url}"))?
-        .into_body()
-        .into_reader();
-    io::copy(&mut body, &mut fs::File::create(&archive)?)?;
-    let sums = agent
-        .get(format!("{url}.sha256"))
-        .call()
-        .with_context(|| format!("cannot download {url}.sha256"))?
-        .body_mut()
-        .read_to_string()?;
-    verify_sha256(&archive, &sums)?;
-
-    let status = process::Command::new("tar")
-        .arg("-xzf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(work)
-        .status()
-        .context("cannot run tar")?;
-    if !status.success() {
-        bail!("tar cannot extract {}", archive.display());
+    if let Some(line) = notice_line(&dir.join(NOTICE_STAMP), SystemTime::now(), newer_tag) {
+        eprintln_clean!("{line}");
     }
-    let exe = std::env::current_exe()?.canonicalize()?;
-    replace_file(&work.join(&name).join("dclean"), &exe)
 }
 
-/// Checks the file against the first word of a `sha256sum` line.
-fn verify_sha256(file: &Path, sums: &str) -> Result<()> {
-    let expected = sums
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| anyhow!("the .sha256 file is empty"))?;
-    let actual = sha256_hex(&fs::read(file)?);
-    if !actual.eq_ignore_ascii_case(expected) {
-        bail!(
-            "the SHA-256 sum of {} does not match: {actual}, expected {expected}",
-            file.display()
-        );
+/// The notice, or `None` when the last check is recent, when no newer release exists, or when
+/// the check fails: a failed check must not get in the way of the command.
+fn notice_line(
+    stamp: &Path,
+    now: SystemTime,
+    check: impl FnOnce() -> Result<Option<String>, AppError>,
+) -> Option<String> {
+    let now = now.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let last = fs::read_to_string(stamp)
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok());
+    if last.is_some_and(|last| now.saturating_sub(last) < NOTICE_EVERY.as_secs()) {
+        return None;
     }
-    Ok(())
-}
-
-fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// Copies `new` next to `target`, then renames it over `target`: the rename is atomic, and a
-/// running binary keeps its old inode.
-fn replace_file(new: &Path, target: &Path) -> Result<()> {
-    let dir = target
-        .parent()
-        .ok_or_else(|| anyhow!("{} has no folder", target.display()))?;
-    let staged = dir.join(format!(".dclean-update-{}", process::id()));
-    fs::copy(new, &staged).with_context(|| format!("cannot write in {}", dir.display()))?;
-    let result = fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
-        .and_then(|()| fs::rename(&staged, target));
-    if let Err(e) = result {
-        let _ = fs::remove_file(&staged);
-        return Err(e).with_context(|| format!("cannot replace {}", target.display()));
+    // Written before the check, so a failed check also waits a day.
+    if let Err(e) = fs::write(stamp, now.to_string()) {
+        eprintln_clean!("dclean: cannot write {}: {e}", stamp.display());
+        return None;
     }
-    Ok(())
+    let tag = check().ok()??;
+    let version = tag_version(&tag).ok()?;
+    Some(format!("dclean {version} is available. Run dclean update."))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("dclean-update-test-{name}-{}", process::id()));
+    fn stamp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dclean-update-notice-{name}-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir
+        dir.join(NOTICE_STAMP)
     }
 
     #[test]
-    fn update_reads_the_tag_of_the_redirect() {
-        let tag =
-            tag_from_location("https://github.com/d0whc3r/dclean/releases/tag/v1.2.3").unwrap();
-        assert_eq!(tag, "v1.2.3");
-        assert!(tag_from_location("https://github.com/d0whc3r/dclean/releases").is_err());
-        assert!(tag_from_location("https://github.com/x/y/releases/tag/1.2.3").is_err());
-        assert!(tag_from_location("https://github.com/x/y/releases/tag/vnext").is_err());
-    }
-
-    #[test]
-    fn update_only_counts_a_higher_version_as_newer() {
-        let current = Version::parse("0.2.0").unwrap();
-        assert!(tag_version("v0.10.0").unwrap() > current);
-        assert!(tag_version("v0.2.0").unwrap() <= current);
-        assert!(tag_version("v0.1.9").unwrap() <= current);
-    }
-
-    #[test]
-    fn update_refuses_an_archive_with_a_wrong_sum() {
-        let dir = temp_dir("sum");
-        let file = dir.join("a.tar.gz");
-        fs::write(&file, b"dclean").unwrap();
+    fn update_notice_checks_at_most_once_a_day() {
+        let file = stamp("daily");
+        let start = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let checks = Cell::new(0);
+        let check = || {
+            checks.set(checks.get() + 1);
+            Ok(Some("v99.0.0".to_owned()))
+        };
         assert_eq!(
-            sha256_hex(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            notice_line(&file, start, check).as_deref(),
+            Some("dclean 99.0.0 is available. Run dclean update.")
         );
-        let real = sha256_hex(b"dclean");
-        let wrong = sha256_hex(b"other");
-        assert!(verify_sha256(&file, &format!("{real}  a.tar.gz\n")).is_ok());
-        assert!(verify_sha256(&file, &format!("{wrong}  a.tar.gz\n")).is_err());
-        assert!(verify_sha256(&file, "").is_err());
-        fs::remove_dir_all(&dir).unwrap();
+        let hour_later = start + Duration::from_secs(3600);
+        assert_eq!(notice_line(&file, hour_later, check), None);
+        assert_eq!(checks.get(), 1);
+        let day_later = start + NOTICE_EVERY;
+        assert!(notice_line(&file, day_later, check).is_some());
+        assert_eq!(checks.get(), 2);
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
-    fn update_replaces_the_target_with_an_executable_copy() {
-        let dir = temp_dir("replace");
-        let (new, target) = (dir.join("new"), dir.join("dclean"));
-        fs::write(&new, b"v2").unwrap();
-        fs::write(&target, b"v1").unwrap();
-        replace_file(&new, &target).unwrap();
-        assert_eq!(fs::read(&target).unwrap(), b"v2");
-        assert_eq!(
-            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
-            0o755
-        );
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        fs::remove_dir_all(&dir).unwrap();
+    fn update_notice_prints_nothing_for_a_failed_check_or_no_release() {
+        let file = stamp("failed");
+        let start = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let failed = || Err(AppError::new("offline"));
+        assert_eq!(notice_line(&file, start, failed), None);
+        let later = start + NOTICE_EVERY;
+        assert_eq!(notice_line(&file, later, || Ok(None)), None);
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 }

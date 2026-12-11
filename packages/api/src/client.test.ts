@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { ReadyUpdate } from './update.ts'
+
 async function freshClient() {
   vi.resetModules()
   const module = await import('./client.ts')
@@ -152,30 +154,79 @@ describe('the browser download of the rules', () => {
   })
 })
 
-describe('checkUpdate', () => {
+function stubEventSource() {
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      addEventListener() {}
+      removeEventListener() {}
+    },
+  )
+}
+
+function mockConfig(auto: boolean) {
+  vi.doMock('@tauri-apps/api/core', () => ({
+    invoke: vi.fn().mockResolvedValue({ dir: '/c', config: { update: { auto } } }),
+  }))
+}
+
+describe('whenUpdateReady', () => {
   afterEach(() => {
     vi.doUnmock('@tauri-apps/plugin-updater')
+    vi.doUnmock('@tauri-apps/api/core')
+    vi.unstubAllGlobals()
     Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
   })
 
-  it('finds no update under dclean web, without a call to the updater', async () => {
+  it('under dclean web, takes the version that the server installed, without the updater', async () => {
     const check = vi.fn()
     vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
+    stubEventSource()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse('9.9.9')))
     vi.resetModules()
-    const { checkUpdate } = await import('./update.ts')
+    const { whenUpdateReady } = await import('./update.ts')
+    const onReady = vi.fn<(update: ReadyUpdate) => void>()
 
-    await expect(checkUpdate()).resolves.toBeNull()
+    await whenUpdateReady(onReady)
+
+    expect(onReady).toHaveBeenCalledOnce()
+    expect(onReady.mock.calls[0]?.[0]).toMatchObject({ version: '9.9.9' })
     expect(check).not.toHaveBeenCalled()
   })
 
-  it('returns the version of the update in the desktop app', async () => {
+  it('in the desktop app, offers the update only after its install ends', async () => {
     Reflect.set(window, '__TAURI_INTERNALS__', {})
+    const order: string[] = []
+    const onReady = vi.fn<(update: ReadyUpdate) => void>(() => {
+      order.push('ready')
+    })
+    const downloadAndInstall = vi.fn(() => {
+      order.push('installed')
+      return Promise.resolve()
+    })
+    mockConfig(true)
     vi.doMock('@tauri-apps/plugin-updater', () => ({
-      check: vi.fn().mockResolvedValue({ version: '0.2.0', downloadAndInstall: vi.fn() }),
+      check: vi.fn().mockResolvedValue({ version: '0.2.0', downloadAndInstall }),
     }))
     vi.resetModules()
-    const { checkUpdate } = await import('./update.ts')
+    const { whenUpdateReady } = await import('./update.ts')
 
-    await expect(checkUpdate()).resolves.toMatchObject({ version: '0.2.0' })
+    await whenUpdateReady(onReady)
+
+    expect(order).toEqual(['installed', 'ready'])
+    expect(onReady.mock.calls[0]?.[0]).toMatchObject({ version: '0.2.0' })
+  })
+
+  it('in the desktop app, does not check when [update] auto is off', async () => {
+    Reflect.set(window, '__TAURI_INTERNALS__', {})
+    const check = vi.fn()
+    mockConfig(false)
+    vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
+    vi.resetModules()
+    const { whenUpdateReady } = await import('./update.ts')
+
+    await whenUpdateReady(vi.fn<(update: ReadyUpdate) => void>())
+
+    expect(check).not.toHaveBeenCalled()
   })
 })

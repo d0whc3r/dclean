@@ -60,7 +60,16 @@ name = "Node.js"
 ecosystem = "js"
 safety = "safe"
 markers = ["package.json"]
-dirs = ["node_modules", ".next", ".svelte-kit"]
+dirs = [
+  "node_modules",
+  ".angular",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  ".parcel-cache",
+  ".expo",
+  ".svelte-kit",
+]
 restore = "Your package manager installs it again from the lockfile."
 ```
 
@@ -88,5 +97,7 @@ Load the exported file through `[rules] files` in `config.toml`:
 [rules]
 files = ["~/team/team-rules.toml"]
 ```
+
+A rule of `[rules] files` stays off until you switch it on in the **Rules** tab or with `dclean rules enable <id>`. This adds its id to `[rules] approved`. Its id must differ from the id of every built-in rule and every earlier rule.
 
 A rule with a `clean_cmd` loads only from `rules.d`, so the UI warns when you export one. Put that rule in `rules.d` instead.

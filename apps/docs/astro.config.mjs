@@ -28,7 +28,12 @@ export default defineConfig({
       ],
       social: [{ icon: 'github', label: 'GitHub', href: repo }],
       editLink: { baseUrl: `${repo}/edit/main/apps/docs/` },
-      customCss: ['./src/styles/theme.css'],
+      customCss: [
+        '@fontsource/host-grotesk/latin-400.css',
+        '@fontsource/host-grotesk/latin-500.css',
+        '@fontsource/atkinson-hyperlegible-mono/latin-400.css',
+        './src/styles/theme.css',
+      ],
       lastUpdated: true,
       plugins: [
         starlightLinksValidator({

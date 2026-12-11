@@ -7,6 +7,39 @@ sidebar:
 
 `dclean tui` opens the dclean UI in your terminal. It has the tabs of the [desktop app](/dclean/guides/desktop/) and a jobs panel. Use it over SSH or on a machine without a desktop.
 
+```text
+ dclean [1 Overview] 2 Explorer  3 Cleanup  4 Caches  5 Rules  6 History  7 Apps  8 MCP  9 Worktrees
++ Overview --------------------------------------------------------------------------------------------------+
+|Root:        /home/u                                                                                        |
+|Scanned:     20.0 GiB in 120000 entries (1.5 s), 3 unreadable                                               |
+|Reclaimable: 13.0 GiB                                                                                       |
+|Cleanable:   10.0 GiB in 2 candidates                                                                       |
+|Tool caches: 1.0 GiB in 1 caches                                                                            |
+|Trash:       2.0 GiB in 7 items, E empties it                                                               |
+|Disk:        [#         ] 17% used, 412.0 GiB free of 500.0 GiB                                             |
+|In progress: | reclaiming 2.0 GiB (1 job)                                                                   |
+|Freed:       0 B this session; 2.1 GiB in Trash (pending empty)                                             |
+|                                                                                                            |
+|By ecosystem (Enter opens Cleanup):                                                                         |
+|  Cargo      [################]    8.0 GiB                                                                  |
+|  Node.js    [####            ]    2.0 GiB                                                                  |
+|  Gradle     [#               ]    1.0 GiB                                                                  |
+|                                                                                                            |
+|Largest candidates:                                                                                         |
+|     8.0 GiB  Cargo      /home/u/code/dclean/target                                                         |
+|     2.0 GiB  Node.js    /home/u/code/web/node_modules                                                      |
+|                                                                                                            |
+|                                                                                                            |
+|                                                                                                            |
+|                                                                                                            |
++------------------------------------------------------------------------------------------------------------+
++ Jobs (J) --------------------------------------------------------------------------------------------------+
+|trash   /home/u/code/web/node_modules  ok, 2.1 GiB freed                                                    |
+|trash   /home/u/code/web/node_modules  queued                                                               |
++------------------------------------------------------------------------------------------------------------+
+ j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit  [#       ] / 412.0 GiB free, 17% used
+```
+
 ## Start the terminal UI
 
 ```sh
@@ -15,6 +48,10 @@ dclean tui ~/projects
 ```
 
 The UI scans the folder first. Without a folder, it scans [the start folder](/dclean/reference/config/#scan). Press `q` to quit.
+
+## Update the terminal UI
+
+At start, `dclean tui` checks the latest GitHub release. When a newer version exists, it downloads the CLI in the background and replaces its binary. The footer then shows `dclean X is ready: press U to restart`. Press `U` to restore the terminal and start the new version with the same arguments. While a scan or a cleanup job runs, `U` does not restart, and the footer says why. To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update).
 
 ## Options
 
@@ -25,22 +62,25 @@ The UI scans the folder first. Without a folder, it scans [the start folder](/dc
 
 ## Tabs
 
-| Key | Tab      | What it shows                                                                |
-| --- | -------- | ---------------------------------------------------------------------------- |
-| `1` | Overview | The totals, the disk, the space freed, the ecosystems, and the advice.       |
-| `2` | Explorer | The folders of the scan, largest first, with a size bar for each folder.     |
-| `3` | Cleanup  | The build artifacts that you can clean.                                      |
-| `4` | Caches   | The global caches of your tools. The UI measures them when you open the tab. |
-| `5` | Rules    | The cleanup rules. Press `space` to switch a rule on or off.                 |
-| `6` | History  | The cleanups of the app, the CLI, and the MCP server, newest first.          |
-| `7` | Apps     | The installed apps with their size, leftovers, total, scope, and kind.       |
-| `8` | MCP      | The MCP settings, the calls of AI clients by tool and day, and recent calls. |
+| Key | Tab | What it shows |
+| --- | --- | --- |
+| `1` | Overview | The totals, the disk, the space freed, the ecosystems, and the advice. |
+| `2` | Explorer | The folders of the scan, largest first, with a size bar for each folder. |
+| `3` | Cleanup | The build artifacts that you can clean. |
+| `4` | Caches | The global caches of your tools. The UI measures them when you open the tab. |
+| `5` | Rules | The cleanup rules. Press `space` to switch a rule on or off. |
+| `6` | History | The cleanups of the app, the CLI, and the MCP server, newest first. |
+| `7` | Apps | The installed apps with their size, leftovers, total, scope, and kind. |
+| `8` | MCP | The MCP settings, the calls of AI clients by tool and day, and recent calls. |
+| `9` | Worktrees | The linked Git worktrees of the scan, with the size, state, and branch of each. Press `P` to read their pull requests with `gh`. |
 
 In the Overview, `j` and `k` select an ecosystem or a recommendation. `Enter` opens Cleanup filtered to the ecosystem or to the project, or Rules filtered to the failing rule.
 
 The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel, and press `c` to cancel the selected job.
 
 ## Keys
+
+[Terminal UI keys](/dclean/reference/tui-keys/) lists every key, for all tabs and for each tab.
 
 | Key              | Action                                            |
 | ---------------- | ------------------------------------------------- |
@@ -52,6 +92,9 @@ The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel,
 | `d`              | Move the marked candidates to the Trash.          |
 | `D`              | Delete the marked candidates permanently.         |
 | `x`              | Run the clean command of the rule.                |
+| `g`              | In Cleanup, group by project, ecosystem, or rule. |
+| `i`, `p`         | Ignore or protect the marked candidates.          |
+| `E`              | Empty the Trash.                                  |
 | `/`              | Filter the list. `eco:js` keeps one ecosystem.    |
 | `s`              | Sort by size or by name.                          |
 | `r`              | Scan again.                                       |

@@ -77,6 +77,12 @@ An external rule file is one `*.toml` file in the [rule format](/dclean/referenc
 | `allow_trash` | boolean | `false` | Lets an AI client move candidates to the Trash. It can never delete permanently. |
 | `gui_link` | boolean | `true` | Lets an AI client see and drive the open desktop app or web UI. |
 
+## `[update]`
+
+| Key | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `auto` | boolean | `true` | Checks GitHub for a newer release. The desktop app, `dclean web`, and `dclean tui` install it in the background and offer a restart. The other commands print a notice on stderr, at most once a day; the time of the last check is in `update-check` in the config folder. `dclean update` works also when this is `false`. |
+
 ## `[[alerts]]`
 
 An alert rule reports growth between two scans of a folder. An alert never cleans, and there are no alerts until you add a rule. Each `[[alerts]]` table is one rule.
@@ -126,6 +132,9 @@ approved = []
 enabled = false
 allow_trash = false
 gui_link = true
+
+[update]
+auto = true
 ```
 
 The source of this file is `crates/core/src/config.example.toml`.

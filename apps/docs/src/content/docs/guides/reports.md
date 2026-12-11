@@ -24,7 +24,7 @@ dclean schedule add projects ~/projects --every daily --at 09:00
 dclean schedule add home ~ --every weekly
 ```
 
-- A name has 1 to 32 characters: `a` to `z`, `0` to `9`, and `-`.
+- A name has 1 to 32 characters: `a` to `z`, `0` to `9`, and `-`. It starts with a letter or a digit.
 - `--at` is the local time of the run. The default is 09:00. A weekly schedule runs on Monday.
 - On macOS, dclean writes `~/Library/LaunchAgents/dev.d0whc3r.dclean.report.NAME.plist` and loads it with `launchctl bootstrap`. On Linux, it writes the systemd user units `dclean-report-NAME.service` and `dclean-report-NAME.timer` in `~/.config/systemd/user` and enables the timer.
 - The unit runs only `dclean schedule run NAME` as your user, with a low priority. dclean refuses to add or run a schedule as root.

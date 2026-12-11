@@ -51,7 +51,7 @@ use serde::Serialize;
 
 /// Find and clean developer caches and build artifacts.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, after_help = format!("Docs: {}", dclean_app::DOCS_URL))]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -517,7 +517,17 @@ fn main() -> ExitCode {
     // ponytail: a path named `--json` (given after `--`) also makes the error JSON; read the
     // parsed flag of each command if that matters.
     let json = std::env::args().any(|a| a == "--json");
-    let Err(e) = run(Cli::parse()) else {
+    let cli = Cli::parse();
+    let notice = !json && wants_update_notice(&cli.command);
+    let result = run(cli);
+    if notice {
+        // A config that does not load already failed the command with its reason.
+        let dir = config_dir();
+        if let Ok(config) = Config::load_from(&dir) {
+            update::notice(&config, &dir);
+        }
+    }
+    let Err(e) = result else {
         return ExitCode::SUCCESS;
     };
     // docs/api.md: a run prints at most one JSON document and nothing on stderr.
@@ -529,6 +539,21 @@ fn main() -> ExitCode {
         eprintln_clean!("Error: {e:?}");
     }
     ExitCode::FAILURE
+}
+
+/// A short command that may end with the notice of a newer release. The long-running ones
+/// update themselves or speak a protocol on stdout and stderr.
+fn wants_update_notice(command: &Command) -> bool {
+    !matches!(
+        command,
+        Command::Update(_)
+            | Command::Web { .. }
+            | Command::Tui { .. }
+            | Command::Mcp { .. }
+            | Command::Completions { .. }
+            | Command::Man { .. }
+            | Command::Scan { stream: true, .. }
+    )
 }
 
 fn run(cli: Cli) -> Result<()> {
@@ -1221,6 +1246,16 @@ fn format_df_report(report: &DfReport) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_names_the_docs() {
+        let help = Cli::command().render_help().to_string();
+        assert!(
+            help.trim_end()
+                .ends_with(&format!("Docs: {}", dclean_app::DOCS_URL)),
+            "{help}"
+        );
+    }
 
     #[test]
     fn rules_report_only_cli_skips_a_report_only_match_with_the_reason() {

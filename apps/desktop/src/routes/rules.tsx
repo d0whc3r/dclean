@@ -10,6 +10,7 @@ export const Route = createFileRoute('/rules')({
       id: 'rules',
       label: 'Rules',
       order: 6,
+      docs: 'guides/rules/',
       count: rulesQuery,
     },
   },

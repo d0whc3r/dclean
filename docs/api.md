@@ -173,6 +173,7 @@ Each event is one JSON object `{ type, data }`: `type` is the kind of the event,
 | `apps_started` | `string[]` | When `start_apps` starts, with the app folders that it reads. |
 | `apps_found` | `AppsFound { apps: InstalledApp[], sizes: AppSize[] }` | Once per run, before any `apps_progress`: the installed apps by name, and the sizes kept from an earlier run. |
 | `apps_progress` | `AppsProgress { done: number, total: number, current: string, size: AppSize }` | Each time an app without a kept size is measured. `done` counts the apps with a size so far of `total`, the kept sizes included, and `current` is the name of the app of `size`. |
+| `update_ready` | `string` | `dclean web` only: when the automatic update replaced the binary with this version. `restart_for_update` starts it. |
 | `apps_ended` | `AppsEnded { apps: number, partial: number, unreadable: AppsUnreadable[], duration_ms: number }` | Once when the run ends. `partial` counts the apps whose size has `partial`. `unreadable` lists each folder that makes the size of two or more apps incomplete, once, as `AppsUnreadable { path, reason: 'denied' \| 'missing' \| 'error', apps: number }`, the most apps first. A run that a newer run replaced sends no event after the replacement. |
 
 Tauri: `listen('app_event', ...)`. HTTP: `GET /api/events` (SSE), one unnamed message per event, with `data: <json>`. `client.ts` delivers each event to the listeners of its `type`.
@@ -256,6 +257,9 @@ Sizes are bytes as `number` (safe up to 2^53).
 - The URL carries a random session token: `http://127.0.0.1:PORT/?token=T`. The UI keeps it in `sessionStorage` and sends it as `Authorization: Bearer T`; the SSE URL takes it as `?token=T`. A request without the right token gets 401. The server also refuses a `Host` header that is not `127.0.0.1:PORT` or `localhost:PORT` (protection against DNS rebinding).
 - A request body has the default limit of 2 MiB. Only `open_scan_export` takes a body of up to 512 MiB, twice `MAX_EXPORT_BYTES`, because a scan export comes as an escaped JSON string; that route parses `{ text }` without an intermediate JSON value.
 - The server serves the built UI (`apps/desktop/dist`, embedded in the binary at build time) at `/`.
+- With `[update] auto = true`, the server checks the latest GitHub release at start, downloads a newer CLI in the background, replaces its binary, and sends `update_ready`. Two commands exist only on HTTP; the desktop app updates through the Tauri updater instead:
+  - `update_status` takes no arguments and returns `string | null`: the version that waits for a restart.
+  - `restart_for_update` takes no arguments and returns `null`. After the answer, the server replaces its process with the new binary, with the same arguments, and passes the port and the token in `DCLEAN_WEB_SESSION`, so the open page keeps working. It answers 409 when no update waits, and while a scan or a cleanup job runs. The UI polls `update_status` until the new process answers `null`, then reloads.
 
 ## MCP link
 

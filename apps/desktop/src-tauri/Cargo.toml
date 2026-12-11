@@ -4,6 +4,7 @@ description = "Desktop app of dclean: finds and cleans developer caches and buil
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 # cargo-machete cannot see the use of serde_json inside the `generate_context!` expansion.

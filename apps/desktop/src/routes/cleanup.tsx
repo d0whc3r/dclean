@@ -11,6 +11,7 @@ export const Route = createFileRoute('/cleanup')({
       id: 'cleanup',
       label: 'Cleanup',
       order: 3,
+      docs: 'getting-started/first-cleanup/',
       count: candidatesQuery,
       guiLink: cleanupGuiLink,
     },

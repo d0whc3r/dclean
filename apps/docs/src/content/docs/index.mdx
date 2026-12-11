@@ -3,36 +3,113 @@ title: dclean
 description: Find and clean developer caches and build artifacts on macOS and Linux.
 template: splash
 hero:
-  tagline: Get disk space back from build artifacts and tool caches, and keep every project safe.
+  title: Get your disk space back
+  tagline: dclean finds the build artifacts and tool caches of your projects, explains why each one exists, and moves them to the Trash with care.
   image:
     file: ../../assets/logo-light.svg
   actions:
     - text: Get started
       link: /dclean/getting-started/install/
       icon: right-arrow
+    - text: How it works
+      link: /dclean/concepts/how-it-works/
+      icon: open-book
+      variant: secondary
     - text: GitHub
       link: https://github.com/d0whc3r/dclean
       icon: github
       variant: minimal
 ---
 
-import { Card, CardGrid, Code, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components'
+import { Card, CardGrid, Code, LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components'
+import { Image } from 'astro:assets'
 
-import RulesTable from '../../components/RulesTable.astro'
+import overviewDark from '../../assets/screenshots/overview-dark.png'
+import overviewLight from '../../assets/screenshots/overview-light.png'
 
 <Code
   lang="sh"
   code="curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh"
-  title="Install the CLI"
+  title="Install the CLI on macOS or Linux"
 />
 
-The screenshots show the dark theme. The UI also has a light theme.
+<figure class="app-shot">
+  <Image
+    src={overviewDark}
+    class="light:sl-hidden"
+    alt="The Overview tab of dclean, with the space you can get back and the largest items"
+  />
+  <Image
+    src={overviewLight}
+    class="dark:sl-hidden"
+    alt="The Overview tab of dclean, with the space you can get back and the largest items"
+  />
+</figure>
+
+## How it works
+
+<p class="lead">
+  dclean reads your folders, proves why each artifact exists, and cleans only what you pick.
+</p>
+
+<Steps>
+
+1. **Scan.** A parallel scan measures each folder of your projects, like ncdu. It does not follow symlinks and does not cross mount points.
+
+2. **Match the rules.** A project rule finds an artifact folder next to its marker file, such as `target/` next to `Cargo.toml`. A global rule finds a cache of a tool, such as the npm cache.
+
+3. **Review.** Each candidate shows its size, its age, its rule, and a safety level: safe, caution, or dangerous. dclean skips a folder that Git tracks or that a build uses now.
+
+4. **Clean.** dclean moves the folders that you pick to the Trash, or runs the official clean command of the tool, such as `cargo clean`.
+
+5. **Track.** The history records each cleanup, and the Analysis tab shows what you freed and where the space grows.
+
+</Steps>
+
+<LinkCard title="Read how dclean works" href="/dclean/concepts/how-it-works/" />
+
+## Pick your interface
+
+<p class="lead">
+  The CLI, the terminal UI, the web UI, and the desktop app use the same core and the same rules.
+</p>
+
+<CardGrid>
+  <LinkCard
+    title="Desktop app"
+    description="The full UI as a native app for macOS and Linux, with automatic updates."
+    href="/dclean/guides/desktop/"
+  />
+  <LinkCard
+    title="Web UI"
+    description="The same UI in your browser with dclean web, on 127.0.0.1 only."
+    href="/dclean/guides/web-ui/"
+  />
+  <LinkCard
+    title="Terminal UI"
+    description="Every tab in your terminal with dclean tui, also over SSH."
+    href="/dclean/guides/tui/"
+  />
+  <LinkCard
+    title="CLI"
+    description="Scan, clean, and report from scripts, with JSON output."
+    href="/dclean/guides/cli/"
+  />
+  <LinkCard
+    title="MCP server"
+    description="Let an AI client read scans, propose rules, and drive the open UI."
+    href="/dclean/guides/mcp/"
+  />
+  <LinkCard
+    title="Your own rules"
+    description="Add a rule for a tool in a TOML file, and share it with your team."
+    href="/dclean/guides/custom-rules/"
+  />
+</CardGrid>
+
+## A tour of the app
 
 <Tabs>
-  <TabItem label="Overview">
-    ![The Overview tab: the space you can get back, the disk, the safety levels, and the largest
-    items](../../assets/screenshots/overview-dark.png)
-  </TabItem>
   <TabItem label="Explorer">
     ![The Explorer tab: a treemap of the scanned folder, colored by the share that you can
     clean](../../assets/screenshots/explorer-dark.png)
@@ -45,13 +122,25 @@ The screenshots show the dark theme. The UI also has a light theme.
     ![The Tool caches tab: the global caches of package managers and build
     tools](../../assets/screenshots/caches-dark.png)
   </TabItem>
+  <TabItem label="Rules">
+    ![The Rules tab: the built-in and custom rules, and the rules that this machine
+    matched](../../assets/screenshots/rules-dark.png)
+  </TabItem>
+  <TabItem label="Analysis">
+    ![The Analysis tab: the space you can free now, what you freed, and the largest
+    rules](../../assets/screenshots/analysis-dark.png)
+  </TabItem>
+  <TabItem label="Apps">
+    ![The Apps tab: the installed apps with their sizes and
+    leftovers](../../assets/screenshots/apps-dark.png)
+  </TabItem>
 </Tabs>
 
 ## What dclean does
 
 <CardGrid>
   <Card title="Shows where the space goes" icon="magnifier">
-    A parallel scan measures each folder, like ncdu. A visual explorer shows the result.
+    A parallel scan measures each folder. The Explorer shows the result as a treemap.
   </Card>
   <Card title="Knows why a folder exists" icon="approve-check">
     A rule proves each match with a marker file, such as `Cargo.toml` next to `target/`.
@@ -64,56 +153,19 @@ The screenshots show the dark theme. The UI also has a light theme.
   </Card>
 </CardGrid>
 
-## Four ways to use dclean
-
-<Tabs>
-  <TabItem label="CLI">
-    The `dclean` command scans a folder and lists the biggest entries and the cleanable artifacts.
-
-    ```sh
-    dclean scan ~/projects
-    ```
-
-    Read the [CLI guide](/dclean/guides/cli/).
-
-  </TabItem>
-  <TabItem label="Desktop app">
-    The desktop app shows an overview, a folder explorer, the cleanup list, the tool caches, the rules, and the history.
-
-    Read the [desktop app guide](/dclean/guides/desktop/).
-
-  </TabItem>
-  <TabItem label="Web UI">
-    `dclean web` serves the same UI in your browser, on `127.0.0.1` only.
-
-    ```sh
-    dclean web
-    ```
-
-    Read the [web UI guide](/dclean/guides/web-ui/).
-
-  </TabItem>
-  <TabItem label="MCP server">
-    `dclean mcp` lets an AI client read scans, propose rules, and drive the open UI.
-
-    ```sh
-    claude mcp add dclean -- dclean mcp
-    ```
-
-    Read the [MCP guide](/dclean/guides/mcp/).
-
-  </TabItem>
-</Tabs>
-
 ## What it cleans
 
-Project rules find an artifact folder next to a marker file.
+<CardGrid>
+  <Card title="Build artifacts" icon="seti:folder">
+    `target/` of Cargo, `node_modules/` and `.next/` of Node.js, `build/` of Gradle, `.venv/` of
+    Python, and more. Each one sits next to its marker file.
+  </Card>
+  <Card title="Tool caches" icon="seti:config">
+    The caches of npm, pnpm, Gradle, pip, uv, Go, Homebrew, and more, in your home folder.
+  </Card>
+</CardGrid>
 
-<RulesTable kind="project" />
-
-Global rules find the caches of your tools in your home folder.
-
-<RulesTable kind="cache" />
+<LinkCard title="See every built-in rule" href="/dclean/reference/rules/" />
 
 ## Safety model
 

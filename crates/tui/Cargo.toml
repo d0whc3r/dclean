@@ -3,6 +3,7 @@ name = "dclean-tui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 [dependencies]

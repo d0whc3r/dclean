@@ -50,6 +50,7 @@ mod scan_tests;
 mod text;
 mod trash;
 mod types;
+pub mod update;
 mod worktrees;
 
 use std::collections::{BTreeMap, HashMap};
@@ -89,6 +90,9 @@ pub use scan_roots::ScanRoot;
 pub use text::{clean_line, clean_text};
 pub use types::*;
 
+/// The docs site, which the CLI help, the TUI help, and the UI link to.
+pub const DOCS_URL: &str = "https://d0whc3r.github.io/dclean/";
+
 /// Receives the events of the app. Called from the scan thread.
 pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 
@@ -127,6 +131,8 @@ struct Inner {
     /// Held by the work of a scan, so a scan that replaces another one waits until the cancel
     /// stops the other one.
     scan_work: Mutex<()>,
+    /// The release that replaced the binary of this process and waits for a restart.
+    update: Mutex<Option<update::Installed>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -507,6 +513,7 @@ impl App {
             mounts: Mutex::default(),
             trash: Mutex::default(),
             scan_work: Mutex::default(),
+            update: Mutex::default(),
         }))
     }
 

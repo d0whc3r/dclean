@@ -351,6 +351,7 @@ export type Config = {
 	ignored?: string[],
 	rules?: RulesConfig,
 	mcp?: McpConfig,
+	update?: UpdateConfig,
 	/**  Growth alerts, checked against the scan history. Read-only: an alert never cleans. */
 	alerts?: AlertRule[],
 };
@@ -553,7 +554,9 @@ export type Event = { type: "scan_progress"; data: ScanProgress } |
 /**  An app without a kept size is measured. */
 { type: "apps_progress"; data: AppsProgress } | 
 /**  The run of `start_apps` ended. */
-{ type: "apps_ended"; data: AppsEnded };
+{ type: "apps_ended"; data: AppsEnded } | 
+/**  A newer release replaced the binary of `dclean web` or the TUI: a restart starts it. */
+{ type: "update_ready"; data: string };
 
 export type ExcludeKind = "protect" | "ignore";
 
@@ -1555,6 +1558,15 @@ export type UnreadableReason =
 "denied" | 
 /**  The entry went away during the scan. */
 "missing" | "error";
+
+/**  The automatic update from the latest GitHub release. */
+export type UpdateConfig = {
+	/**
+	 *  Checks for a newer release: the desktop app, `dclean web`, and the TUI install it and
+	 *  offer a restart; the other commands print a notice.
+	 */
+	auto?: boolean,
+};
 
 /**  A linked worktree of a main repository, with its state and the evidence of the state. */
 export type Worktree = {

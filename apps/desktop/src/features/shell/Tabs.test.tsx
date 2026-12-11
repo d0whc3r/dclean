@@ -30,12 +30,16 @@ it('keeps a tab current while its page changes the URL search', async () => {
     createRoute({
       getParentRoute: () => rootRoute,
       path: '/',
-      staticData: { section: { id: 'overview', label: 'Overview', order: 1 } },
+      staticData: {
+        section: { id: 'overview', label: 'Overview', order: 1, docs: 'guides/desktop/' },
+      },
     }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: '/explorer',
-      staticData: { section: { id: 'explorer', label: 'Explorer', order: 2 } },
+      staticData: {
+        section: { id: 'explorer', label: 'Explorer', order: 2, docs: 'guides/desktop/' },
+      },
       validateSearch: (search: Record<string, unknown>) => ({
         path: typeof search.path === 'string' ? search.path : '',
       }),

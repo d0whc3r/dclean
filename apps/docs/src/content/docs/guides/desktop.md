@@ -7,9 +7,13 @@ sidebar:
 
 The desktop app is a Tauri app with the dclean UI. The [web UI](/dclean/guides/web-ui/) is the same UI in a browser.
 
+![The Overview tab, with the total size, the cleanable size, and the space for each ecosystem](../../../assets/screenshots/overview-dark.png)
+
+![The Explorer tab, with the folder tree, the treemap, and the findings of each folder](../../../assets/screenshots/explorer-dark.png)
+
 ## Update the app
 
-At start, the app checks the latest GitHub release. When a newer version exists, a toast shows **Install and restart**. The update is signed, and the app refuses an update whose signature does not match. The macOS app and the AppImage update this way; the `.deb` does not.
+At start, the app checks the latest GitHub release. When a newer version exists, the app downloads and installs it in the background, and then a toast shows **dclean X is ready.** with **Restart**. **Restart** starts the new version. The update is signed, and the app refuses an update whose signature does not match. The macOS app and the AppImage update this way; the `.deb` does not. To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update).
 
 ## Start a scan
 
@@ -27,7 +31,7 @@ The UI follows the light or dark theme of the system. To pick another theme, use
 | Explorer | The folder tree of the scan, largest first, with a treemap, the findings of each folder, and a details panel. |
 | Cleanup | The cleanable artifacts of the scan, with filters and an inspector. |
 | Tool caches | The global caches of your tools that exist on this machine. |
-| Apps | The installed apps with their size, leftovers, total, scope, and kind, and the uninstall plan of each app: the app and its leftovers. System apps are hidden until you select the System chip, and dclean never removes them. |
+| Apps | The installed apps with their size, leftovers, total, scope, and kind, and the uninstall plan of each app: the app and its leftovers. System apps are hidden until you select **System (protected)** in the Scope filter, and dclean never removes them. |
 | Duplicates | The groups of files with the same content, so that you can move copies to the Trash. |
 | Analysis | The space freed by day, ecosystem, and project, the regrowth, the stale projects, the failing rules, and the recommendations, from the history of the cleanups. |
 | Protected | The protected and ignored paths. Read [Protect and ignore folders](/dclean/guides/protect-and-ignore/). |

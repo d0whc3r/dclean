@@ -41,8 +41,8 @@ pub use clean::{
     match_candidates, measure_candidates, move_to_trash, project_candidates, run_clean_cmd,
 };
 pub use config::{
-    AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, config_dir,
-    init as init_config,
+    AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, UpdateConfig,
+    config_dir, init as init_config,
 };
 pub use containers::{
     ContainerEngine, EngineClis, EngineState, StorageCategory, StorageKind, engine_candidates,

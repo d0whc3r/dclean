@@ -37,6 +37,7 @@ build-docs: ## Build the docs site into apps/docs/dist; a broken link fails the 
 screenshots: build-web ## Write the docs screenshots: build dclean, then run Playwright on a fixture tree
 	cargo build --locked --release -p dclean
 	pnpm --filter @dclean/docs screenshots
+	DCLEAN_DOCS_TUI=$(CURDIR)/apps/docs/src/assets/screenshots/tui.txt cargo test --locked -p dclean-tui docs_capture
 
 docs-cli: ## Write the CLI reference page of the docs site from the clap help
 	apps/docs/scripts/cli-reference.sh

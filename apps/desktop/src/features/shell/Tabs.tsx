@@ -3,13 +3,13 @@ import { buttonVariants } from '@dclean/ui/components/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@dclean/ui/components/popover'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useRouter } from '@tanstack/react-router'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, CircleHelp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { formatCount } from '@/lib/format'
 import { useWidthStep } from '@/lib/width-step'
 
-import { sectionsOf, type Section, type SectionRoute } from './sections'
+import { DOCS_URL, sectionsOf, type Section, type SectionRoute } from './sections'
 
 const TAB =
   'inline-flex items-center gap-2 -mb-px whitespace-nowrap border-b-2 border-transparent p-3 compact:px-2 text-muted-foreground no-underline transition-colors duration-[120ms] hover:text-foreground rounded-t-md aria-[current=page]:border-primary aria-[current=page]:bg-background aria-[current=page]:font-semibold aria-[current=page]:text-foreground'
@@ -66,6 +66,27 @@ function SectionsMenu({ sections }: { sections: SectionRoute[] }) {
   )
 }
 
+/** The link to the guide of the current tab on the docs site. */
+function GuideLink({ sections }: { sections: SectionRoute[] }) {
+  const pathname = useLocation({ select: (location) => location.pathname })
+  const current = sections.find((section) => section.path === pathname)
+  if (current === undefined) {
+    return null
+  }
+  return (
+    <a
+      href={`${DOCS_URL}${current.docs}`}
+      target="_blank"
+      rel="noreferrer"
+      className={`${TAB} ms-auto`}
+    >
+      <CircleHelp aria-hidden="true" className="size-4" />
+      <span className="compact:sr-only">Guide</span>
+      <span className="sr-only"> for {current.label}</span>
+    </a>
+  )
+}
+
 /** The tab bar: one tab per section that a route declares, or a menu of them at the narrow step. */
 export function Tabs() {
   const router = useRouter()
@@ -84,6 +105,7 @@ export function Tabs() {
           <SectionLink key={section.id} section={section} className={TAB} />
         ))
       )}
+      <GuideLink sections={sections} />
     </nav>
   )
 }

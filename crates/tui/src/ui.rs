@@ -249,6 +249,13 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
             " /{}_  Enter keep  Esc clear",
             clean_line(&m.filter)
         ))
+    } else if let Some(version) = &m.update_ready {
+        Line::from(format!(
+            " dclean {} is ready: press U to restart",
+            clean_line(version)
+        ))
+        .bold()
+        .green()
     } else {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
@@ -1489,7 +1496,7 @@ const HELP: [(&str, &str); 22] = [
     ("n", "explorer: rule from folder"),
     ("e, t, g", "mcp: server, Trash, GUI link"),
     ("Esc", "close, or stop the scan"),
-    ("?", "this help"),
+    ("?, U", "this help, restart after an update"),
     ("q, Ctrl+C", "quit"),
     ("mouse", "click a tab or row, scroll"),
 ];
@@ -1499,10 +1506,13 @@ fn render_help(frame: &mut Frame, m: &Model, area: Rect) {
         .iter()
         .map(|(k, v)| Line::from(format!("{k:<13} {v}")))
         .collect();
-    let rect = popup(area, 44, lines.len() as u16 + 2);
+    let rect = popup(area, 50, lines.len() as u16 + 2);
     frame.render_widget(Clear, rect);
     frame.render_widget(
-        Paragraph::new(lines).block(m.block(" Keys (any key closes) ")),
+        Paragraph::new(lines).block(
+            m.block(" Keys (any key closes) ")
+                .title_bottom(format!(" Docs: {} ", dclean_app::DOCS_URL)),
+        ),
         rect,
     );
 }
@@ -1719,6 +1729,28 @@ mod tests {
         m.update(Action::Delete);
         m.update(Action::Input('d'));
         insta::assert_snapshot!(draw(&mut m, 80, 24));
+    }
+
+    /// `make screenshots` sets `DCLEAN_DOCS_TUI` to the file of the text capture of the docs site.
+    #[test]
+    fn docs_capture() {
+        let Some(file) = std::env::var_os("DCLEAN_DOCS_TUI") else {
+            return;
+        };
+        let mut m = full();
+        // The backend text quotes each row.
+        let text: String = draw(&mut m, 110, 30)
+            .lines()
+            .map(|row| format!("{}\n", row.trim_matches('"').trim_end()))
+            .collect();
+        std::fs::write(file, text).expect("write the TUI capture");
+    }
+
+    #[test]
+    fn help_names_the_docs() {
+        let mut m = full();
+        m.update(Action::Help);
+        assert!(draw(&mut m, 80, 24).contains(dclean_app::DOCS_URL));
     }
 
     #[test]

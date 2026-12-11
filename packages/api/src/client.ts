@@ -225,6 +225,10 @@ async function saveFile(command: string, args: Record<string, unknown>, name: st
 /** One async method per operation of docs/api.md, and its events. */
 export const api = {
   getState: () => call<AppState>('get_state'),
+  /** `dclean web` only: the version that replaced its binary and waits for a restart. */
+  updateStatus: () => call<string | null>('update_status'),
+  /** `dclean web` only: restarts into that version, on the same port with the same token. */
+  restartForUpdate: () => call<null>('restart_for_update'),
   startScan: (root: string | null) => call<null>('start_scan', { root }),
   cancelScan: () => call<null>('cancel_scan'),
   listChildren: (node: number) => call<TreeEntry[]>('list_children', { node }),
@@ -340,6 +344,7 @@ export const api = {
   onStateUpdated: (callback: (state: AppState) => void) => subscribe('state_updated', callback),
   onGuiCommand: (callback: (request: GuiRequest) => void) => subscribe('gui_command', callback),
   onJobUpdated: (callback: (job: Job) => void) => subscribe('job_updated', callback),
+  onUpdateReady: (callback: (version: string) => void) => subscribe('update_ready', callback),
   onDuplicatesProgress: (callback: (progress: DuplicatesProgress) => void) =>
     subscribe('duplicates_progress', callback),
   onAppsEvent: <K extends 'apps_started' | 'apps_found' | 'apps_progress' | 'apps_ended'>(

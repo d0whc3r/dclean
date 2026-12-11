@@ -46,16 +46,16 @@ restore = "The next bazel build writes it again."
 
 ## Add a cache rule
 
-Save this as `rules.d/sccache.toml`:
+Save this as `rules.d/mytool.toml`:
 
 ```toml
 [[rule]]
-id = "sccache"
-name = "sccache"
-ecosystem = "rust"
+id = "mytool-cache"
+name = "mytool cache"
+ecosystem = "cache"
 safety = "safe"
-paths = ["~/Library/Caches/Mozilla.sccache", "~/.cache/sccache"]
-restore = "sccache fills the cache again on the next builds."
+paths = ["~/Library/Caches/mytool", "~/.cache/mytool"]
+restore = "mytool fills the cache again on its next run."
 ```
 
 ## Let an AI client use dclean

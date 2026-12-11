@@ -2,6 +2,9 @@ import type { GuiRequest, GuiState } from '@dclean/api'
 import type { QueryClient, QueryFunction } from '@tanstack/react-query'
 import type { AnyRouter } from '@tanstack/react-router'
 
+/** The docs site. The CLI help and the TUI help name the same URL (`DOCS_URL` in dclean-app). */
+export const DOCS_URL = 'https://d0whc3r.github.io/dclean/'
+
 /** A tab of the app. A route declares it in `staticData.section`; nothing else lists the sections. */
 export interface Section {
   /** The id that the GUI link and the MCP `gui_navigate` tool use. */
@@ -9,6 +12,8 @@ export interface Section {
   label: string
   /** The place of the tab in the tab bar, lowest first. */
   order: number
+  /** The page of the docs site that explains the tab, such as `guides/rules/`. */
+  docs: string
   /** A query of a list: the tab shows its length. */
   count?: { queryKey: string[]; queryFn?: QueryFunction<readonly unknown[], string[]> }
   /** The part of the section in the GUI link of the MCP tools (`gui-link.ts`). */

@@ -58,7 +58,14 @@ The script supports these platforms:
 
 ## Update the CLI
 
-Run `dclean update`. It downloads the CLI of the latest release, checks its SHA-256 sum, and replaces the `dclean` binary. Run `dclean update --check` to only compare the versions.
+Run `dclean update`. It downloads the CLI of the latest release, checks its SHA-256 sum, and replaces the `dclean` binary. Run `dclean update --check` to only compare the versions. [Update dclean](/dclean/guides/updates/) describes the update of each client.
+
+dclean also checks for a newer release by itself:
+
+- `dclean web` and `dclean tui` download the new CLI in the background and replace the binary. Then the web UI shows a toast with **Restart**, and the terminal UI shows `press U to restart`. The restart waits until no scan and no cleanup job runs.
+- The other commands print one line on stderr, `dclean X is available. Run dclean update.`, at most once a day and only in a terminal. They never replace the binary.
+
+To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update). `dclean update` works also then. A CLI in a folder that you cannot write, such as `/usr/local/bin` without `sudo`, cannot replace itself: run `sudo dclean update` instead.
 
 ## Install the desktop app
 
@@ -71,7 +78,7 @@ Download the file for your platform from the [GitHub releases](https://github.co
 
 Each file has a `.sha256` file next to it.
 
-The macOS app and the AppImage update themselves: at start, the app checks the latest release and shows a toast with **Install and restart** when a newer version exists. The `.deb` does not update itself; install the new `.deb` of the release.
+The macOS app and the AppImage update themselves: at start, the app downloads and installs a newer release in the background, and then shows a toast with **Restart**. The `.deb` does not update itself; install the new `.deb` of the release.
 
 ## Build from source
 

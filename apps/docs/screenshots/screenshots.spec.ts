@@ -3,7 +3,6 @@
 // tab shows fixture caches and never the caches of this machine.
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -12,7 +11,7 @@ import { expect, type Page, test } from '@playwright/test'
 const bin = resolve(import.meta.dirname, '../../../target/release/dclean')
 const out = resolve(import.meta.dirname, '../src/assets/screenshots')
 // A fixed real path (no symlink), so the paths in the screenshots are the same on each run.
-const home = join(realpathSync(tmpdir()), 'dclean-screenshots')
+const home = join(realpathSync('/tmp'), 'dclean-screenshots')
 const projects = join(home, 'projects')
 const MB = 1024 * 1024
 const date = new Date('2026-01-15T10:00:00Z')
@@ -109,21 +108,57 @@ test.afterAll(() => {
   server?.kill()
 })
 
-// The UI has only a dark theme, so each tab gets one screenshot: <name>-dark.png.
+// Each tab gets a screenshot in each theme: <name>-dark.png and <name>-light.png. `text` is a
+// text that shows once the tab has its data.
 const tabs = [
   { name: 'overview', hash: '#/', text: 'api-server' },
   { name: 'explorer', hash: '#/explorer', text: 'api-server' },
   { name: 'cleanup', hash: '#/cleanup', text: 'node_modules' },
   { name: 'caches', hash: '#/caches', text: 'npm cache' },
+  { name: 'rules', hash: '#/rules', text: 'Cargo' },
+  { name: 'protected', hash: '#/protected', text: 'Protected' },
+  { name: 'history', hash: '#/history', text: '.next' },
+  { name: 'analysis', hash: '#/analysis', text: 'Analysis' },
+  { name: 'duplicates', hash: '#/duplicates', text: 'Duplicates' },
+  { name: 'apps', hash: '#/apps', text: 'Filter by name' },
+  { name: 'mcp', hash: '#/mcp', text: 'MCP' },
 ]
 
-async function shoot(page: Page, tab: (typeof tabs)[number]) {
+/** Deletes one fixture artifact, so the History and Analysis tabs have a cleanup to show. */
+async function cleanOnce() {
+  const path = join(projects, 'web-app', '.next')
+  await api('start_jobs', { items: [{ path, action: 'delete' }] })
+  await expect
+    .poll(async () => {
+      const jobs = await api('list_jobs', {})
+      return Array.isArray(jobs) && jobs.some((j: { state: string }) => j.state === 'done')
+    })
+    .toBe(true)
+}
+
+async function shoot(page: Page, tab: (typeof tabs)[number], theme: 'dark' | 'light') {
+  await page.emulateMedia({ colorScheme: theme })
   // The URL keeps `?token=`, which the UI reads before the router reads the hash.
   await page.goto(new URL(tab.hash, url).href)
-  await expect(page.getByText(tab.text).filter({ visible: true }).first()).toBeVisible()
-  await page.screenshot({ path: join(out, `${tab.name}-dark.png`), animations: 'disabled' })
+  if (tab.name === 'apps') {
+    // Only the system apps of the OS, never the apps that the user installed.
+    await page.getByRole('button', { name: 'User', exact: true }).click()
+    await page.getByRole('button', { name: 'Admin', exact: true }).click()
+    await page.getByRole('button', { name: 'System (protected)' }).click()
+    await expect(page.getByText('/System/Applications/').first()).toBeVisible()
+    await expect(page.getByText('measuring the sizes')).toHaveCount(0, { timeout: 60_000 })
+  } else {
+    await expect(page.getByText(tab.text).filter({ visible: true }).first()).toBeVisible()
+  }
+  await page.screenshot({ path: join(out, `${tab.name}-${theme}.png`), animations: 'disabled' })
 }
 
 for (const tab of tabs) {
-  test(tab.name, ({ page }) => shoot(page, tab))
+  test(tab.name, async ({ page }) => {
+    if (tab.name === 'history') {
+      await cleanOnce()
+    }
+    await shoot(page, tab, 'dark')
+    await shoot(page, tab, 'light')
+  })
 }

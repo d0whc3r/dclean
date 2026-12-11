@@ -1,34 +1,36 @@
-import { type AppUpdate, checkUpdate } from '@dclean/api'
+import { type ReadyUpdate, whenUpdateReady } from '@dclean/api'
 import { toast } from 'sonner'
 
 import { logOnce } from '../../lib/errors'
 
-/** Checks once for a newer desktop release, and offers it in a toast that stays until it is closed. */
+/** Offers a restart in a toast that stays until it is closed, once a newer release is installed. */
 export async function offerUpdate(): Promise<void> {
   try {
-    const update = await checkUpdate()
-    if (update === null) {
-      return
-    }
-    toast(`dclean ${update.version} is available.`, {
-      duration: Number.POSITIVE_INFINITY,
-      action: {
-        label: 'Install and restart',
-        onClick: () => {
-          void install(update)
-        },
-      },
-    })
+    await whenUpdateReady(offerRestart)
   } catch (error) {
-    logOnce(error, 'checking for an update failed')
+    logOnce(error, 'the automatic update failed')
   }
 }
 
-async function install(update: AppUpdate): Promise<void> {
+function offerRestart(update: ReadyUpdate): void {
+  toast(`dclean ${update.version} is ready.`, {
+    duration: Number.POSITIVE_INFINITY,
+    action: {
+      label: 'Restart',
+      onClick: () => {
+        void restart(update)
+      },
+    },
+  })
+}
+
+/** A refused restart, such as during a scan, offers the restart again. */
+async function restart(update: ReadyUpdate): Promise<void> {
   try {
-    await update.install()
+    await update.restart()
   } catch (error) {
-    logOnce(error, 'installing the update failed')
-    toast('Cannot install the update. The log has the reason.')
+    logOnce(error, 'the restart after the update failed')
+    toast('Cannot restart now. The log has the reason.')
+    offerRestart(update)
   }
 }

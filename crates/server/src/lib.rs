@@ -6,6 +6,7 @@ use std::convert::Infallible;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Request, State};
@@ -39,8 +40,26 @@ struct Shared {
     port: u16,
 }
 
+/// Carries the port and the session token of `dclean web` into the process that a restart after
+/// an update starts, as `<port>:<token>`, so the open page keeps working.
+const SESSION_ENV: &str = "DCLEAN_WEB_SESSION";
+
+/// The time between the answer of `restart_for_update` and the restart, so the answer reaches the
+/// browser before the exec closes the socket.
+const RESTART_DELAY: Duration = Duration::from_millis(300);
+
+/// The port and the token of a restart after an update, from [`SESSION_ENV`].
+fn resumed_session(value: Option<&str>) -> Option<(u16, String)> {
+    let (port, token) = value?.split_once(':')?;
+    let token_ok = token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
+    let port = port.parse().ok().filter(|&p| p != 0)?;
+    token_ok.then(|| (port, token.to_owned()))
+}
+
 /// Serves dclean on `127.0.0.1:port` (0 lets the OS pick) until the process ends.
-/// `on_ready` gets the URL with the session token once the port is bound.
+/// `on_ready` gets the URL with the session token once the port is bound. After a restart for an
+/// update, the server takes the port and the token of the process before it, and does not call
+/// `on_ready`: the page is open already.
 pub fn run(
     config: Config,
     dir: PathBuf,
@@ -48,9 +67,14 @@ pub fn run(
     on_ready: impl FnOnce(&str),
 ) -> std::io::Result<()> {
     tokio::runtime::Runtime::new()?.block_on(async {
+        let resumed = resumed_session(std::env::var(SESSION_ENV).ok().as_deref());
+        let port = resumed.as_ref().map_or(port, |(port, _)| *port);
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
         let port = listener.local_addr()?.port();
-        let token = new_token()?;
+        let token = match &resumed {
+            Some((_, token)) => token.clone(),
+            None => new_token()?,
+        };
         let (events, _) = broadcast::channel(256);
         let sender = events.clone();
         let app = App::new(
@@ -69,7 +93,12 @@ pub fn run(
             );
             None
         });
-        on_ready(&format!("http://127.0.0.1:{port}/?token={token}"));
+        app.start_update();
+        if resumed.is_some() {
+            println!("dclean web: restarted on port {port}");
+        } else {
+            on_ready(&format!("http://127.0.0.1:{port}/?token={token}"));
+        }
         axum::serve(listener, router(app, events, &token, port)).await
     })
 }
@@ -96,6 +125,7 @@ fn router(app: App, events: broadcast::Sender<Event>, token: &str, port: u16) ->
             "/api/open_scan_export",
             post(open_scan_export).layer(DefaultBodyLimit::max(2 * MAX_EXPORT_BYTES)),
         )
+        .route("/api/restart_for_update", post(restart_for_update))
         .route("/api/{command}", post(call))
         .route_layer(middleware::from_fn_with_state(
             shared.clone(),
@@ -203,6 +233,23 @@ async fn call(State(s): State<Shared>, Path(command): Path<String>, body: Bytes)
         Ok(Err(Failure(status, e))) => (status, Json(e)).into_response(),
         Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+}
+
+/// Restarts into the release that the automatic update installed, with the same port and token,
+/// once the answer is sent. 409 when no update waits, and while a scan or a job runs.
+async fn restart_for_update(State(s): State<Shared>) -> Response {
+    // ponytail: `ready_to_restart` takes the app's std mutex on the async thread; the lock is brief.
+    let exe = match s.app.ready_to_restart() {
+        Ok(exe) => exe,
+        Err(e) => return (StatusCode::CONFLICT, Json(e)).into_response(),
+    };
+    let session = format!("{}:{}", s.port, s.token);
+    tokio::task::spawn_blocking(move || {
+        std::thread::sleep(RESTART_DELAY);
+        let e = dclean_app::update::restart(&exe, &[(SESSION_ENV, &session)]);
+        eprintln!("dclean web: {}", e.message);
+    });
+    Json(Value::Null).into_response()
 }
 
 /// `open_scan_export`, apart from `call`: it parses the text straight from the body, without a
@@ -416,6 +463,7 @@ fn reply(value: impl serde::Serialize) -> Result<Value, Failure> {
 fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
     match command {
         "get_state" => reply(app.get_state()),
+        "update_status" => reply(app.update_ready()),
         "start_scan" => reply(app.start_scan(args::<RootArgs>(value)?.root)?),
         "cancel_scan" => {
             app.cancel_scan();
@@ -627,6 +675,45 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(status(no_host).await, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn update_restart_without_a_ready_update_gets_409() {
+        assert_eq!(
+            status(post(
+                "restart_for_update",
+                "localhost:4321",
+                Some(TOKEN),
+                ""
+            ))
+            .await,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            status(post("restart_for_update", "localhost:4321", None, "")).await,
+            StatusCode::UNAUTHORIZED
+        );
+        let res = test_router()
+            .oneshot(post("update_status", "localhost:4321", Some(TOKEN), ""))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(res.into_body(), 1 << 10)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"null");
+    }
+
+    #[test]
+    fn update_session_takes_only_a_port_and_a_session_token() {
+        let token = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            resumed_session(Some(&format!("4321:{token}"))),
+            Some((4321, token.to_owned()))
+        );
+        assert_eq!(resumed_session(None), None);
+        assert_eq!(resumed_session(Some(&format!("0:{token}"))), None);
+        assert_eq!(resumed_session(Some("4321:short")), None);
+        assert_eq!(resumed_session(Some(token)), None);
     }
 
     #[tokio::test]
