@@ -12,7 +12,7 @@ use dclean_app::{
     ScanProgress, ScanSummary, SelectionSize, TreeEntry,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
-use dclean_core::{McpConfig, RuleOrigin, Safety, TrashStatus, Worktree};
+use dclean_core::{GitReport, McpConfig, RuleOrigin, Safety, TrashStatus, Worktree};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -136,6 +136,8 @@ pub enum Effect {
     TestRule(String),
     /// Reads the details of the rule, with its cache paths on this machine.
     RuleDetails(String),
+    /// Reads the Git state of the selected folder.
+    GitState(String),
     /// Opens the rule as TOML in the editor of the user; a clone gets a new id first.
     EditRule {
         id: String,
@@ -206,6 +208,8 @@ pub enum Loaded {
     Crumbs(Vec<(u32, u64)>),
     RuleTest(String, RuleTest),
     RuleDetails(Box<RuleDetails>),
+    /// The Git state of a path; `None` when it is not in a checkout.
+    GitState(String, Option<GitReport>),
     Plan(Plan),
     Mcp(Box<McpPage>),
     Worktrees(Vec<Worktree>),
@@ -373,6 +377,12 @@ pub struct Model {
     pub rules: Option<Vec<RuleView>>,
     /// The details of the rule that Enter opened last; the details pane shows them for that rule.
     pub rule_details: Option<RuleDetails>,
+    /// The path of the selected folder whose Git state was read last, and the state once it is
+    /// read; the details pane shows it for that path.
+    pub git: Option<(String, Option<GitReport>)>,
+    /// A read of the Git state runs: the next one starts when it ends, so a fast move of the
+    /// selection runs one read at a time.
+    pub git_reading: bool,
     /// Shows only the rules of this origin in the Rules tab.
     pub rule_origin: Option<RuleOrigin>,
     pub history: Option<Vec<HistoryEntry>>,
@@ -448,6 +458,8 @@ impl Model {
             caches: None,
             rules: None,
             rule_details: None,
+            git: None,
+            git_reading: false,
             rule_origin: None,
             history: None,
             apps: None,
@@ -882,7 +894,39 @@ impl Model {
         }
     }
 
+    /// Changes the state for `action`, and reads the Git state of the folder that is selected
+    /// after it, once for each path and one read at a time.
     pub fn update(&mut self, action: Action) -> Vec<Effect> {
+        let mut effects = self.step(action);
+        if !self.git_reading
+            && let Some(path) = self.git_path()
+            && self.git.as_ref().is_none_or(|(p, _)| *p != path)
+        {
+            self.git = Some((path.clone(), None));
+            self.git_reading = true;
+            effects.push(Effect::GitState(path));
+        }
+        effects
+    }
+
+    /// The path of the selected folder of the Explorer or of the selected candidate of Cleanup,
+    /// whose Git state the details pane shows.
+    pub fn git_path(&self) -> Option<String> {
+        if self.jobs_focus {
+            return None;
+        }
+        match (self.tab, self.current()) {
+            (Tab::Explorer, Some(i)) => {
+                let mut path: PathBuf = self.crumbs.iter().map(|c| c.name.as_str()).collect();
+                path.push(&self.entries[i].name);
+                Some(path.display().to_string())
+            }
+            (Tab::Cleanup, Some(i)) => Some(self.list()[i].path.clone()),
+            _ => None,
+        }
+    }
+
+    fn step(&mut self, action: Action) -> Vec<Effect> {
         if !matches!(
             action,
             Action::Tick | Action::PollDisk | Action::App(_) | Action::Loaded(_)
@@ -1631,6 +1675,14 @@ impl Model {
                 self.rule_details = None;
             }
             Loaded::RuleDetails(d) => self.rule_details = Some(*d),
+            Loaded::GitState(path, state) => {
+                self.git_reading = false;
+                if let Some((p, slot)) = &mut self.git
+                    && *p == path
+                {
+                    *slot = state;
+                }
+            }
             Loaded::History(h) => self.history = Some(h),
             Loaded::Disk(d) => self.disk = Some(d),
             Loaded::Trash(t) => self.trash = Some(t),

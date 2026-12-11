@@ -7,6 +7,7 @@ mod duplicates;
 mod editor;
 mod exclusions;
 mod folders;
+mod git_state;
 /// The same helper as `write_script` in dclean-core, whose test code this crate cannot use.
 /// Writes the executable script `path` through a child `sh`. When a test writes the file
 /// itself, a fork of another test thread can inherit the open file, and the exec of the

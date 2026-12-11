@@ -12,7 +12,7 @@ use dclean_app::{
     OrphanReport, PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest,
     RuleView, ScanDiff, ScanRoot, SelectionExport, SelectionSize, TreeEntry,
 };
-use dclean_core::{McpConfig, Method, Rule, TrashStatus, Worktree};
+use dclean_core::{GitReport, McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{Manager, State};
@@ -159,6 +159,11 @@ async fn clean_worktrees(
     delete_branch: bool,
 ) -> Result<Vec<CleanResult>, AppError> {
     blocking(&app, move |a| Ok(a.clean_worktrees(&paths, delete_branch))).await
+}
+
+#[tauri::command]
+async fn git_state(app: State<'_, App>, path: String) -> Result<Option<GitReport>, AppError> {
+    blocking(&app, move |a| a.git_state(&path)).await
 }
 
 #[tauri::command]
@@ -496,6 +501,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             check_worktree_prs,
             clean_worktrees,
             start_jobs,
+            git_state,
             list_items,
             remove_items,
             remove_all_items,

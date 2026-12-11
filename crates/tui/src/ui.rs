@@ -6,7 +6,8 @@ use dclean_app::{
 };
 use dclean_apps::{PartialReason, Plan, Scope};
 use dclean_core::{
-    AlertScope, EngineState, Guard, RuleOrigin, Safety, SizeNote, UnreadableReason, format_size,
+    AlertScope, EngineState, GitState, Guard, RuleOrigin, Safety, SizeNote, UnreadableReason,
+    format_size,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -992,6 +993,7 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
             if let Some(eco) = &e.ecosystem {
                 add("candidate", clean_line(eco));
             }
+            git_lines(m, &mut add);
         }
         (Tab::Cleanup, None) if m.is_grouped_cleanup() => {
             if let Some(CleanupRow::Group {
@@ -1029,6 +1031,9 @@ fn render_details(frame: &mut Frame, m: &Model, area: Rect, wide: bool) {
                 add("guard", clean_line(&why));
             }
             add("path", m.path(&c.path));
+            if m.tab == Tab::Cleanup {
+                git_lines(m, &mut add);
+            }
         }
         (Tab::Rules, Some(i)) => {
             let r = &m.rules.as_deref().unwrap_or_default()[i];
@@ -1183,6 +1188,23 @@ fn partial_text(why: &PartialReason) -> String {
         ""
     };
     format!("{}{next}", clean_line(&why.to_string()))
+}
+
+/// The Git state of the selected folder, once it is read and when the folder is in a checkout:
+/// the work that a move to the Trash would lose, or why the state is unknown, and the checkout.
+fn git_lines(m: &Model, add: &mut impl FnMut(&str, String)) {
+    let Some((path, Some(report))) = &m.git else {
+        return;
+    };
+    if m.git_path().as_ref() != Some(path) {
+        return;
+    }
+    let root = match &report.state {
+        GitState::Checked { root, .. } | GitState::Unknown { root, .. } => root,
+    };
+    let work = report.work.as_deref().unwrap_or("no work to lose");
+    add("git", clean_line(work));
+    add("checkout", m.path(&root.to_string_lossy()));
 }
 
 /// The uninstall plan in the details pane: the warning, the items, and the key.
@@ -1866,6 +1888,73 @@ mod tests {
         m.update(Action::Tab(Tab::Cleanup));
         let text = draw(&mut m, 120, 30);
         assert!(text.contains("size: cloud only, no local space"), "{text}");
+    }
+
+    #[test]
+    fn tui_shows_git_state() {
+        use crate::model::Effect;
+        use dclean_core::GitReport;
+
+        let mut m = full();
+        let first = "/home/u/Drive/build".to_string();
+        let second = "/home/u/Drive/web/node_modules".to_string();
+        m.update(Action::Loaded(Loaded::Candidates(vec![
+            crate::model::tests::candidate(&first, "Cargo", 2 << 20, None),
+            crate::model::tests::candidate(&second, "Node.js", 1 << 20, None),
+        ])));
+        // The read of the Explorer selection still runs, so the move to Cleanup waits for it.
+        let (explorer, _) = m.git.clone().unwrap();
+        assert!(m.git_reading);
+        let effects = m.update(Action::Tab(Tab::Cleanup));
+        assert!(
+            !effects.iter().any(|e| matches!(e, Effect::GitState(_))),
+            "{effects:?}"
+        );
+        // That read ends: the read of the selected candidate starts in the same update.
+        let next = m.update(Action::Loaded(Loaded::GitState(explorer, None)));
+        assert_eq!(next, [Effect::GitState(first.clone())]);
+        // Once for each path, and one read at a time.
+        assert!(m.update(Action::Tick).is_empty());
+        let moved = m.update(Action::Down);
+        assert!(
+            !moved.iter().any(|e| matches!(e, Effect::GitState(_))),
+            "{moved:?}"
+        );
+        let next = m.update(Action::Loaded(Loaded::GitState(first.clone(), None)));
+        assert_eq!(next, [Effect::GitState(second.clone())]);
+
+        let checked = GitState::Checked {
+            root: "/home/u/Drive".into(),
+            changed: 2,
+            untracked: 0,
+            stashes: 1,
+            unpushed: 0,
+        };
+        let work = Some("2 changed files, 1 stash".to_owned());
+        m.update(Action::Loaded(Loaded::GitState(
+            second.clone(),
+            Some(GitReport {
+                state: checked,
+                work,
+            }),
+        )));
+        let text = draw(&mut m, 120, 30);
+        assert!(text.contains("git: 2 changed files, 1 stash"), "{text}");
+        assert!(text.contains("checkout: /home/u/Drive"), "{text}");
+        let unknown = GitState::Unknown {
+            root: "/home/u/Drive".into(),
+            reason: "git status failed".into(),
+        };
+        let work = Some("the Git state is unknown: git status failed".to_owned());
+        m.update(Action::Loaded(Loaded::GitState(
+            second,
+            Some(GitReport {
+                state: unknown,
+                work,
+            }),
+        )));
+        let text = draw(&mut m, 120, 30);
+        assert!(text.contains("git: the Git state is unknown"), "{text}");
     }
 
     #[test]

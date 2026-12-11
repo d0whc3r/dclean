@@ -154,6 +154,10 @@ function stubApi(answers: Record<string, Answer>): Call[] {
       const body = JSON.parse(text) as Record<string, unknown>
       calls.push({ op, body })
       const answer = answers[op]?.(body)
+      if (answer instanceof Promise) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an answer that waits
+        return answer as Promise<Response>
+      }
       return Promise.resolve(
         answer instanceof Response ? answer : new Response(JSON.stringify(answer ?? null)),
       )

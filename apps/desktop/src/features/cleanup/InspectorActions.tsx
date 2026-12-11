@@ -3,6 +3,7 @@ import { Button } from '@dclean/ui/components/button'
 import { useMutation } from '@tanstack/react-query'
 import { EyeOff, FolderOpen, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
+import { useGitTrashCheck } from '@/components/git-trash-check'
 import { JobDetails } from '@/components/JobStatus'
 import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 import { splitPath } from '@/lib/format'
@@ -32,15 +33,16 @@ export function InspectorActions(props: InspectorActionsProps) {
   const refusal = candidate.report_only ? REPORT_ONLY : xcodeRefusal(candidate)
   // Revealing only opens the file manager: it changes no selection and starts no job.
   const reveal = useMutation({ mutationFn: () => api.revealPath(candidate.path) })
+  const git = useGitTrashCheck(candidate.path, props.onTrash)
   return (
     <>
       <div className="grid gap-2">
         <Button
           variant="default"
           className="w-full justify-start"
-          disabled={busy || refusal !== null}
+          disabled={busy || git.checking || refusal !== null}
           title={refusal ?? undefined}
-          onClick={props.onTrash}
+          onClick={git.trash}
         >
           <Trash2 aria-hidden="true" />
           Move to Trash
@@ -102,6 +104,7 @@ export function InspectorActions(props: InspectorActionsProps) {
         </Button>
       </div>
       <div aria-live="polite">{job !== undefined && <JobDetails job={job} />}</div>
+      {git.dialog}
     </>
   )
 }

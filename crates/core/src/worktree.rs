@@ -3,6 +3,7 @@
 //! See https://git-scm.com/docs/git-worktree.
 
 pub(crate) mod finished;
+pub(crate) mod git_state;
 
 use crate::clean::{Candidate, Steps};
 use crate::guard::GIT_TIMEOUT;

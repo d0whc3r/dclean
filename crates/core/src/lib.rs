@@ -83,6 +83,7 @@ pub use user_rules::{
 pub use worktree::finished::{
     Worktree, WorktreeState, check_prs, delete_branch, find_gh, find_worktrees, remove_worktree,
 };
+pub use worktree::git_state::{GitReport, GitState, git_state};
 pub use worktree::worktree_hints;
 
 #[derive(Debug, thiserror::Error)]

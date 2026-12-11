@@ -25,6 +25,7 @@ export const commands = {
 	checkWorktreePrs: (options?: InvokeOptions) => typedError<Worktree[], AppError>(__TAURI_INVOKE("check_worktree_prs", undefined, options)),
 	cleanWorktrees: (paths: string[], deleteBranch: boolean, options?: InvokeOptions) => typedError<CleanResult[], AppError>(__TAURI_INVOKE("clean_worktrees", { paths, deleteBranch }, options)),
 	startJobs: (items: JobRequest[], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("start_jobs", { items }, options)),
+	gitState: (path: string, options?: InvokeOptions) => typedError<GitReport | null, AppError>(__TAURI_INVOKE("git_state", { path }, options)),
 	listItems: (path: string, options?: InvokeOptions) => typedError<ItemList[], AppError>(__TAURI_INVOKE("list_items", { path }, options)),
 	removeItems: (path: string, table: string, rows: string[][], options?: InvokeOptions) => typedError<Job[], AppError>(__TAURI_INVOKE("remove_items", { path, table, rows }, options)),
 	removeAllItems: (path: string, table: string, options?: InvokeOptions) => typedError<Job, AppError>(__TAURI_INVOKE("remove_all_items", { path, table }, options)),
@@ -632,6 +633,37 @@ export type FolderList = {
 	parent?: string | null,
 	folders: Folder[],
 };
+
+/**
+ *  The Git state of a folder, and the text that names its work, so that each view shows the same
+ *  text.
+ */
+export type GitReport = {
+	state: GitState,
+	/**
+	 *  The work that a move to the Trash would lose ("2 changed files, 1 stash"), or why the
+	 *  state is unknown; `None` when the folder holds no work.
+	 */
+	work?: string | null,
+};
+
+/**  The Git state of a folder in a checkout, from local Git only. */
+export type GitState = 
+/**
+ *  The work in the folder that its move to the Trash would lose. `changed` and `untracked`
+ *  count the files of `git status` in the folder. `stashes` and `unpushed` count only when
+ *  the folder is the checkout or its Git folder, because the history stays in the Git folder
+ *  otherwise. In a main checkout, `unpushed` counts the commits of HEAD and of the branches
+ *  that no remote has. In a linked worktree or a submodule, whose `.git` is a file, the
+ *  stashes and the branches stay in the main repository, so `stashes` is 0 and `unpushed`
+ *  counts the commits of HEAD that no branch and no remote has.
+ */
+{ kind: "checked"; root: string; changed: number; untracked: number; stashes: number; unpushed: number } | 
+/**
+ *  The state is unknown: the repository config defines a program that git would run, or a
+ *  `git` call failed. `reason` says which, for a person.
+ */
+{ kind: "unknown"; root: string; reason: string };
 
 /**  The cleanable bytes of one ecosystem or one project folder in the two scans. */
 export type GroupDelta = {

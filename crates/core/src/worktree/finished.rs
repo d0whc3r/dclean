@@ -285,7 +285,7 @@ fn default_branch(path: &Path, steps: &Steps<'_>) -> Result<(String, &'static st
 }
 
 /// Why `git <command>` gave no output, for a person.
-fn why(command: &[&str], e: RunError) -> String {
+pub(super) fn why(command: &[&str], e: RunError) -> String {
     let command = command.join(" ");
     match e {
         RunError::Failed => format!("git {command} failed"),

@@ -3,6 +3,7 @@ import { Card } from '@dclean/ui/components/card'
 import { SafetyBadge } from '@dclean/ui/patterns/safety'
 
 import { PathText, RuleCell } from '@/components/data'
+import { GitStateNote } from '@/components/GitState'
 import { formatBytes, formatCount, splitPath, sumCleanable } from '@/lib/format'
 
 import { READ_ONLY, type EntryAction } from './entry-actions'
@@ -32,6 +33,7 @@ export function ExplorerDetails({
           <PathText path={path} />
         </p>
       </div>
+      {!readOnly && <GitStateNote path={path} />}
       {findings.length === 0 ? (
         <p className="text-muted-foreground">
           No findings in this {entry.is_dir ? 'folder' : 'file'}.

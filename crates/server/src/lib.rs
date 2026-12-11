@@ -498,6 +498,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         }
         "start_jobs" => reply(app.start_jobs(args::<JobsArgs>(value)?.items)),
         "list_items" => reply(app.list_items(&args::<PathArgs>(value)?.path)?),
+        "git_state" => reply(app.git_state(&args::<PathArgs>(value)?.path)?),
         "remove_items" => {
             let a: ItemArgs = args(value)?;
             reply(app.remove_items(&a.path, &a.table, a.rows))

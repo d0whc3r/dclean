@@ -126,6 +126,45 @@ describe('Move to Trash for any entry', () => {
     })
   })
 
+  it('names the Git work of a checkout in the confirmation', async () => {
+    const answers = {
+      git_state: () => ({
+        state: { kind: 'unknown', root: `${ROOT}/web`, reason: 'git status failed' },
+        work: 'the Git state is unknown: git status failed',
+      }),
+    }
+    const { host } = await renderExplorer(null, [], { answers })
+
+    const confirm = await chooseTrash(host, 'web', 'Move the whole folder to Trash…')
+    await vi.waitFor(() =>
+      expect(confirm.textContent).toContain('Git: the Git state is unknown: git status failed.'),
+    )
+    expect(button(confirm, 'Move to Trash').disabled).toBe(false)
+  })
+
+  it('explorer trash waits for the git state', async () => {
+    // The read of the Git state never ends.
+    const answers = { git_state: () => new Promise<Response>(() => {}) }
+    const { host, calls } = await renderExplorer(null, [], { answers })
+
+    const confirm = await chooseTrash(host, 'web', 'Move the whole folder to Trash…')
+    expect(confirm.textContent).toContain('Reading the Git state…')
+    const move = button(confirm, 'Move to Trash')
+    expect(move.disabled).toBe(true)
+    await act$(() => move.click())
+    expect(ops(calls)).not.toContain('start_jobs')
+  })
+
+  it('explorer trash says why the git state is unknown when the read fails', async () => {
+    const answers = { git_state: failure('git_state broke') }
+    const { host } = await renderExplorer(null, [], { answers })
+
+    const confirm = await chooseTrash(host, 'web', 'Move the whole folder to Trash…')
+    await vi.waitFor(() =>
+      expect(confirm.textContent).toContain('the Git state is unknown: git_state broke'),
+    )
+  })
+
   it('cancel starts no job', async () => {
     const { host, calls } = await renderExplorer()
 

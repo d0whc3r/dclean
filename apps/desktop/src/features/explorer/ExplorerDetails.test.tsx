@@ -88,6 +88,27 @@ describe('the details panel of the Explorer', () => {
     expect(actions).toEqual(menu)
   })
 
+  it('shows the git state of the current folder when it is in a checkout', async () => {
+    const answers = {
+      git_state: () => ({
+        state: {
+          kind: 'checked',
+          root: `${ROOT}/web`,
+          changed: 2,
+          untracked: 0,
+          stashes: 1,
+          unpushed: 0,
+        },
+        work: '2 changed files, 1 stash',
+      }),
+    }
+    const { host } = await renderExplorer(null, [], { answers })
+
+    await vi.waitFor(() => {
+      expect(details(host).textContent).toContain('Git: 2 changed files, 1 stash.')
+    })
+  })
+
   it('says when an entry has no findings', async () => {
     const { host } = await renderExplorer()
 

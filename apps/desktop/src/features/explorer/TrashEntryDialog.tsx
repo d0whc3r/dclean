@@ -11,6 +11,7 @@ import {
 
 import { PathText } from '@/components/data'
 import { formatBytes, formatCount } from '@/lib/format'
+import { useGitWork } from '@/lib/git-state'
 
 import type { EntryInfo } from './findings'
 
@@ -30,6 +31,7 @@ export function TrashEntryDialog({
 }) {
   const kind = info?.entry.is_dir === false ? 'file' : 'folder'
   const findings = info?.findings.length ?? 0
+  const git = useGitWork(info?.path ?? null)
   return (
     <AlertDialog
       open={info !== null}
@@ -50,6 +52,8 @@ export function TrashEntryDialog({
               <PathText path={info.path} />
               <br />
               No rule checks this {kind}: make sure that no program needs it.
+              {git.pending && ' Reading the Git state…'}
+              {git.work !== null && ` Git: ${git.work}.`}
               {findings > 0 &&
                 ` It holds ${formatCount(findings)} ${findings === 1 ? 'finding' : 'findings'}, which go with it.`}{' '}
               You can put it back from the Trash.
@@ -59,6 +63,7 @@ export function TrashEntryDialog({
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
+              disabled={git.pending}
               onClick={() => {
                 onTrash(info.path)
                 onClose()

@@ -327,6 +327,14 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(details) => send(Loaded::RuleDetails(Box::new(details))),
                     Err(e) => error(e),
                 },
+                Effect::GitState(path) => match app.git_state(&path) {
+                    Ok(state) => send(Loaded::GitState(path, state)),
+                    Err(e) => {
+                        // The read ended: the next one can start.
+                        send(Loaded::GitState(path, None));
+                        error(e);
+                    }
+                },
                 Effect::TestRule(id) => match app.rule(&id).and_then(|rule| app.test_rule(&rule)) {
                     Ok(test) => send(Loaded::RuleTest(id, test)),
                     Err(e) => error(e),

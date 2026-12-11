@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use dclean_app::ipc::{self, GuiRequest, GuiResponse};
-use dclean_app::{App, AppError, Filter, JobAction, JobRequest};
+use dclean_app::{App, AppError, CleanResult, Filter, JobAction, JobRequest};
 use dclean_core::{
     Config, McpConfig, Method, Rule, RuleFile, expand_home, format_size, proposed_file,
 };
@@ -226,7 +226,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Explain a path: the rule that matches it (from the last scan or the global cache rules), its safety and restore text, its size in the last scan, and whether the config protects or ignores it."
+        description = "Explain a path: the rule that matches it (from the last scan or the global cache rules), its safety and restore text, its size in the last scan, whether the config protects or ignores it, and its git_state when it is a Git checkout or inside one: { state, work }, where state is { kind: checked, root, changed, untracked, stashes, unpushed } (the work that a move to the Trash would lose) or { kind: unknown, root, reason }, and work names that work or why the state is unknown (null when there is none)."
     )]
     async fn explain_path(&self, Parameters(args): Parameters<PathArgs>) -> ToolResult {
         self.call(move |app| {
@@ -250,6 +250,7 @@ impl Server {
                 "inside_candidate": candidate.map(|c| c.path),
                 "scanned_size": app.entry_at(&shown).ok().map(|e| e.size),
                 "protected_or_ignored": app.get_config().config.is_excluded(&path),
+                "git_state": app.git_state(&shown)?,
             }))
         })
         .await
@@ -305,15 +306,40 @@ impl Server {
     }
 
     #[tool(
-        description = "Move cleanup candidates to the Trash. Each path must be a candidate from the last scan or list_caches result. Works only when the user set [mcp] allow_trash = true. Never deletes permanently. Returns the result for each path and the bytes freed."
+        description = "Move cleanup candidates to the Trash. Each path must be a candidate from the last scan or list_caches result. Works only when the user set [mcp] allow_trash = true. Never deletes permanently. Refuses a path in a Git checkout that holds work (changed or untracked files, stashes, or commits not pushed) or whose Git state is unknown: the user moves it from the UI after a confirmation. Returns the result for each path and the bytes freed."
     )]
     async fn trash(&self, Parameters(args): Parameters<PathsArgs>) -> ToolResult {
         if !self.mcp.allow_trash {
             return Err("moving to the Trash is off. The user can set `allow_trash = true` under [mcp] in config.toml".into());
         }
         // The app refuses a path that is not a candidate and records each cleanup in its history.
+        // The MCP server never asks, so it refuses a path whose move the UI confirms first.
         self.call(move |app| {
-            let results = app.clean(&args.paths, Method::Trash);
+            let mut results = Vec::new();
+            let mut paths = Vec::new();
+            for path in args.paths {
+                let refusal = match app.git_state(&path) {
+                    Ok(report) => report.and_then(|r| r.work).map(|work| {
+                        format!(
+                            "the Trash would lose Git work ({work}): ask the user to move it from the UI"
+                        )
+                    }),
+                    Err(e) => Some(format!(
+                        "the Git state is unknown: {}: ask the user to move it from the UI",
+                        e.message
+                    )),
+                };
+                match refusal {
+                    Some(error) => results.push(CleanResult {
+                        path,
+                        ok: false,
+                        freed_bytes: 0,
+                        error: Some(error),
+                    }),
+                    None => paths.push(path),
+                }
+            }
+            results.extend(app.clean(&paths, Method::Trash));
             let freed: u64 = results.iter().map(|r| r.freed_bytes).sum();
             Ok(json!({
                 "freed": freed,
@@ -509,6 +535,8 @@ impl ServerHandler for Server {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -597,6 +625,89 @@ mod tests {
         assert!(reply.contains("not a candidate"));
         assert!(reply.contains(r#""freed": 0"#));
         assert!(reply.contains(r#""schema_version": 1"#), "{reply}");
+        assert!(still_there);
+    }
+
+    /// A Cargo project in a new Git repository `<dir>/repo` with an untracked `target`, and a
+    /// server that can move to the Trash.
+    fn git_project(name: &str) -> (PathBuf, PathBuf, Server) {
+        let dir = temp_dir(name);
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(repo.join("target/debug")).unwrap();
+        std::fs::write(repo.join("Cargo.toml"), "[package]\n").unwrap();
+        std::fs::write(repo.join("target/debug/out"), "x").unwrap();
+        git_in(&repo, &["init", "-q"]);
+        let mut config = Config::default();
+        config.mcp.allow_trash = true;
+        let server = Server::new(config, dir.join("config"));
+        (dir, repo, server)
+    }
+
+    fn git_in(repo: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    /// Scans `repo` and asks the trash tool for its `target`: the reply, and whether `target`
+    /// still exists.
+    async fn trash_target(server: &Server, repo: &Path) -> (String, bool) {
+        server
+            .scan(Parameters(PathArgs {
+                path: repo.display().to_string(),
+            }))
+            .await
+            .unwrap();
+        let target = dunce::canonicalize(repo.join("target")).unwrap();
+        let reply = server
+            .trash(Parameters(PathsArgs {
+                paths: vec![target.display().to_string()],
+            }))
+            .await
+            .unwrap();
+        (reply, target.exists())
+    }
+
+    #[tokio::test]
+    async fn mcp_git_state() {
+        let (dir, repo, server) = git_project("git-state");
+        let explain = |path: PathBuf| {
+            server.explain_path(Parameters(PathArgs {
+                path: path.display().to_string(),
+            }))
+        };
+        let reply: Value = serde_json::from_str(&explain(repo.clone()).await.unwrap()).unwrap();
+        let outside: Value = serde_json::from_str(&explain(dir.clone()).await.unwrap()).unwrap();
+        let root = dunce::canonicalize(&repo).unwrap().display().to_string();
+        // `target` is untracked, so the Trash would lose it: the tool refuses it.
+        let (trash, still_there) = trash_target(&server, &repo).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let state = &reply["git_state"]["state"];
+        assert_eq!(state["kind"], "checked", "{reply}");
+        assert_eq!(state["root"], root.as_str(), "{reply}");
+        assert_eq!(state["untracked"], 2, "{reply}");
+        assert_eq!(reply["git_state"]["work"], "2 untracked files", "{reply}");
+        assert_eq!(outside["git_state"], Value::Null, "{outside}");
+        assert!(trash.contains("1 untracked file"), "{trash}");
+        assert!(trash.contains(r#""freed": 0"#), "{trash}");
+        assert!(still_there);
+    }
+
+    #[tokio::test]
+    async fn mcp_git_state_blocked() {
+        let (dir, repo, server) = git_project("git-state-blocked");
+        std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+        git_in(&repo, &["config", "filter.x.clean", "true"]);
+        let (trash, still_there) = trash_target(&server, &repo).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(trash.contains("the Git state is unknown"), "{trash}");
+        assert!(trash.contains(r#""freed": 0"#), "{trash}");
         assert!(still_there);
     }
 

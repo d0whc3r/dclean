@@ -23,6 +23,7 @@ import type {
   ExclusionList,
   FolderEntry,
   FolderList,
+  GitReport,
   GuiRequest,
   GuiState,
   HistoryEntry,
@@ -254,6 +255,7 @@ export const api = {
   startJobs: (items: JobRequest[]) => call<Job[]>('start_jobs', { items }),
   /** Lists the rows of each items table of the rule of a cache: the rows that `removeItem` takes. */
   listItems: (path: string) => call<ItemList[]>('list_items', { path }),
+  gitState: (path: string) => call<GitReport | null>('git_state', { path }),
   /** Starts one job for each row (its values) of an items table of a cache: a command, or the
    * Trash. The jobs of one cache run one after another. */
   removeItems: (path: string, table: string, rows: string[][]) =>

@@ -1,5 +1,6 @@
 import { Swatch } from '@/components/data'
 import { Boundary } from '@/components/Failure'
+import { GitStateNote } from '@/components/GitState'
 import { SidePanel } from '@/components/SidePanel'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, splitPath } from '@/lib/format'
@@ -35,6 +36,7 @@ function InspectorBody(props: InspectorProps) {
         )}
       </div>
       <ArtifactGuard guard={candidate.guard ?? null} />
+      <GitStateNote path={candidate.path} />
       <InspectorFacts candidate={candidate} />
       <hr className="m-0 border-0 border-t" />
       <InspectorActions {...props} />
