@@ -37,10 +37,7 @@ inside() {
   head -c 4096 /dev/zero >"$modules/own.bin"
   mount -t tmpfs tmpfs "$modules/tmpfs"
   head -c 1048576 /dev/zero >"$modules/tmpfs/on-mount.bin"
-  # ponytail: the bind source is on another tmpfs, because the scan compares st_dev only
-  # (crates/core/src/tree.rs:404) and crosses a bind mount of the same filesystem. Bind a folder of
-  # the same filesystem and test that case when the scan reads the mount table.
-  mount -t tmpfs tmpfs "$1/other"
+  # The bind source is on the filesystem of the scan, so only the mount table shows the mount.
   mkdir "$1/other/data"
   head -c 1048576 /dev/zero >"$1/other/data/on-mount.bin"
   mount --bind "$1/other/data" "$modules/bind"

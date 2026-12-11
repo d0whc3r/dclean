@@ -61,11 +61,12 @@ impl App {
     /// `trash`: emptying the Trash deletes for good.
     pub(crate) fn empty_trash_job(&self) -> Outcome {
         let dirs = self.trash_folders();
-        let result = empty_trash(&dirs);
+        let result = crate::job_mounts(dclean_core::Mounts::read())
+            .and_then(|mounts| Ok(empty_trash(&dirs, &mounts)?));
         self.forget_trash();
         let (freed_bytes, error) = match result {
             Ok(freed) => (freed, None),
-            Err(e) => (0, Some(e.to_string())),
+            Err(e) => (0, Some(e.message)),
         };
         self.history_store().record(&history::Cleanup {
             path: &dirs.first().map(|d| d.items.clone()).unwrap_or_default(),

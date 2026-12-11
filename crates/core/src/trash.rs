@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(unix)]
 use crate::expand_home;
-use crate::{Error, scan};
+use crate::{Error, Mounts, Tree, scan};
 
 /// One Trash folder: `items` holds the trashed entries, `info` their Freedesktop origin files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +114,12 @@ fn freedesktop(root: PathBuf) -> TrashDir {
 /// Measures `dirs`. A missing folder counts as empty; a folder that cannot be read makes the
 /// status not accessible.
 pub fn trash_status(dirs: &[TrashDir]) -> TrashStatus {
+    measure(dirs, scan)
+}
+
+/// [`trash_status`] with the scan `scan_of`, such as one with the mount table of a job. A folder
+/// whose scan fails adds no bytes, and the reason goes to stderr.
+fn measure(dirs: &[TrashDir], scan_of: impl Fn(&Path) -> std::io::Result<Tree>) -> TrashStatus {
     let mut status = TrashStatus {
         accessible: true,
         ..TrashStatus::default()
@@ -129,11 +135,17 @@ pub fn trash_status(dirs: &[TrashDir]) -> TrashStatus {
             }
         }
         // The size of the entries, without the blocks of the Trash folder itself.
-        if let Ok(tree) = scan(&dir.items) {
-            status.bytes += tree
-                .children(0)
-                .map(|i| tree.nodes[i as usize].size)
-                .sum::<u64>();
+        match scan_of(&dir.items) {
+            Ok(tree) => {
+                status.bytes += tree
+                    .children(0)
+                    .map(|i| tree.nodes[i as usize].size)
+                    .sum::<u64>();
+            }
+            Err(e) => eprintln!(
+                "dclean: {}: cannot measure the Trash: {e}",
+                dir.items.display()
+            ),
         }
     }
     #[cfg(windows)]
@@ -161,16 +173,12 @@ fn recycle_bin_status(status: &mut TrashStatus) {
 }
 
 /// Removes every entry of `dirs`, and the Freedesktop origin files. A symlink is removed, never
-/// its target. Returns the freed bytes, measured before the removal.
-pub fn empty_trash(dirs: &[TrashDir]) -> Result<u64, Error> {
-    let freed = trash_status(dirs).bytes;
-    #[cfg(windows)]
-    if dirs.is_empty() {
-        let items = ::trash::os_limited::list()
-            .map_err(|e| Error::io(Path::new(RECYCLE_BIN), trash_io(e)))?;
-        ::trash::os_limited::purge_all(items)
-            .map_err(|e| Error::io(Path::new(RECYCLE_BIN), trash_io(e)))?;
-    }
+/// its target. A first pass refuses the whole job when an entry is a mount point of `mounts` or
+/// holds one, so a refusal removes nothing: a bind mount keeps the device of its source, so the
+/// device check of the delete does not see it. Returns the freed bytes, measured before the
+/// removal.
+pub fn empty_trash(dirs: &[TrashDir], mounts: &Mounts) -> Result<u64, Error> {
+    let mut paths = Vec::new();
     for dir in dirs {
         for folder in std::iter::once(&dir.items).chain(dir.info.as_ref()) {
             let entries = match fs::read_dir(folder) {
@@ -178,24 +186,36 @@ pub fn empty_trash(dirs: &[TrashDir]) -> Result<u64, Error> {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
                 Err(e) => return Err(Error::io(folder, e)),
             };
+            let real = dunce::canonicalize(folder).map_err(|e| Error::io(folder, e))?;
             for entry in entries {
-                let path = entry.map_err(|e| Error::io(folder, e))?.path();
-                // An entry that is gone, for example because the Finder empties the Trash at the
-                // same time, is skipped.
-                let meta = match fs::symlink_metadata(&path) {
-                    Ok(meta) => meta,
-                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                    Err(e) => return Err(Error::io(&path, e)),
-                };
-                let id = crate::fsmeta::identity(&path, &meta).map_err(|e| Error::io(&path, e))?;
-                match remove(&path, id) {
-                    Err(Error::Changed(_)) => continue,
-                    Err(Error::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
-                        continue;
-                    }
-                    other => other?,
-                }
+                let entry = entry.map_err(|e| Error::io(folder, e))?;
+                let path = entry.path();
+                mounts.refuse(&path, &real.join(entry.file_name()))?;
+                paths.push(path);
             }
+        }
+    }
+    let freed = measure(dirs, |p| crate::tree::scan_at(p, mounts)).bytes;
+    #[cfg(windows)]
+    if dirs.is_empty() {
+        let items = ::trash::os_limited::list()
+            .map_err(|e| Error::io(Path::new(RECYCLE_BIN), trash_io(e)))?;
+        ::trash::os_limited::purge_all(items)
+            .map_err(|e| Error::io(Path::new(RECYCLE_BIN), trash_io(e)))?;
+    }
+    for path in paths {
+        // An entry that is gone, for example because the Finder empties the Trash at the same
+        // time, is skipped.
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(Error::io(&path, e)),
+        };
+        let id = crate::fsmeta::identity(&path, &meta).map_err(|e| Error::io(&path, e))?;
+        match remove(&path, id) {
+            Err(Error::Changed(_)) => continue,
+            Err(Error::Io { source, .. }) if source.kind() == ErrorKind::NotFound => continue,
+            other => other?,
         }
     }
     Ok(freed)
@@ -446,13 +466,39 @@ mod tests {
         )
         .unwrap();
 
-        let freed = empty_trash(std::slice::from_ref(&dir)).unwrap();
+        let freed = empty_trash(std::slice::from_ref(&dir), &Mounts::none()).unwrap();
 
         assert!(freed >= 64 << 10);
         assert_eq!(fs::read_dir(&dir.items).unwrap().count(), 0);
         assert_eq!(fs::read_dir(dir.info.as_ref().unwrap()).unwrap().count(), 0);
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn empty_trash_refuses_an_entry_that_holds_a_mount_point() {
+        let root = temp("empty-mount");
+        // The first Trash is read first, so its entry comes before the mounted one.
+        let first = trash(&root.join("First"));
+        let second = trash(&root.join("Second"));
+        fs::write(first.items.join("sibling"), b"x").unwrap();
+        fs::create_dir_all(second.items.join("folder/bind")).unwrap();
+        fs::write(second.items.join("folder/bind/on-mount.bin"), b"x").unwrap();
+        let mount = dunce::canonicalize(second.items.join("folder/bind")).unwrap();
+        let mounts = Mounts::from(vec![mount.clone()]);
+
+        let result = empty_trash(&[first.clone(), second.clone()], &mounts);
+        let sibling_kept = first.items.join("sibling").is_file();
+        let mounted_kept = second.items.join("folder/bind/on-mount.bin").is_file();
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(
+            matches!(&result, Err(Error::Mounted { mount: m, .. }) if *m == mount),
+            "{result:?}"
+        );
+        assert!(sibling_kept);
+        assert!(mounted_kept);
     }
 
     #[cfg(unix)]

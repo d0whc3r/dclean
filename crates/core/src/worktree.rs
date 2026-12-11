@@ -8,7 +8,7 @@ pub(crate) mod git_state;
 use crate::clean::{Candidate, Steps};
 use crate::guard::GIT_TIMEOUT;
 use crate::measure::{RunError, run_until};
-use crate::{Config, Error, Rule, Tree, expand_home, scan};
+use crate::{Config, Error, Rule, Tree, expand_home};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -140,6 +140,21 @@ pub(crate) fn worktree_candidates(
         return Vec::new();
     }
     let Repos { mains, orphans } = repos(tree, &worktree_hints());
+    // The mount table is read at most once, and only when a folder outside the tree is measured.
+    let mounts = std::cell::OnceCell::new();
+    let size_of = |folder: &Path| {
+        let measured = match mounts.get_or_init(crate::Mounts::read) {
+            Ok(mounts) => crate::tree::scan_at(folder, mounts).map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        measured.map_or_else(
+            |e| {
+                eprintln!("dclean: {}: cannot measure: {e}", folder.display());
+                0
+            },
+            |t| t.nodes[0].size,
+        )
+    };
 
     let mut found = Vec::new();
     for (gitfile, node) in orphans {
@@ -148,7 +163,7 @@ pub(crate) fn worktree_candidates(
         };
         let size = match node {
             Some(n) => tree.nodes[n as usize].size,
-            None => scan(folder).map_or(0, |t| t.nodes[0].size),
+            None => size_of(folder),
         };
         if let Some(mut c) = Candidate::new(folder.to_path_buf(), size, rule, Some(&gitfile)) {
             c.marker = Some(".git".into());
@@ -158,7 +173,7 @@ pub(crate) fn worktree_candidates(
     }
     if let Some(rule) = prunable {
         for admin in mains.values().flat_map(|m| prunable_entries(m, steps)) {
-            let size = scan(&admin).map_or(0, |t| t.nodes[0].size);
+            let size = size_of(&admin);
             if let Some(mut c) = Candidate::new(admin, size, rule, None) {
                 c.marker = Some("gitdir".into());
                 found.push(c);
@@ -422,7 +437,7 @@ mod tests {
     use super::*;
     use crate::clean::{clean, project_candidates, run_clean_cmd};
     use crate::measure::NEVER;
-    use crate::{Method, rules::builtin_rules};
+    use crate::{Method, rules::builtin_rules, scan};
     use std::fs;
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, Ordering};

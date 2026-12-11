@@ -9,7 +9,8 @@
 //! app/package.json
 //! app/node_modules/own.bin       on the filesystem of the folder
 //! app/node_modules/tmpfs/        a tmpfs mount, which holds on-mount.bin
-//! app/node_modules/bind/         a bind mount of a folder on another tmpfs, which holds on-mount.bin
+//! app/node_modules/bind/         a bind mount of a folder outside the scan on the filesystem of
+//!                                the folder, which holds on-mount.bin
 //! ```
 #![cfg(target_os = "linux")]
 
@@ -72,6 +73,21 @@ fn scan_stops_at_a_real_mount() {
     assert!(!names.contains(&ON_MOUNT), "{names:?}");
     // Each file on a mount is 1 MiB; the files of the folder itself are much smaller.
     assert!(tree.nodes[0].size < 1024 * 1024, "{}", tree.nodes[0].size);
+}
+
+/// A bind mount keeps the device of its source, so only the mount table shows it (issue #132).
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn scan_skips_a_same_filesystem_bind_mount() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = folder();
+    let dev = |p: &Path| std::fs::metadata(p).unwrap().dev();
+    assert_eq!(dev(&dir.join("app/node_modules/bind")), dev(&dir));
+
+    let tree = scan(&dir).unwrap();
+
+    let names: Vec<&str> = tree.nodes.iter().map(|n| &*n.name).collect();
+    assert!(!names.contains(&"bind"), "{names:?}");
 }
 
 /// The refusal comes before the move, so the test needs no Trash folder that works.

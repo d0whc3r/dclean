@@ -10,6 +10,7 @@ use std::time::Instant;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::Mounts;
 use crate::rules::{CACHEDIR_TAG_RULE, Rule};
 
 pub const NO_PARENT: u32 = u32::MAX;
@@ -216,6 +217,9 @@ struct Ctx<'a> {
     tag_rule: Option<&'a Rule>,
     found: FoundHook<'a>,
     dev: u64,
+    /// The mount points strictly below the root, as paths below the root that the scan builds.
+    /// A bind mount keeps the `dev` of its source, so only the mount table shows it.
+    mounts: HashSet<PathBuf>,
     seen_hardlinks: Mutex<HashSet<(u64, u64)>>,
     errors: AtomicU64,
     unreadable: Mutex<Vec<Unreadable>>,
@@ -274,7 +278,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// Scans `root` in parallel. Does not follow symlinks and does not cross mount points.
+/// Scans `root` in parallel. Does not follow symlinks and does not cross mount points: a folder
+/// on another device, or a mount point in the mount table, such as a bind mount.
 pub fn scan(root: &Path) -> std::io::Result<Tree> {
     scan_with(
         root,
@@ -287,8 +292,40 @@ pub fn scan(root: &Path) -> std::io::Result<Tree> {
 
 /// Like [`scan`], and reports progress through `progress` and each project artifact of `rules`
 /// through `found`. Setting `cancel` stops the scan soon after, with an `Interrupted` error.
+/// Reads the mount table once; a failed read fails the scan with its reason.
 pub fn scan_with(
     root: &Path,
+    cancel: &AtomicBool,
+    progress: Progress<'_>,
+    rules: &[Rule],
+    found: FoundHook<'_>,
+) -> std::io::Result<Tree> {
+    let mounts = mount_table(Mounts::read())?;
+    scan_in(root, &mounts, cancel, progress, rules, found)
+}
+
+/// The mount table of a scan from `read`: a failed read fails the scan with its reason, and
+/// never gives an empty table.
+fn mount_table(read: Result<Mounts, crate::Error>) -> std::io::Result<Mounts> {
+    read.map_err(std::io::Error::other)
+}
+
+/// Like [`scan`], with the mount table `mounts`, which a caller has read already.
+pub(crate) fn scan_at(root: &Path, mounts: &Mounts) -> std::io::Result<Tree> {
+    scan_in(
+        root,
+        mounts,
+        &AtomicBool::new(false),
+        &|_, _, _, _| {},
+        &[],
+        &|_, _, _, _| {},
+    )
+}
+
+/// Like [`scan_with`], with the mount table `mounts`.
+pub(crate) fn scan_in(
+    root: &Path,
+    mounts: &Mounts,
     cancel: &AtomicBool,
     progress: Progress<'_>,
     rules: &[Rule],
@@ -300,6 +337,7 @@ pub fn scan_with(
         tag_rule: rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE),
         found,
         dev: crate::fsmeta::dev(&meta),
+        mounts: mounts_below(root, mounts)?,
         seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
         unreadable: Mutex::default(),
@@ -335,6 +373,18 @@ pub fn scan_with(
         errors: ctx.errors.into_inner(),
         unreadable: ctx.unreadable.into_inner().unwrap(),
     })
+}
+
+/// The mount points of `mounts` strictly below `root`, as `root` joined with their path below the
+/// canonical root. The scan does not follow symlinks, so it builds the same paths.
+fn mounts_below(root: &Path, mounts: &Mounts) -> std::io::Result<HashSet<PathBuf>> {
+    let real = dunce::canonicalize(root)?;
+    Ok(mounts
+        .0
+        .iter()
+        .filter_map(|m| m.strip_prefix(&real).ok())
+        .map(|below| root.join(below))
+        .collect())
 }
 
 fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {
@@ -413,8 +463,9 @@ fn scan_dir<'a>(
             nodes[0].cache_tag = true;
         }
         if meta.is_dir() {
-            if crate::fsmeta::dev(&meta) == ctx.dev {
-                subdirs.push((entry.path(), name, meta));
+            let path = entry.path();
+            if crate::fsmeta::dev(&meta) == ctx.dev && !ctx.mounts.contains(&path) {
+                subdirs.push((path, name, meta));
             }
             continue;
         }
@@ -992,6 +1043,41 @@ mod tests {
 
         // The throttle lets the first report through at once; the last one holds the totals.
         assert!(reports.into_inner() >= 2);
+    }
+
+    #[test]
+    fn scan_skips_a_mount_point_folder() {
+        // The temp folder can be below a symlink, such as /var on macOS, and the table holds
+        // canonical paths.
+        let dir = std::env::temp_dir().join(format!("dclean-mount-point-{}", std::process::id()));
+        fs::create_dir_all(dir.join("bind")).unwrap();
+        fs::write(dir.join("own.bin"), b"x").unwrap();
+        fs::write(dir.join("bind/on-mount.bin"), b"x").unwrap();
+        let real = dunce::canonicalize(&dir).unwrap();
+        let mounts = Mounts(vec![PathBuf::from("/"), real.join("bind")]);
+
+        let tree = scan_at(&dir, &mounts);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let names: Vec<String> = tree
+            .unwrap()
+            .nodes
+            .iter()
+            .map(|n| n.name.to_string())
+            .collect();
+        assert_eq!(names[1..], ["own.bin"]);
+    }
+
+    #[test]
+    fn scan_fails_when_the_mount_table_cannot_be_read() {
+        let read = Err(crate::Error::Other(
+            "cannot read the mount table: /sbin/mount: Timeout".into(),
+        ));
+
+        let result = mount_table(read);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("cannot read the mount table"), "{message}");
     }
 
     #[test]

@@ -456,6 +456,9 @@ pub(crate) fn run_until(
         let _ = send.send(stdout.read_to_string(&mut out).map(|_| out));
     });
     let start = Instant::now();
+    // The poll starts short, so a fast command such as `/sbin/mount` at the start of each scan
+    // costs a few milliseconds, and grows to 20 ms for a long command.
+    let mut poll = Duration::from_millis(1);
     loop {
         match child.try_wait().map_err(failed)? {
             Some(status) if status.success() => break,
@@ -469,7 +472,10 @@ pub(crate) fn run_until(
                     RunError::Timeout
                 });
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+            None => {
+                std::thread::sleep(poll);
+                poll = (poll * 2).min(Duration::from_millis(20));
+            }
         }
     }
     // A process that the command started can keep stdout open after the exit: wait for the end

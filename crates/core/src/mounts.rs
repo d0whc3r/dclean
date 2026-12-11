@@ -53,7 +53,8 @@ impl Mounts {
 #[cfg(target_os = "linux")]
 fn read_table() -> Result<Vec<PathBuf>, Error> {
     const MOUNTINFO: &str = "/proc/self/mountinfo";
-    let text = std::fs::read(MOUNTINFO).map_err(|e| Error::io(Path::new(MOUNTINFO), e))?;
+    let text = std::fs::read(MOUNTINFO)
+        .map_err(|e| Error::Other(format!("cannot read the mount table: {MOUNTINFO}: {e}")))?;
     Ok(parse_mountinfo(&text))
 }
 
