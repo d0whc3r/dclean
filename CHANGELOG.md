@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/d0whc3r/dclean/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### Features
+
+* **docs:** redesign the docs site, add guides for each tab, and link the docs from every client ([679280f](https://github.com/d0whc3r/dclean/commit/679280f0a7cb1a13373b4b1312829c12c491297b))
+* update dclean in the background and offer a restart in each client ([679280f](https://github.com/d0whc3r/dclean/commit/679280f0a7cb1a13373b4b1312829c12c491297b))
+
+
+### Bug Fixes
+
+* **deps:** keep rusqlite at 0.43, the version rusqlite_migration 2.9 needs ([fb2c852](https://github.com/d0whc3r/dclean/commit/fb2c852ba71ff3e2c5cb3b1398a348a7ec58aba0))
+* **deps:** override css-what to 8.1.0 for its three advisories ([ccda772](https://github.com/d0whc3r/dclean/commit/ccda7723a5f3f589d34e7b1ab78b515319e4d2c5))
+* **deps:** update rust crate rusqlite to 0.44 ([#96](https://github.com/d0whc3r/dclean/issues/96)) ([33e2c3f](https://github.com/d0whc3r/dclean/commit/33e2c3fa2a0ed60b2408e4d38ca66c06c941686d))
+
 ## [0.2.0](https://github.com/d0whc3r/dclean/compare/v0.1.0...v0.2.0) (2026-12-10)
 
 
