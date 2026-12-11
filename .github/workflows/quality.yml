@@ -20,8 +20,8 @@ env:
   HUSKY: '0'
 
 jobs:
-  # One job on the self-hosted runner: the setup runs once, and the checks run one after another.
-  # The PR of a fork never runs here, because it would run untrusted code on the runner host.
+  # One job: the setup runs once, and the checks run one after another.
+  # The PR of a fork never runs here, because it would run untrusted code with the repository cache.
   # A Renovate PR runs here, so that a dependency update that breaks the build is red before its merge.
   quality:
     if: >-
@@ -32,7 +32,9 @@ jobs:
             github.event.pull_request.user.login == 'renovate[bot]')) ||
           (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
            github.actor == github.repository_owner) }}
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    # ponytail: GitHub-hosted while the self-hosted runner is not registered in the public repository.
+    # Set runs-on back to [self-hosted, linux, x64, dclean, oci] when it is online again, and drop the apt step.
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     env:
       CARGO_TERM_COLOR: always
@@ -42,6 +44,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # The packages of .github/ci/Containerfile that the GitHub-hosted image lacks.
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
+          xargs sudo apt-get install -y --no-install-recommends < .github/ci/chromium-packages.txt
+          sudo apt-get install -y --no-install-recommends lld llvm
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: quality
