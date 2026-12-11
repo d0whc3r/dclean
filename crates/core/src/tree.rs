@@ -337,7 +337,7 @@ pub(crate) fn scan_in(
         tag_rule: rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE),
         found,
         dev: crate::fsmeta::dev(&meta),
-        mounts: mounts_below(root, mounts)?,
+        mounts: mounts.below(root)?,
         seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
         unreadable: Mutex::default(),
@@ -373,18 +373,6 @@ pub(crate) fn scan_in(
         errors: ctx.errors.into_inner(),
         unreadable: ctx.unreadable.into_inner().unwrap(),
     })
-}
-
-/// The mount points of `mounts` strictly below `root`, as `root` joined with their path below the
-/// canonical root. The scan does not follow symlinks, so it builds the same paths.
-fn mounts_below(root: &Path, mounts: &Mounts) -> std::io::Result<HashSet<PathBuf>> {
-    let real = dunce::canonicalize(root)?;
-    Ok(mounts
-        .0
-        .iter()
-        .filter_map(|m| m.strip_prefix(&real).ok())
-        .map(|below| root.join(below))
-        .collect())
 }
 
 fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {

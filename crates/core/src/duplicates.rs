@@ -2,7 +2,7 @@
 //! SHA-256. A file passes three stages: the size, the hash of its first 64 KiB, and the hash of
 //! all of it. Hard links share one inode, so they are reported apart and free nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::tree::{Throttle, UNREADABLE_SAMPLE};
-use crate::{Config, Error, ReadOp, Unreadable};
+use crate::{Config, Error, Mounts, ReadOp, Unreadable};
 
 /// The head of a file that the second stage hashes.
 const PARTIAL: u64 = 64 * 1024;
@@ -283,13 +283,14 @@ impl<'a> Log<'a> {
     }
 }
 
-/// Finds the groups of duplicate files of at least `min_size` bytes (and never empty files)
-/// under `roots` and `references`, and marks each copy under a reference folder as a reference.
-/// Does not follow symlinks, stays on the device of each root, and skips the protected and
-/// ignored paths of `config`. A root inside another root, or a reference folder that overlaps a
-/// root, is read once. Reports its progress to `report`. With a `cache`, takes its hashes
-/// instead of reading the files again, and adds the hashes that it reads. Returns `None` when
-/// `stop` is set before the end; `cache` then holds the hashes read so far.
+/// Finds the groups of duplicate files of at least `min_size` bytes (and never empty files) under
+/// `roots` and `references`, and marks each copy under a reference folder as a reference. Does not
+/// follow symlinks, stays on the device of each root, does not enter a mount point of the mount
+/// table, and skips the protected and ignored paths of `config`. Reads the mount table once; a
+/// failed read fails the find with its reason. A root inside another root, or a reference folder
+/// that overlaps a root, is read once. Reports its progress to `report`. With a `cache`, takes its
+/// hashes instead of reading the files again, and adds the hashes that it reads. Returns `None`
+/// when `stop` is set before the end; `cache` then holds the hashes read so far.
 pub fn find_duplicates(
     roots: &[PathBuf],
     references: &[PathBuf],
@@ -301,14 +302,10 @@ pub fn find_duplicates(
 ) -> Result<Option<Duplicates>, Error> {
     let real = outermost(roots)?;
     let refs = outermost(references)?;
+    let all = outermost(&[real.clone(), refs.clone()].concat())?;
+    let mounts = Mounts::read()?;
     let log = Log::new(report, stop);
-    log.send(DuplicatePhase::Listing);
-    let mut files = Vec::new();
-    for root in outermost(&[real.clone(), refs.clone()].concat())? {
-        let dev =
-            crate::fsmeta::dev(&fs::symlink_metadata(&root).map_err(|e| Error::io(&root, e))?);
-        files.extend(walk(&root, dev, min_size.max(1), config, &log));
-    }
+    let mut files = list(&all, &mounts, min_size, config, &log)?;
     if log.stopped() {
         return Ok(None);
     }
@@ -328,6 +325,35 @@ pub fn find_duplicates(
         errors: log.errors.into_inner(),
         changed: log.changed.into_inner(),
     }))
+}
+
+/// The regular files of at least `min_size` bytes (and never empty) under `roots`, which are
+/// real paths, each on the device of its root and outside the mount points of `mounts`.
+fn list(
+    roots: &[PathBuf],
+    mounts: &Mounts,
+    min_size: u64,
+    config: &Config,
+    log: &Log,
+) -> Result<Vec<DuplicateFile>, Error> {
+    log.send(DuplicatePhase::Listing);
+    let mut files = Vec::new();
+    for root in roots {
+        let dev = crate::fsmeta::dev(&fs::symlink_metadata(root).map_err(|e| Error::io(root, e))?);
+        let skip = Skip {
+            dev,
+            mounts: mounts.below(root).map_err(|e| Error::io(root, e))?,
+        };
+        files.extend(walk(root, &skip, min_size.max(1), config, log));
+    }
+    Ok(files)
+}
+
+/// The folders that the listing of one root does not enter: those on another device than
+/// `dev`, and the mount points of `mounts`.
+struct Skip {
+    dev: u64,
+    mounts: HashSet<PathBuf>,
 }
 
 /// The real paths of `paths`, sorted, without a path inside another one.
@@ -359,7 +385,7 @@ pub fn verify_duplicate(file: &DuplicateFile) -> Result<(), Error> {
 }
 
 /// The regular files of at least `min` bytes under `dir`.
-fn walk(dir: &Path, dev: u64, min: u64, config: &Config, log: &Log) -> Vec<DuplicateFile> {
+fn walk(dir: &Path, skip: &Skip, min: u64, config: &Config, log: &Log) -> Vec<DuplicateFile> {
     if log.stopped() {
         return Vec::new();
     }
@@ -392,7 +418,7 @@ fn walk(dir: &Path, dev: u64, min: u64, config: &Config, log: &Log) -> Vec<Dupli
                 continue;
             }
         };
-        if meta.is_dir() && crate::fsmeta::dev(&meta) == dev {
+        if meta.is_dir() && crate::fsmeta::dev(&meta) == skip.dev && !skip.mounts.contains(&path) {
             subdirs.push(path);
         } else if meta.is_file() && meta.len() >= min {
             log.count(DuplicatePhase::Listing, meta.len());
@@ -408,7 +434,7 @@ fn walk(dir: &Path, dev: u64, min: u64, config: &Config, log: &Log) -> Vec<Dupli
     }
     let nested: Vec<Vec<DuplicateFile>> = subdirs
         .par_iter()
-        .map(|d| walk(d, dev, min, config, log))
+        .map(|d| walk(d, skip, min, config, log))
         .collect();
     files.extend(nested.into_iter().flatten());
     files

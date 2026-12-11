@@ -287,19 +287,19 @@ fn unreadable_files_are_listed_with_a_reason() {
 #[cfg(unix)]
 #[test]
 fn changed_files_are_dropped_and_refused() {
-    use std::os::unix::fs::MetadataExt;
     let dir = fixture("changed");
     for name in ["a", "b", "c"] {
         fs::write(dir.join(name), "content").unwrap();
     }
     let log = Log::new(&|_| {}, &NO_STOP);
-    let files = walk(
-        &dir,
-        fs::metadata(&dir).unwrap().dev(),
+    let files = list(
+        std::slice::from_ref(&dir),
+        &Mounts::none(),
         1,
         &Config::default(),
         &log,
-    );
+    )
+    .unwrap();
     let changed = files
         .iter()
         .find(|f| f.path.ends_with("c"))
@@ -585,4 +585,27 @@ fn duplicates_pause_reads_a_file_replaced_with_the_same_size_and_mtime() {
 
     assert_eq!(found.groups[0].files.len(), 3, "{found:?}");
     assert_eq!(read, 12, "only `c` is read again");
+}
+
+#[test]
+fn duplicates_skip_a_mount_point_folder() {
+    let dir = fixture("mount-point");
+    fs::create_dir_all(dir.join("bind")).unwrap();
+    fs::write(dir.join("own.bin"), "same content").unwrap();
+    fs::write(dir.join("bind/on-mount.bin"), "same content").unwrap();
+    let mounts = Mounts(vec![PathBuf::from("/"), dir.join("bind")]);
+    let log = Log::new(&|_| {}, &NO_STOP);
+
+    let files = list(
+        std::slice::from_ref(&dir),
+        &mounts,
+        1,
+        &Config::default(),
+        &log,
+    )
+    .unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+
+    let paths: Vec<PathBuf> = files.into_iter().map(|f| f.path).collect();
+    assert_eq!(paths, [dir.join("own.bin")]);
 }

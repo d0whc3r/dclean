@@ -9,15 +9,18 @@
 //! app/package.json
 //! app/node_modules/own.bin       on the filesystem of the folder
 //! app/node_modules/tmpfs/        a tmpfs mount, which holds on-mount.bin
-//! app/node_modules/bind/         a bind mount of a folder outside the scan on the filesystem of
-//!                                the folder, which holds on-mount.bin
+//! app/node_modules/bind/         a bind mount of ../other/data, a folder outside the scan on the
+//!                                filesystem of the folder, which holds on-mount.bin
 //! ```
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};
 
+use std::sync::atomic::AtomicBool;
+
 use dclean_core::{
-    Candidate, Config, Error, Method, Mounts, all_rules, clean, project_candidates, scan,
+    Candidate, Config, Error, Method, Mounts, all_rules, clean, find_duplicates, measure,
+    project_candidates, scan,
 };
 
 const MOUNTS: [&str; 2] = ["tmpfs", "bind"];
@@ -88,6 +91,49 @@ fn scan_skips_a_same_filesystem_bind_mount() {
 
     let names: Vec<&str> = tree.nodes.iter().map(|n| &*n.name).collect();
     assert!(!names.contains(&"bind"), "{names:?}");
+}
+
+/// The size walk of a candidate does not enter the bind mount (issue #138).
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn walk_skips_a_same_filesystem_bind_mount() {
+    let dir = folder();
+
+    let m = measure(&dir.join("app/node_modules"));
+
+    // Each file on a mount is 1 MiB; own.bin is 4 KiB.
+    assert!(m.logical_bytes < 1024 * 1024, "{m:?}");
+}
+
+/// The duplicate listing does not enter the bind mount (issue #138). Its source is a root too: a
+/// listing through the bind path would report the two paths of one inode as hard links.
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn duplicates_skip_a_same_filesystem_bind_mount() {
+    let dir = folder();
+    let source = dir.parent().unwrap().join("other/data");
+    let roots = [dir.join("app/node_modules"), source];
+
+    let found = find_duplicates(
+        &roots,
+        &[],
+        1,
+        &Config::default(),
+        &|_| {},
+        None,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+    .unwrap();
+
+    let bind = dir.join("app/node_modules/bind");
+    let paths: Vec<&PathBuf> = found
+        .groups
+        .iter()
+        .flat_map(|g| g.files.iter().map(|f| &f.path))
+        .chain(found.hard_links.iter().flat_map(|h| &h.paths))
+        .collect();
+    assert!(paths.iter().all(|p| !p.starts_with(&bind)), "{paths:?}");
 }
 
 /// The refusal comes before the move, so the test needs no Trash folder that works.

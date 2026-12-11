@@ -70,3 +70,31 @@ fn explorer_refuses_a_real_mount() {
         assert!(mount.join(ON_MOUNT).is_file(), "{}", mount.display());
     }
 }
+
+/// The Explorer listing does not walk into the bind mount (issue #138): the `bind` child keeps
+/// its own size, and the size of `node_modules` leaves out the bytes of the bind mount.
+#[test]
+#[ignore = "needs the mounts of `make test-mounts`"]
+fn list_folder_skips_a_same_filesystem_bind_mount() {
+    let dir = folder();
+    let app = App::new(
+        Config::default(),
+        dir.parent().unwrap().join("config"),
+        Arc::new(|_| {}),
+    );
+    let size_of = |folder: &Path, child: &str| {
+        app.list_folder(folder.to_str().unwrap())
+            .unwrap()
+            .into_iter()
+            .find(|e| e.name == child)
+            .unwrap()
+            .size
+    };
+
+    let bind = size_of(&dir.join("app/node_modules"), "bind");
+    let modules = size_of(&dir.join("app"), "node_modules");
+
+    // Each file on a mount is 1 MiB; own.bin is 4 KiB.
+    assert!(bind < 1024 * 1024, "{bind}");
+    assert!(modules < 1024 * 1024, "{modules}");
+}

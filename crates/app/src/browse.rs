@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use dclean_apps::Roots;
-use dclean_core::{Mounts, Safety, deny_reason, expand_home, move_to_trash};
+use dclean_core::{Mounts, Safety, deny_reason, expand_home, measure_in, move_to_trash};
 use rayon::prelude::*;
 
 use crate::jobs::Outcome;
@@ -130,7 +130,8 @@ impl App {
     /// The children of the folder at `path`, read from disk now, largest first. It works for a
     /// folder outside the last scan too. A size is the disk usage of the child: no symlink is
     /// followed, no mount point is crossed, and a hard-linked file counts once. A symlink child
-    /// keeps its own size. A missing path, a symlink, or a file is refused.
+    /// and a mount point keep their own size. A missing path, a symlink, or a file is refused.
+    /// Reads the mount table once; a failed read fails the call with its reason.
     pub fn list_folder(&self, path: &str) -> Result<Vec<FolderEntry>, AppError> {
         let dir = expand_home(path);
         if !dir.is_absolute() {
@@ -150,7 +151,8 @@ impl App {
         if !meta.is_dir() {
             return Err(AppError::new(format!("{} is not a folder", dir.display())));
         }
-        let measure = Arc::clone(&self.lock().measure);
+        let mounts = Mounts::read()?;
+        let mount_points = mounts.below(&dir)?;
         // `DirEntry::metadata` does not follow symlinks.
         let children: Vec<(PathBuf, std::fs::Metadata)> = std::fs::read_dir(&dir)?
             .filter_map(Result::ok)
@@ -159,10 +161,13 @@ impl App {
         let mut entries: Vec<FolderEntry> = children
             .par_iter()
             .map(|(child, m)| {
-                // A child on another device is a mount point: its own size only.
-                let walk = !m.file_type().is_symlink() && fsmeta::dev(m) == fsmeta::dev(&meta);
+                // A child on another device or in the mount table is a mount point: its own
+                // size only.
+                let walk = !m.file_type().is_symlink()
+                    && fsmeta::dev(m) == fsmeta::dev(&meta)
+                    && !mount_points.contains(child);
                 let size = if walk {
-                    measure(child, &AtomicBool::new(false)).disk_bytes
+                    measure_in(child, &mounts, &AtomicBool::new(false)).disk_bytes
                 } else {
                     fsmeta::disk_bytes(m)
                 };
@@ -216,11 +221,12 @@ impl App {
                 Ok(real)
             });
         let path = target.clone().unwrap_or(requested);
-        let size = if target.is_ok() {
-            let measure = Arc::clone(&self.lock().measure);
-            measure(&path, &AtomicBool::new(false)).disk_bytes
-        } else {
-            0
+        let size = match (&target, mounts) {
+            (Ok(_), Ok(mounts)) => {
+                let measure = Arc::clone(&self.lock().measure);
+                measure(&path, mounts, &AtomicBool::new(false)).disk_bytes
+            }
+            _ => 0,
         };
         let error = target
             .err()

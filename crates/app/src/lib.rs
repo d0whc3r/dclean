@@ -67,10 +67,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, EngineClis, MeasureFn, Method, Mounts, Rule, RuleOrigin,
-    SourcedRule, Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at,
-    clean, clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
-    match_candidates, measure_candidates, measure_with, scan_with, sourced_rules, worktree_hints,
+    Candidate as Found, Config, EngineClis, Measure, Method, Mounts, Rule, RuleOrigin, SourcedRule,
+    Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at, clean,
+    clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
+    match_candidates, measure_candidates, measure_in, scan_with, sourced_rules, worktree_hints,
 };
 
 pub use dclean_apps::{
@@ -158,8 +158,11 @@ struct ScanJob {
     cache_epoch: u64,
     engine_clis: Option<EngineClis>,
     git: PathBuf,
-    measure: Arc<MeasureFn>,
+    measure: Arc<AppMeasure>,
 }
+
+/// Measures a path with the mount table of its operation until the flag is set.
+pub(crate) type AppMeasure = dyn Fn(&Path, &Mounts, &AtomicBool) -> Measure + Send + Sync;
 
 struct State {
     config: Config,
@@ -201,7 +204,7 @@ struct State {
     /// The `git` program of the artifact guard of a scan; unit tests set a slow fake.
     git: PathBuf,
     /// The measure of the candidates and caches of a scan; unit tests set a slow fake.
-    measure: Arc<MeasureFn>,
+    measure: Arc<AppMeasure>,
     /// Goes up at each change of `protected` or `ignored`, so an undo of an older change is refused.
     exclusions_epoch: u64,
     /// `protected` and `ignored` before the change of `exclusions_epoch`, for `undo_exclusions`;
@@ -508,7 +511,7 @@ impl App {
                 caches_measured: None,
                 engine_clis: None,
                 git: PathBuf::from("git"),
-                measure: Arc::new(measure_with),
+                measure: Arc::new(measure_in),
                 exclusions_epoch: 0,
                 exclusions_before: None,
                 ui: None,
@@ -798,11 +801,15 @@ impl App {
                 let measuring = |d, t, p: &Path| report(ScanPhase::Measuring, d, t, p);
                 let caches = |d, t, p: &Path| report(ScanPhase::Caches, d, t, p);
                 let git = || std::process::Command::new(&git);
+                // One mount table for the measures of the candidates and the caches.
+                let mounts = Mounts::read().map_err(std::io::Error::other)?;
+                let with_table = Arc::clone(&measure);
+                let measure = move |p: &Path, c: &AtomicBool| with_table(p, &mounts, c);
                 let steps = |progress| Steps {
                     cancel: &cancel,
                     progress,
                     git: &git,
-                    measure: &*measure,
+                    measure: &measure,
                 };
                 report(ScanPhase::Matching, 0, 0, &root);
                 let mut found = match_candidates(&tree, &rules, &config, &steps(&matching));
@@ -1287,6 +1294,7 @@ impl App {
     pub fn list_items(&self, path: &str) -> Result<Vec<ItemList>, AppError> {
         let (candidate, rule, _) = self.command_target(&expand_home(path))?;
         let measure = Arc::clone(&self.lock().measure);
+        let mounts = Mounts::read()?;
         let lists = rule.items.iter().map(|table| {
             let (rows, error) = match dclean_core::list_rows(&candidate, table) {
                 Ok(rows) => (rows, None),
@@ -1298,7 +1306,7 @@ impl App {
                 .map(|row| ItemEntry {
                     size: subfolders.then(|| {
                         let entry = candidate.path.join(&row.values[0]);
-                        measure(&entry, &AtomicBool::new(false)).disk_bytes
+                        measure(&entry, &mounts, &AtomicBool::new(false)).disk_bytes
                     }),
                     values: row.values,
                     label: row.label,
@@ -1364,7 +1372,11 @@ impl App {
         let exists = path.exists();
         let left = if exists {
             let measure = Arc::clone(&self.lock().measure);
-            measure(path, &AtomicBool::new(false))
+            let cancel = AtomicBool::new(false);
+            match Mounts::read() {
+                Ok(mounts) => measure(path, &mounts, &cancel),
+                Err(e) => dclean_core::measure_or_note(path, Err(e), &cancel),
+            }
         } else {
             dclean_core::Measure::default()
         };

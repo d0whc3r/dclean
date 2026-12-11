@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use dclean_core::{Measure, measure_paths};
+use dclean_core::{Measure, Mounts, measure_paths};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -47,16 +47,16 @@ struct Volume {
 impl Volume {
     /// The measure of all the items together, the bytes that the removed items free, and the
     /// bytes that move to the Trash.
-    fn measure(&self) -> (Measure, u64, u64) {
+    fn measure(&self, mounts: &Mounts) -> (Measure, u64, u64) {
         let all: Vec<PathBuf> = self.removed.iter().chain(&self.trashed).cloned().collect();
-        let union = measure_paths(&all);
+        let union = measure_paths(&all, mounts);
         let (removed, trashed) = match (self.removed.is_empty(), self.trashed.is_empty()) {
             (_, true) => (union.reclaimable_bytes, 0),
             (true, false) => (0, union.disk_bytes),
             // ponytail: a volume with both actions walks its removed items twice; keep the
             // bytes of each root in the walk if a mixed cleanup is too slow.
             (false, false) => {
-                let removed = measure_paths(&self.removed);
+                let removed = measure_paths(&self.removed, mounts);
                 (
                     removed.reclaimable_bytes,
                     union.disk_bytes.saturating_sub(removed.disk_bytes),
@@ -86,8 +86,9 @@ impl App {
     /// hard-linked file is reclaimable only when all its links are selected. An item counts only
     /// for the volume of its path, found by its device. A delete or a clean command adds its
     /// reclaimable bytes to the free space after; the other actions move the item to the Trash,
-    /// on the same disk. Only candidates of the last scan or cache list are accepted, as in
-    /// [`App::clean`].
+    /// on the same disk. The walk does not enter a mount point of the mount table, which it reads
+    /// once; a failed read fails the call with its reason. Only candidates of the last scan or
+    /// cache list are accepted, as in [`App::clean`].
     pub fn measure_plan(&self, items: &[JobRequest]) -> Result<SelectionSize, AppError> {
         let mut found = {
             let st = self.lock();
@@ -108,11 +109,12 @@ impl App {
                 _ => volume.trashed.push(path),
             }
         }
+        let mounts = Mounts::read()?;
         let mut total = Measure::default();
         let mut volumes = Vec::new();
         let mut left_out = Vec::new();
         for (dev, volume) in groups {
-            let (measure, removed, trashed_bytes) = volume.measure();
+            let (measure, removed, trashed_bytes) = volume.measure(&mounts);
             add(&mut total, measure);
             let any = volume.removed.iter().chain(&volume.trashed).next();
             match (dev, any.map(|p| free_bytes_of(p))) {

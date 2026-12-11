@@ -87,7 +87,7 @@ fn slow_git(dir: &Path, app: &App) {
 fn slow_measure(app: &App, limit: Duration) -> Arc<(AtomicUsize, AtomicUsize)> {
     let counts: Arc<(AtomicUsize, AtomicUsize)> = Arc::default();
     let shared = Arc::clone(&counts);
-    app.lock().measure = Arc::new(move |path, cancel| {
+    app.lock().measure = Arc::new(move |path, mounts, cancel| {
         let (running, most) = &*shared;
         most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
         let start = Instant::now();
@@ -95,7 +95,7 @@ fn slow_measure(app: &App, limit: Duration) -> Arc<(AtomicUsize, AtomicUsize)> {
             std::thread::sleep(Duration::from_millis(5));
         }
         running.fetch_sub(1, Ordering::SeqCst);
-        measure_with(path, cancel)
+        measure_in(path, mounts, cancel)
     });
     counts
 }

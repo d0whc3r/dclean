@@ -248,13 +248,13 @@ fn job_sizes_after_a_new_scan_leave_the_new_tree_and_candidates_alone() {
         Arc::new(AtomicBool::new(false)),
     );
     let (seen, wait) = (Arc::clone(&entered), Arc::clone(&release));
-    app.lock().measure = Arc::new(move |path, cancel| {
+    app.lock().measure = Arc::new(move |path, mounts, cancel| {
         if !seen.swap(true, Ordering::SeqCst) {
             while !wait.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        measure_with(path, cancel)
+        measure_in(path, mounts, cancel)
     });
 
     let id = app.start_jobs(vec![JobRequest {

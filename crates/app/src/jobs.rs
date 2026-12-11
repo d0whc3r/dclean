@@ -1035,11 +1035,11 @@ mod tests {
         s.app.set_job_limit(1);
         let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let wait = Arc::clone(&release);
-        s.app.lock().measure = Arc::new(move |path, cancel| {
+        s.app.lock().measure = Arc::new(move |path, mounts, cancel| {
             while !wait.load(std::sync::atomic::Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(10));
             }
-            dclean_core::measure_with(path, cancel)
+            dclean_core::measure_in(path, mounts, cancel)
         });
 
         let jobs = s.app.start_jobs(vec![

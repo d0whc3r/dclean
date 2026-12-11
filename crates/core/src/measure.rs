@@ -1,6 +1,6 @@
 //! Logical size, disk usage, and reclaimable space of candidates, measured without a tree.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -89,24 +89,59 @@ pub type MeasureFn = dyn Fn(&Path, &AtomicBool) -> Measure + Send + Sync;
 /// A cancel flag that is never set, for the callers that cannot stop.
 pub(crate) static NEVER: AtomicBool = AtomicBool::new(false);
 
-/// Measures `path`. Does not follow symlinks and does not cross mount points.
+/// Measures `path`. Does not follow symlinks and does not cross mount points: a folder on
+/// another device, or a mount point in the mount table, such as a bind mount.
 pub fn measure(path: &Path) -> Measure {
     measure_with(path, &NEVER)
 }
 
-/// Like [`measure`], and stops the walk soon after `cancel` is set, with partial sizes.
+/// Like [`measure`], and stops the walk soon after `cancel` is set, with partial sizes. Reads the
+/// mount table once: see [`measure_or_note`].
 pub fn measure_with(path: &Path, cancel: &AtomicBool) -> Measure {
-    walk(std::slice::from_ref(&path.to_path_buf()), cancel)
+    measure_or_note(path, crate::Mounts::read(), cancel)
 }
 
-/// Measures the union of `paths` in one walk: a repeated path and a path inside another one
-/// count once, and a hard-linked file is reclaimable only when all its links are inside.
+/// Measures `path` with the mount table of `read`. When the table could not be read, the measure
+/// logs the reason, has the [`SizeNote::Unreadable`] note, and skips only the folders on another
+/// device, so its size can hold the bytes of a bind mount below the path.
+pub fn measure_or_note(
+    path: &Path,
+    read: Result<crate::Mounts, crate::Error>,
+    cancel: &AtomicBool,
+) -> Measure {
+    match read {
+        Ok(mounts) => measure_in(path, &mounts, cancel),
+        Err(e) => {
+            eprintln!("dclean: {}: {e}", path.display());
+            let mut m = walk(std::slice::from_ref(&path.to_path_buf()), None, cancel);
+            m.notes.push(SizeNote::Unreadable);
+            m.notes.sort();
+            m.notes.dedup();
+            m
+        }
+    }
+}
+
+/// Like [`measure_with`], with the mount table `mounts`, which the caller has read already.
+pub fn measure_in(path: &Path, mounts: &crate::Mounts, cancel: &AtomicBool) -> Measure {
+    walk(
+        std::slice::from_ref(&path.to_path_buf()),
+        Some(mounts),
+        cancel,
+    )
+}
+
+/// Measures the union of `paths` in one walk, with the mount table `mounts`: a repeated path and
+/// a path inside another one count once, and a hard-linked file is reclaimable only when all its
+/// links are inside.
 // ponytail: a second walk after the scan costs time, not memory per node; keep the three sizes in the tree only if this walk is too slow.
-pub fn measure_paths(paths: &[PathBuf]) -> Measure {
-    walk(paths, &NEVER)
+pub fn measure_paths(paths: &[PathBuf], mounts: &crate::Mounts) -> Measure {
+    walk(paths, Some(mounts), &NEVER)
 }
 
-fn walk(paths: &[PathBuf], cancel: &AtomicBool) -> Measure {
+/// Walks `paths`. A folder that is a mount point of `mounts` is not entered; with no table, only
+/// a folder on another device is not entered.
+fn walk(paths: &[PathBuf], mounts: Option<&crate::Mounts>, cancel: &AtomicBool) -> Measure {
     let mut roots: Vec<&PathBuf> = paths.iter().collect();
     roots.sort();
     let mut kept: Vec<&PathBuf> = Vec::new();
@@ -116,8 +151,15 @@ fn walk(paths: &[PathBuf], cancel: &AtomicBool) -> Measure {
             kept.push(root);
         }
     }
+    // A root that cannot be read has no mount points below it: its walk notes it as unreadable.
+    let mounts = mounts.map_or_else(HashSet::new, |m| {
+        kept.iter()
+            .flat_map(|root| m.below(root).unwrap_or_default())
+            .collect()
+    });
     let walk = Walk {
         cancel,
+        mounts,
         links: Mutex::default(),
         logical: AtomicU64::default(),
         disk: AtomicU64::default(),
@@ -133,6 +175,8 @@ type Links = HashMap<(u64, u64), (u64, u64, u64)>;
 
 struct Walk<'a> {
     cancel: &'a AtomicBool,
+    /// The mount points below the roots, as the walk builds their paths.
+    mounts: HashSet<PathBuf>,
     links: Mutex<Links>,
     logical: AtomicU64,
     disk: AtomicU64,
@@ -215,7 +259,7 @@ impl Walk<'_> {
             };
             if !meta.is_dir() {
                 self.entry(&path, &meta, dev);
-            } else if crate::fsmeta::dev(&meta) == dev {
+            } else if crate::fsmeta::dev(&meta) == dev && !self.mounts.contains(&path) {
                 subdirs.push((path, meta));
             }
         }
@@ -525,16 +569,47 @@ mod tests {
         assert!(shared.notes.contains(&SizeNote::HardLinks));
 
         // Both links measured together are reclaimable; a nested path counts once.
-        let both = measure_paths(&[
-            dir.join("shared"),
-            dir.join("outside"),
-            dir.join("shared/c"),
-        ]);
+        let both = measure_paths(
+            &[
+                dir.join("shared"),
+                dir.join("outside"),
+                dir.join("shared/c"),
+            ],
+            &crate::Mounts::none(),
+        );
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(both.logical_bytes, 64 * 1024);
         assert_eq!(both.reclaimable_bytes, both.disk_bytes);
         assert!(!both.notes.contains(&SizeNote::HardLinks));
         assert_eq!(std::mem::size_of::<crate::tree::Node>(), 40);
+    }
+
+    #[test]
+    fn walk_skips_a_mount_point_folder() {
+        let dir = temp("mount-point");
+        fs::create_dir_all(dir.join("bind")).unwrap();
+        fs::write(dir.join("own.bin"), b"x").unwrap();
+        fs::write(dir.join("bind/on-mount.bin"), vec![1u8; 64 * 1024]).unwrap();
+        let mounts = crate::Mounts(vec![PathBuf::from("/"), dir.join("bind")]);
+
+        let m = measure_in(&dir, &mounts, &NEVER);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(m.logical_bytes, 1, "{m:?}");
+    }
+
+    #[test]
+    fn measure_or_note_without_a_mount_table_is_an_estimate() {
+        let dir = temp("no-table");
+        fs::write(dir.join("own.bin"), b"x").unwrap();
+        let read = Err(crate::Error::Other("cannot read the mount table".into()));
+
+        let m = measure_or_note(&dir, read, &NEVER);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(m.logical_bytes, 1, "{m:?}");
+        assert!(m.notes.contains(&SizeNote::Unreadable), "{m:?}");
+        assert!(m.estimated());
     }
 
     #[test]

@@ -61,8 +61,8 @@ pub use items::{
     item_table, list_rows,
 };
 pub use measure::{
-    Measure, MeasureFn, RunError, SizeNote, local_snapshots, measure, measure_paths, measure_with,
-    mount_point, run_with_timeout,
+    Measure, MeasureFn, RunError, SizeNote, local_snapshots, measure, measure_in, measure_or_note,
+    measure_paths, measure_with, mount_point, run_with_timeout,
 };
 pub use mounts::Mounts;
 pub use project::{GroupSource, ProjectGroup};

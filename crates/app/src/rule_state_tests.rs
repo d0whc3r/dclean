@@ -247,9 +247,9 @@ fn rules_verified_partial_preview_shows_a_match_while_the_scan_runs() {
     };
     let app = crate::test_app(config, dir.join("config"), emit);
     // Each measure waits, so the scan still runs after its previews.
-    app.lock().measure = Arc::new(|path, cancel| {
+    app.lock().measure = Arc::new(|path, mounts, cancel| {
         std::thread::sleep(Duration::from_millis(500));
-        dclean_core::measure_with(path, cancel)
+        dclean_core::measure_in(path, mounts, cancel)
     });
     app.start_scan(Some(dir.join("projects").display().to_string()))
         .unwrap();

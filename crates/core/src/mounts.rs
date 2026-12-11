@@ -1,6 +1,7 @@
 //! The mount table, read when a clean job starts, so a cleanup never enters a filesystem that
 //! was mounted below a candidate after the scan.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::Error;
@@ -42,6 +43,18 @@ impl Mounts {
             }),
             None => Ok(()),
         }
+    }
+
+    /// The mount points at or below `root`, as `root` joined with their path below the canonical
+    /// root: the paths that a walk of `root`, which follows no symlink, builds.
+    pub fn below(&self, root: &Path) -> std::io::Result<HashSet<PathBuf>> {
+        let real = dunce::canonicalize(root)?;
+        Ok(self
+            .0
+            .iter()
+            .filter_map(|m| m.strip_prefix(&real).ok())
+            .map(|below| root.join(below))
+            .collect())
     }
 
     #[cfg(test)]
