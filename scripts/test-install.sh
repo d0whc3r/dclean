@@ -22,7 +22,7 @@ check() {
 tag=v9.9.9
 release="$tmp/release/$tag"
 mkdir -p "$release"
-for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+for target in x86_64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin; do
   name="dclean-$tag-$target"
   mkdir -p "$tmp/build/$name"
   cat >"$tmp/build/$name/dclean" <<'EOF'

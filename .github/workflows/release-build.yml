@@ -1,11 +1,11 @@
 name: Build release files
 
-# Every job runs on Linux. One file for each platform and desktop app: the CLI for Linux x64,
-# macOS arm64 and x64, and Windows x64; the AppImage, the macOS .app.tar.gz of each arch, and the
-# Windows NSIS installer. The macOS builds are cross-compiled with cargo-zigbuild and a macOS SDK,
-# and the macOS app is bundled by hand, as in crosscheck. The Windows builds are cross-compiled
-# with cargo-xwin. Each job uploads its files and their .sha256 to the GitHub release that
-# release-please created; --clobber lets a second attempt replace them.
+# Every job runs on Linux. One file for each platform and desktop app: the CLI for Linux x64
+# (static, with musl), macOS arm64 and x64, and Windows x64; the AppImage, the macOS .app.tar.gz
+# of each arch, and the Windows NSIS installer. The macOS builds are cross-compiled with
+# cargo-zigbuild and a macOS SDK, and the macOS app is bundled by hand, as in crosscheck. The
+# Windows builds are cross-compiled with cargo-xwin. Each job uploads its files and their .sha256
+# to the GitHub release that release-please created; --clobber lets a second attempt replace them.
 on:
   workflow_call:
     inputs:
@@ -81,9 +81,11 @@ jobs:
       - &build-web
         name: Build the UI
         run: pnpm run build
+      # The CLI links musl statically, so it runs on any Linux x86_64, also without glibc.
       - name: Build and pack the CLI
         run: |
-          target=x86_64-unknown-linux-gnu
+          target=x86_64-unknown-linux-musl
+          rustup target add "$target"
           cargo zigbuild --locked --release --target "$target" -p dclean
           .github/scripts/package.sh "$TAG" "$target" "target/$target/release"
           cp install.sh dist/

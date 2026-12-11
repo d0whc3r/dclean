@@ -51,5 +51,6 @@ ENV MACOS_SDK_DIR="/opt/macos-sdk"
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/install-rustup.sh \
     && sh /tmp/install-rustup.sh -y --default-toolchain "${RUST_TOOLCHAIN}" --profile minimal \
        --component clippy --component rustfmt \
-       --target aarch64-apple-darwin --target x86_64-apple-darwin --target x86_64-pc-windows-msvc --no-modify-path \
+       --target aarch64-apple-darwin --target x86_64-apple-darwin --target x86_64-pc-windows-msvc \
+       --target x86_64-unknown-linux-musl --no-modify-path \
     && rm /tmp/install-rustup.sh

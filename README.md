@@ -16,7 +16,7 @@ Install the CLI with one command:
 curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh
 ```
 
-The script downloads the CLI of the latest release for your platform, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. On Windows, download the `.zip` of the CLI. The desktop app (`.app.tar.gz` for macOS, AppImage for Linux, `-setup.exe` for Windows) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
+The script downloads the CLI of the latest release for your platform (on Linux, the static `x86_64-unknown-linux-musl` build), checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. On Windows, download the `.zip` of the CLI. The desktop app (`.app.tar.gz` for macOS, AppImage for Linux, `-setup.exe` for Windows) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
 
 ## Quick start
 

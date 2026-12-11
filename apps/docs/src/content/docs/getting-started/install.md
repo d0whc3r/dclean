@@ -59,16 +59,20 @@ On Windows, download `dclean-<tag>-x86_64-pc-windows-msvc.zip` and its `.sha256`
 
 Each release has the CLI for these platforms:
 
-| Platform             | Target                     | File      |
-| -------------------- | -------------------------- | --------- |
-| macOS, Apple silicon | `aarch64-apple-darwin`     | `.tar.gz` |
-| macOS, Intel         | `x86_64-apple-darwin`      | `.tar.gz` |
-| Linux x86_64         | `x86_64-unknown-linux-gnu` | `.tar.gz` |
-| Windows x86_64       | `x86_64-pc-windows-msvc`   | `.zip`    |
+| Platform             | Target                      | File      |
+| -------------------- | --------------------------- | --------- |
+| macOS, Apple silicon | `aarch64-apple-darwin`      | `.tar.gz` |
+| macOS, Intel         | `x86_64-apple-darwin`       | `.tar.gz` |
+| Linux x86_64         | `x86_64-unknown-linux-musl` | `.tar.gz` |
+| Windows x86_64       | `x86_64-pc-windows-msvc`    | `.zip`    |
+
+The Linux CLI is linked statically with musl, so it runs on any Linux x86_64 distribution, Alpine included, with no glibc.
 
 ## Update the CLI
 
 Run `dclean update`. It downloads the CLI of the latest release, checks its SHA-256 sum, and replaces the `dclean` binary. Run `dclean update --check` to only compare the versions. [Update dclean](/dclean/guides/updates/) describes the update of each client.
+
+A Linux CLI of v0.3.0 or earlier cannot update itself to the static build. Run `install.sh` once again to install it.
 
 dclean also checks for a newer release by itself:
 

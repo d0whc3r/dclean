@@ -23,6 +23,9 @@ const REPO: &str = "d0whc3r/dclean";
 /// release from a local server.
 const BASE_ENV: &str = "DCLEAN_UPDATE_BASE";
 
+/// The target triple of the Linux release archive: a static musl build, which runs without glibc.
+const LINUX_TARGET: &str = "x86_64-unknown-linux-musl";
+
 /// The target triple of the release archive, the same names as `install.sh`.
 const TARGET: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
     "aarch64-apple-darwin"
@@ -31,7 +34,7 @@ const TARGET: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) 
 } else if cfg!(windows) {
     "x86_64-pc-windows-msvc"
 } else {
-    "x86_64-unknown-linux-gnu"
+    LINUX_TARGET
 };
 
 /// The archive of the release: a zip on Windows, a gzipped tar elsewhere. Both open with `tar`,
@@ -338,6 +341,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn install_sh_uses_the_update_target() {
+        let install = include_str!("../../../install.sh");
+        assert!(install.contains(&format!("target={LINUX_TARGET} ;;")));
+        if !cfg!(windows) {
+            assert!(install.contains(&format!("target={TARGET} ;;")));
+        }
     }
 
     #[test]
