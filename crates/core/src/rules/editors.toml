@@ -5,7 +5,11 @@ id = "android-studio-logs"
 name = "Android Studio logs"
 ecosystem = "editors"
 safety = "caution"
-paths = ["~/Library/Logs/Google/AndroidStudio*/*.log*", "~/.cache/Google/AndroidStudio*/log/*.log*"]
+paths = [
+  "~/Library/Logs/Google/AndroidStudio*/*.log*",
+  "~/.cache/Google/AndroidStudio*/log/*.log*",
+  "$LOCALAPPDATA/Google/AndroidStudio*/log/*.log*",
+]
 docs_url = "https://developer.android.com/studio/troubleshoot"
 restore = "Android Studio writes new logs as it runs. Old diagnostics and their contents cannot be restored. Projects, the SDK, and virtual devices stay."
 

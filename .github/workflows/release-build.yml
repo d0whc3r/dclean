@@ -1,8 +1,11 @@
 name: Build release files
 
-# Every job runs on Linux. The macOS builds are cross-compiled with cargo-zigbuild and a macOS SDK,
-# and the macOS app is bundled by hand, as in crosscheck. Each job uploads its files and their
-# .sha256 to the GitHub release that release-please created; --clobber lets a second attempt replace them.
+# Every job runs on Linux. One file for each platform and desktop app: the CLI for Linux x64,
+# macOS arm64 and x64, and Windows x64; the AppImage, the macOS .app.tar.gz of each arch, and the
+# Windows NSIS installer. The macOS builds are cross-compiled with cargo-zigbuild and a macOS SDK,
+# and the macOS app is bundled by hand, as in crosscheck. The Windows builds are cross-compiled
+# with cargo-xwin. Each job uploads its files and their .sha256 to the GitHub release that
+# release-please created; --clobber lets a second attempt replace them.
 on:
   workflow_call:
     inputs:
@@ -44,16 +47,13 @@ jobs:
         run: |
           sudo apt-get update
           xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
-          sudo apt-get install -y --no-install-recommends xorriso
       - &pnpm
         uses: pnpm/setup@v3
         with:
           cache: true
           require-lockfile: true
-      - name: Install Rust targets
-        run: |
-          rustup show active-toolchain
-          rustup target add aarch64-unknown-linux-gnu
+      - name: Install the Rust toolchain
+        run: rustup show active-toolchain
       - &sccache
         name: Configure sccache
         id: sccache
@@ -83,21 +83,19 @@ jobs:
         run: pnpm run build
       - name: Build and pack the CLI
         run: |
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            cargo zigbuild --locked --release --target "$target" -p dclean
-            .github/scripts/package.sh "$TAG" "$target" "target/$target/release"
-          done
+          target=x86_64-unknown-linux-gnu
+          cargo zigbuild --locked --release --target "$target" -p dclean
+          .github/scripts/package.sh "$TAG" "$target" "target/$target/release"
           cp install.sh dist/
       - name: Build the desktop app
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: pnpm run tauri build --bundles appimage,deb
-      - name: Give the desktop bundles a name with the tag
+        run: pnpm run tauri build --bundles appimage
+      - name: Give the AppImage a name with the tag
         run: |
-          base="dclean-desktop-$TAG-x86_64"
-          mv target/release/bundle/appimage/*.AppImage "dist/$base.AppImage"
-          mv target/release/bundle/deb/*.deb "dist/$base.deb"
-          (cd dist && for f in "$base.AppImage" "$base.deb"; do sha256sum "$f" > "$f.sha256"; done)
+          file="dclean-desktop-$TAG-x86_64.AppImage"
+          mv target/release/bundle/appimage/*.AppImage "dist/$file"
+          (cd dist && sha256sum "$file" > "$file.sha256")
       - &upload
         name: Upload the files to the release
         env:
@@ -171,5 +169,49 @@ jobs:
             pnpm run tauri build --runner cargo-zigbuild --target "$target" --no-bundle
             .github/scripts/bundle-macos.sh "target/$target/release/dclean-desktop" "$TAG" "$target" dist
           done
+      - *upload
+      - *sccache-stats
+
+  windows:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      # cargo-xwin downloads the Microsoft CRT and Windows SDK; this accepts their license.
+      XWIN_ACCEPT_LICENSE: '1'
+    steps:
+      - *checkout
+      # cargo-xwin links with clang-cl, lld-link, and llvm-lib; Tauri packs the installer with NSIS.
+      - name: Install the system packages of the build
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm nsis
+      - *pnpm
+      - name: Install the Rust toolchain
+        run: rustup show active-toolchain
+      - *sccache
+      - name: Install cargo-xwin
+        run: |
+          if command -v cargo-xwin >/dev/null 2>&1; then
+            exit 0
+          fi
+          python3 -m venv "$RUNNER_TEMP/xwin"
+          "$RUNNER_TEMP/xwin/bin/pip" install cargo-xwin
+          echo "$RUNNER_TEMP/xwin/bin" >> "$GITHUB_PATH"
+      - *build-web
+      - name: Build and pack the CLI
+        run: |
+          cargo xwin build --locked --release --target "$TARGET" -p dclean
+          .github/scripts/package.sh "$TAG" "$TARGET" "target/$TARGET/release"
+      - name: Build the desktop installer
+        run: pnpm run tauri build --runner cargo-xwin --target "$TARGET" --bundles nsis
+      - name: Give the installer a name with the tag
+        run: |
+          file="dclean-desktop-$TAG-x86_64-setup.exe"
+          mv target/"$TARGET"/release/bundle/nsis/*-setup.exe "dist/$file"
+          (cd dist && sha256sum "$file" > "$file.sha256")
       - *upload
       - *sccache-stats

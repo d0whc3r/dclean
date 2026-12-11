@@ -2,3 +2,5 @@
 channel = "1.100.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
+# make lint-rust-windows checks the Windows build on any host.
+targets = ["x86_64-pc-windows-msvc"]

@@ -58,7 +58,8 @@ pub fn list_folders(path: Option<&str>) -> Result<FolderList, AppError> {
     })
 }
 
-#[cfg(test)]
+// The fixture makes a Unix symlink.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::path::Path;

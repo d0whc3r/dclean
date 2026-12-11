@@ -226,6 +226,7 @@ mod tests {
         found
     }
 
+    #[cfg(unix)]
     #[test]
     fn orphan_leftovers_reports_removed_apps_in_the_allowlist() {
         let dir = fixture("orphans");
@@ -312,6 +313,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn orphan_leftovers_partial_unreadable_folders_make_the_report_incomplete() {
         use std::os::unix::fs::PermissionsExt;

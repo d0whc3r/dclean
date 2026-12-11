@@ -25,11 +25,15 @@ Before 1.0.0, a breaking change bumps the minor version.
 2. A job of the same run adds the matching `Cargo.lock` to the release pull request.
 3. When you merge the release pull request, release-please creates the tag `vX.Y.Z` and the GitHub release.
 4. The same run builds and attaches the files:
-   - the CLI for Linux and macOS, as `dclean-<tag>-<target>.tar.gz`,
-   - the AppImage and the `.deb` for Linux,
-   - the macOS app as a `.dmg` and an `.app.tar.gz`,
+   - the CLI for Linux x86_64 and macOS arm64 and x86_64, as `dclean-<tag>-<target>.tar.gz`, and for Windows x86_64, as `dclean-<tag>-x86_64-pc-windows-msvc.zip`,
+   - the AppImage for Linux,
+   - the macOS app as an `.app.tar.gz` for each arch,
+   - the NSIS installer for Windows, `dclean-desktop-<tag>-x86_64-setup.exe`,
    - `install.sh`.
-5. The `updater` job signs the macOS `.app.tar.gz` files and the AppImage with the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and attaches their `.sig` files and `latest.json`. The desktop app reads `latest.json` of the latest release (`.github/scripts/updater-manifest.sh` writes it), and checks the signature with the public key in `tauri.conf.json`. Each signature carries the version, because `requireSignedVersion` is on.
+
+   All builds run on Linux: cargo-zigbuild and a macOS SDK build the macOS files, and cargo-xwin builds the Windows files.
+
+5. The `updater` job signs the macOS `.app.tar.gz` files, the AppImage, and the Windows installer with the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and attaches their `.sig` files and `latest.json`. The desktop app reads `latest.json` of the latest release (`.github/scripts/updater-manifest.sh` writes it), and checks the signature with the public key in `tauri.conf.json`. Each signature carries the version, because `requireSignedVersion` is on.
 
 To build and attach the files of a tag that exists, for example after a failed build, run the Release workflow by hand with the `tag` input.
 

@@ -1,7 +1,6 @@
 //! Cleanup rules: which directories are regenerable caches or build artifacts.
 
 use std::ffi::{OsStr, OsString};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
@@ -306,11 +305,14 @@ impl Rule {
 /// The characters that make a path component a glob.
 pub const GLOB_CHARS: [char; 3] = ['*', '?', '['];
 
-/// The XDG roots that a rule path can start with, and their folder in home when unset.
-const XDG_ROOTS: [(&str, &str); 3] = [
+/// The roots that a rule path can start with, and their folder in home when unset: the XDG
+/// roots, and the local and roaming app data of Windows.
+const XDG_ROOTS: [(&str, &str); 5] = [
     ("XDG_CACHE_HOME", ".cache"),
     ("XDG_CONFIG_HOME", ".config"),
     ("XDG_DATA_HOME", ".local/share"),
+    ("LOCALAPPDATA", "AppData/Local"),
+    ("APPDATA", "AppData/Roaming"),
 ];
 
 fn xdg_root(
@@ -344,7 +346,9 @@ fn global_rule_path(
             let (name, fallback) = prefix
                 .strip_prefix('$')
                 .and_then(|p| XDG_ROOTS.iter().find(|(name, _)| *name == p))
-                .ok_or("expected an absolute path, ~/, or a supported XDG root")?;
+                .ok_or(
+                    "expected an absolute path, ~/, or a supported root such as $XDG_CACHE_HOME",
+                )?;
             xdg_root(name, fallback, home, &read_env)
         };
         if root.to_string_lossy().contains(GLOB_CHARS) {
@@ -353,7 +357,9 @@ fn global_rule_path(
         root.join(suffix)
     };
 
-    if !full.is_absolute() {
+    // A rooted path: on Windows a Unix path such as /var/cache names the current drive, where
+    // the folder does not exist, so the path matches nothing there.
+    if !full.has_root() {
         return Err("expected an absolute path");
     }
     let is_glob = |c: &Component| c.as_os_str().to_string_lossy().contains(GLOB_CHARS);
@@ -424,8 +430,11 @@ fn walk(
     let text = part.to_string_lossy();
     let entries = || std::fs::read_dir(&dir).into_iter().flatten().flatten();
     if text == "**" {
-        let Some(dev) = dev.or_else(|| std::fs::symlink_metadata(&dir).ok().map(|m| m.dev()))
-        else {
+        let Some(dev) = dev.or_else(|| {
+            std::fs::symlink_metadata(&dir)
+                .ok()
+                .map(|m| crate::fsmeta::dev(&m))
+        }) else {
             return;
         };
         walk(dir.clone(), rest, Some(dev), config, found);
@@ -433,7 +442,7 @@ fn walk(
             let path = entry.path();
             // DirEntry::file_type does not follow a symlink.
             let descend = entry.file_type().is_ok_and(|t| t.is_dir())
-                && std::fs::symlink_metadata(&path).is_ok_and(|m| m.dev() == dev)
+                && std::fs::symlink_metadata(&path).is_ok_and(|m| crate::fsmeta::dev(&m) == dev)
                 && !config.is_excluded(&path)
                 && !found.contains(&path);
             if descend {
@@ -886,10 +895,10 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn global_rule_paths_match_one_level_and_skip_symlinks() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-glob-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -932,8 +941,7 @@ mod tests {
 
     #[test]
     fn global_rule_paths_keep_newest_matches() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-keep-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1063,8 +1071,7 @@ mod tests {
 
     /// A temp folder for `name`, without a symlink on its way.
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1120,8 +1127,10 @@ mod tests {
         assert_eq!(relative(&dir, classes), ["vscode-a/User/profiles/p1"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn recursive_glob_skips_symlinks_other_devices_and_protected_folders() {
+        use std::os::unix::fs::MetadataExt;
         let dir = temp_dir("glob-safe");
         for path in [
             "ide/vscode-a/deep/CachedData",
@@ -1223,8 +1232,7 @@ mod tests {
 
     #[test]
     fn builtin_ide_rules() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-ide-rules-{}", std::process::id()));
         let matches = [

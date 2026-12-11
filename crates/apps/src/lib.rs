@@ -1,12 +1,12 @@
-//! Installed apps and their leftovers on macOS and Linux, and a dry-run plan to uninstall one.
+//! Installed apps and their leftovers on macOS, Linux, and Windows, and a dry-run plan to
+//! uninstall one.
 //!
 //! [`list_apps`] reads app bundles (`*.app` with `Info.plist`) and desktop entries (`*.desktop`)
-//! in the app folders of [`Roots`]. [`plan_uninstall`] finds the leftovers of one app in the
+//! in the app folders of [`Roots`], and the uninstall keys of the registry on Windows. [`plan_uninstall`] finds the leftovers of one app in the
 //! leftover folders, with a [`Confidence`] for each. [`uninstall`] moves the selected items of a
 //! plan to the Trash.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use dclean_core::{UnreadableReason, expand_home, scan};
@@ -18,6 +18,8 @@ use specta::Type;
 
 mod orphans;
 mod packages;
+#[cfg(windows)]
+mod registry;
 
 /// Where an app comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
@@ -39,6 +41,8 @@ pub enum Source {
     Pacman,
     /// An `*.AppImage` file that a desktop entry runs.
     AppImage,
+    /// A program of the uninstall keys of the Windows registry.
+    Registry,
 }
 
 /// Who can remove an app.
@@ -55,11 +59,13 @@ pub enum Scope {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct InstalledApp {
-    /// The bundle id on macOS, the name of the desktop file without `.desktop` on Linux.
+    /// The bundle id on macOS, the name of the desktop file without `.desktop` on Linux, and
+    /// `<view>\<subkey>` of the uninstall key on Windows, such as `HKCU\Spotify`.
     pub id: String,
     pub name: String,
     pub version: Option<String>,
-    /// The `*.app` bundle or the `*.desktop` file.
+    /// The `*.app` bundle, the `*.desktop` file, or the `InstallLocation` folder of a Windows
+    /// program, empty when its uninstall key names none.
     pub path: PathBuf,
     pub source: Source,
     /// The package of its manager: the flatpak id, the snap name, the cask token, or the dpkg,
@@ -135,7 +141,8 @@ pub struct Plan {
     pub app: InstalledApp,
     /// The app first, then by confidence and size.
     pub items: Vec<PlanItem>,
-    /// The package manager command that removes a flatpak or a snap. dclean does not run it.
+    /// The command that removes the app: its package manager, or the uninstaller of a Windows
+    /// program. dclean does not run it.
     pub command: Option<String>,
     /// A process of the app runs now.
     pub running: bool,
@@ -159,6 +166,9 @@ pub struct Roots {
     /// The Homebrew `Caskroom` folders.
     pub caskrooms: Vec<PathBuf>,
     pub packages: PackageDbs,
+    /// Read the programs of the uninstall keys of the registry.
+    #[cfg(windows)]
+    pub registry: bool,
 }
 
 impl Roots {
@@ -195,8 +205,25 @@ impl Roots {
         }
     }
 
+    /// The usual folders of this system: the leftovers in the roaming, local, and shared app data,
+    /// and the programs of the registry.
+    #[cfg(windows)]
+    pub fn system() -> Self {
+        Self {
+            app_dirs: Vec::new(),
+            leftover_dirs: ["APPDATA", "LOCALAPPDATA", "PROGRAMDATA"]
+                .iter()
+                .filter_map(|var| std::env::var_os(var).map(PathBuf::from))
+                .filter(|p| p.is_absolute())
+                .collect(),
+            caskrooms: Vec::new(),
+            packages: PackageDbs::default(),
+            registry: true,
+        }
+    }
+
     /// The usual folders of this system, from `$HOME` and the XDG variables.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     pub fn system() -> Self {
         let xdg = |var: &str, default: &str| {
             std::env::var_os(var)
@@ -245,6 +272,10 @@ pub fn list_apps(roots: &Roots) -> Vec<InstalledApp> {
                 apps.push(app);
             }
         }
+    }
+    #[cfg(windows)]
+    if roots.registry {
+        apps.extend(registry::apps());
     }
     packages::assign_casks(&mut apps, &roots.caskrooms);
     packages::assign_packages(&mut apps, &roots.packages);
@@ -404,6 +435,11 @@ fn sip_protected(_: &fs::Metadata) -> bool {
 /// The scope of `app` for the user `uid`.
 // ponytail: Linux has no system scope; mark essential packages (dpkg Priority: required) when users ask.
 fn scope_of(app: &InstalledApp, uid: u32) -> Scope {
+    // The hive of the uninstall key gives the scope: a program of the machine needs an
+    // administrator, whatever folder it names.
+    if app.source == Source::Registry {
+        return app.scope;
+    }
     if app.path.starts_with("/System") {
         return Scope::System;
     }
@@ -413,7 +449,9 @@ fn scope_of(app: &InstalledApp, uid: u32) -> Scope {
     let system_package = match app.source {
         Source::Snap | Source::Deb | Source::Rpm | Source::Pacman => true,
         Source::Flatpak => app.path.starts_with("/var/lib/flatpak"),
-        Source::Bundle | Source::Desktop | Source::Brew | Source::AppImage => false,
+        Source::Bundle | Source::Desktop | Source::Brew | Source::AppImage | Source::Registry => {
+            false
+        }
     };
     if sip_protected(&meta) {
         Scope::System
@@ -469,14 +507,24 @@ fn confidence(name: &str, app: &InstalledApp) -> Option<Confidence> {
 
 /// The uid of the current user: the owner of `$HOME`, or `u32::MAX` (nobody) without one.
 // ponytail: the owner of $HOME, not geteuid (unsafe_code is forbidden); use rustix::process::geteuid if dclean runs with the HOME of another user.
+#[cfg(unix)]
 fn current_uid() -> u32 {
+    use std::os::unix::fs::MetadataExt;
     fs::metadata(expand_home("~")).map_or(u32::MAX, |m| m.uid())
+}
+
+/// Windows has no uid: [`needs_root`] reads the profile folder of the user instead.
+#[cfg(windows)]
+fn current_uid() -> u32 {
+    0
 }
 
 /// The user `uid` cannot move `path`: another user owns it, or its parent is neither the user's
 /// nor writable by a group or others.
 // ponytail: a group-writable parent counts as writable (admin on /Applications) without a check of the groups of the user.
+#[cfg(unix)]
 fn needs_root(path: &Path, meta: &fs::Metadata, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
     let parent_ok = path
         .parent()
         .and_then(|p| fs::symlink_metadata(p).ok())
@@ -484,10 +532,18 @@ fn needs_root(path: &Path, meta: &fs::Metadata, uid: u32) -> bool {
     meta.uid() != uid || !parent_ok
 }
 
+/// A path outside the profile folder of the user needs an administrator, such as a folder in
+/// `Program Files` or `ProgramData`.
+// ponytail: the profile folder, not the ACL of the path; read the ACL if users report wrong scopes.
+#[cfg(windows)]
+fn needs_root(path: &Path, _: &fs::Metadata, _: u32) -> bool {
+    !path.starts_with(expand_home("~"))
+}
+
 /// The size of `path`, and why it is incomplete: the entries that cannot be read.
 fn size_of(path: &Path, meta: &fs::Metadata) -> (u64, Option<PartialReason>) {
     if !meta.is_dir() {
-        return (meta.blocks() * 512, None);
+        return (dclean_core::fsmeta::disk_bytes(meta), None);
     }
     match scan(path) {
         Ok(tree) => {
@@ -524,11 +580,13 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
     let uid = current_uid();
     let item = |path: PathBuf, meta: &fs::Metadata, confidence| {
         let (size, partial) = size_of(&path, meta);
+        // (0, 0) matches no entry, so an item without an identity is refused at removal.
+        let (dev, ino) = dclean_core::fsmeta::identity(&path, meta).unwrap_or_default();
         PlanItem {
             size,
             needs_root: needs_root(&path, meta, uid),
-            dev: meta.dev(),
-            ino: meta.ino(),
+            dev,
+            ino,
             confidence,
             path,
             partial,
@@ -575,7 +633,31 @@ fn build_plan(app: &InstalledApp, roots: &Roots) -> Plan {
     }
 }
 
+/// The program paths of the processes that run now, or none when PowerShell fails.
+#[cfg(windows)]
+fn processes() -> Vec<String> {
+    let out = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-Process | ForEach-Object Path",
+        ])
+        .output();
+    match out {
+        Ok(out) => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        Err(e) => {
+            eprintln!("dclean: cannot list the processes with PowerShell: {e}");
+            Vec::new()
+        }
+    }
+}
+
 /// The command lines of the processes that run now, or none when `ps` fails.
+#[cfg(unix)]
 fn processes() -> Vec<String> {
     match std::process::Command::new("ps")
         .args(["-A", "-o", "args="])
@@ -613,6 +695,13 @@ fn is_running(app: &InstalledApp, processes: &[String]) -> bool {
             .next()
             .and_then(|program| Path::new(program).file_name())
             .is_some_and(|name| name.to_string_lossy() == entry),
+        // A program of the install folder: Windows paths compare without case.
+        Source::Registry => {
+            !app.path.as_os_str().is_empty()
+                && line
+                    .to_lowercase()
+                    .starts_with(&app.path.to_string_lossy().to_lowercase())
+        }
     })
 }
 
@@ -642,7 +731,8 @@ fn package_paths(app: &InstalledApp) -> Vec<PathBuf> {
         | Source::Deb
         | Source::Rpm
         | Source::Pacman
-        | Source::AppImage => Vec::new(),
+        | Source::AppImage
+        | Source::Registry => Vec::new(),
     }
 }
 
@@ -666,8 +756,9 @@ fn measure(app: &InstalledApp, roots: &Roots) -> AppSize {
             .iter()
             .find(|i| i.path == app.path)
             .map(|i| i.size),
-        // The manager removes the bundle or the Caskroom folder, so the plan holds no item.
-        Source::Brew => fs::symlink_metadata(&app.path)
+        // The manager or the uninstaller removes the bundle, the Caskroom folder, or the install
+        // folder, so the plan holds no item.
+        Source::Brew | Source::Registry => fs::symlink_metadata(&app.path)
             .ok()
             .map(|meta| sized(&app.path, &meta)),
         Source::Desktop | Source::Deb | Source::Rpm | Source::Pacman => None,
@@ -741,7 +832,9 @@ fn trash_item(plan: &Plan, path: &Path) -> Result<(), String> {
         return Err("needs root: dclean does not run root actions yet, remove it by hand".into());
     }
     let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if meta.is_symlink() || meta.dev() != item.dev || meta.ino() != item.ino {
+    let same =
+        dclean_core::fsmeta::identity(path, &meta).is_ok_and(|id| id == (item.dev, item.ino));
+    if meta.is_symlink() || !same {
         return Err("changed since the plan; plan again before removing it".into());
     }
     dclean_core::move_to_trash(path).map_err(|e| e.to_string())
@@ -778,6 +871,7 @@ mod tests {
         bundle
     }
 
+    #[cfg(unix)]
     #[test]
     fn detects_bundle_from_info_plist() {
         let dir = fixture("bundle");
@@ -959,6 +1053,7 @@ mod tests {
         assert_eq!(plan.command, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn plan_skips_symlinks_and_marks_root() {
         let dir = fixture("symlink");
@@ -1028,6 +1123,7 @@ mod tests {
         assert!(kept);
     }
 
+    #[cfg(unix)]
     #[test]
     fn size_counts_the_app_and_its_leftovers_without_symlinks() {
         let dir = fixture("size");

@@ -2,13 +2,15 @@
 //! goes to the UI as [`Event::GuiCommand`], and the answer is the state that the UI reports
 //! back with [`App::report_ui_state`].
 
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::PoisonError;
 use std::time::Duration;
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 use crate::ipc::{self, GuiRequest, GuiResponse, GuiState};
 use crate::{App, AppError, Event};
@@ -66,7 +68,12 @@ impl App {
             _ => {}
         }
         let listener = UnixListener::bind(&path).map_err(at)?;
-        fs::set_permissions(&path, Permissions::from_mode(0o600)).map_err(at)?;
+        // On Windows the config folder in the profile of the user keeps others out.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(at)?;
+        }
         let link = GuiLink { path };
         let app = self.clone();
         std::thread::Builder::new()
@@ -245,8 +252,10 @@ mod tests {
         assert!(!sent, "a refused request must not reach the UI");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_command_reaches_the_ui_and_the_answer_has_its_report() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = temp_dir("link");
         let (app, commands) = linked_app(&dir);
         let link = app.serve_gui_link().unwrap().unwrap();

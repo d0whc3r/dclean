@@ -354,7 +354,7 @@ fn rules_show_cli_prints_the_details_and_what_the_last_scan_found() {
     let home = dir.join("home");
     fs::create_dir_all(home.join(".toolcache")).unwrap();
     // A rule path never goes through a symlink, and the temp folder is one on macOS.
-    let home = home.canonicalize().unwrap().display().to_string();
+    let home = dunce::canonicalize(&home).unwrap().display().to_string();
     let cache = format!("{home}/.cache");
     let env = [("HOME", home.as_str()), ("XDG_CACHE_HOME", cache.as_str())];
     let projects = dir.join("projects").display().to_string();

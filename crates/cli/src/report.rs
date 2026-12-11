@@ -204,7 +204,7 @@ pub fn render(report: &Report, json: bool) -> Result<String> {
 /// `path` with the home folder as `~`, also when the path is the real path of a linked home.
 pub fn home_form(path: &Path) -> String {
     let home = expand_home("~");
-    for home in [home.canonicalize().unwrap_or_default(), home] {
+    for home in [dunce::canonicalize(&home).unwrap_or_default(), home] {
         if !home.is_absolute() {
             continue;
         }

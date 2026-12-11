@@ -14,5 +14,8 @@ specta.workspace = true
 plist = "1.10"
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [lints]
 workspace = true

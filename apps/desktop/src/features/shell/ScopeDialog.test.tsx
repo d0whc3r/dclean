@@ -130,7 +130,8 @@ it('still scans a typed path', async () => {
   saved.roots = []
   const onScan = vi.fn<(root: string | null) => void>()
   await open(onScan)
-  expect(document.body.textContent).toContain('No saved folders.')
+  // The list of the previous test can show before the empty list loads.
+  await until(() => expect(document.body.textContent).toContain('No saved folders.'))
 
   type('/w/typed')
   act(() => button('Scan').click())

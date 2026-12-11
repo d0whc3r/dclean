@@ -29,8 +29,7 @@ paths = ["~/.cache/tool\u001bc"]
 /// A HOME with the rule [`RULE`], the project `w/we<ESC>[31mb` with its artifact folder, a
 /// cache folder of the cache rule, and two copies of one file. Returns the HOME.
 fn setup(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-cli-ctrl-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

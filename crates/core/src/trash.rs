@@ -4,16 +4,20 @@
 //! `<volume>/.Trashes/<uid>`. Linux follows the Freedesktop Trash specification: the home Trash
 //! is `$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`), and the Trash of another
 //! mount is `<mount>/.Trash-<uid>`. A Freedesktop Trash keeps the items in `files/` and their
-//! origin in `info/`.
+//! origin in `info/`. Windows keeps the Recycle Bin in a folder per volume and user, which only
+//! the shell reads, so dclean reads and empties it through the `trash` crate.
 
 use std::fs;
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, expand_home, scan};
+#[cfg(unix)]
+use crate::expand_home;
+use crate::{Error, scan};
 
 /// One Trash folder: `items` holds the trashed entries, `info` their Freedesktop origin files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +42,7 @@ pub struct TrashStatus {
 
 /// The Trash folders of the user: the home Trash, and the Trash of each mount of `mounts` that
 /// is not on the volume of the home folder.
+#[cfg(unix)]
 pub fn trash_dirs(mounts: &[PathBuf]) -> Vec<TrashDir> {
     let home = expand_home("~");
     let home_meta = fs::metadata(&home).ok();
@@ -57,6 +62,17 @@ pub fn trash_dirs(mounts: &[PathBuf]) -> Vec<TrashDir> {
     dirs
 }
 
+/// No folder on Windows: an empty list means the Recycle Bin, which [`trash_status`] and
+/// [`empty_trash`] read through the shell.
+#[cfg(windows)]
+pub fn trash_dirs(_: &[PathBuf]) -> Vec<TrashDir> {
+    Vec::new()
+}
+
+/// The name of the Recycle Bin in [`TrashStatus::dirs`].
+#[cfg(windows)]
+const RECYCLE_BIN: &str = "Recycle Bin";
+
 #[cfg(target_os = "macos")]
 fn home_trash(home: &Path) -> TrashDir {
     TrashDir {
@@ -65,7 +81,7 @@ fn home_trash(home: &Path) -> TrashDir {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn home_trash(home: &Path) -> TrashDir {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -82,12 +98,12 @@ fn volume_trash(mount: &Path, uid: u32) -> TrashDir {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn volume_trash(mount: &Path, uid: u32) -> TrashDir {
     freedesktop(mount.join(format!(".Trash-{uid}")))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn freedesktop(root: PathBuf) -> TrashDir {
     TrashDir {
         items: root.join("files"),
@@ -120,13 +136,41 @@ pub fn trash_status(dirs: &[TrashDir]) -> TrashStatus {
                 .sum::<u64>();
         }
     }
+    #[cfg(windows)]
+    if dirs.is_empty() {
+        recycle_bin_status(&mut status);
+    }
     status
+}
+
+/// Adds the items of the Recycle Bin to `status`. Each item is the `$R` file or folder that holds
+/// the trashed entry, so a scan of it gives its size.
+#[cfg(windows)]
+fn recycle_bin_status(status: &mut TrashStatus) {
+    status.dirs.push(RECYCLE_BIN.into());
+    let Ok(items) = ::trash::os_limited::list() else {
+        status.accessible = false;
+        return;
+    };
+    status.items += items.len() as u64;
+    for item in &items {
+        if let Ok(tree) = scan(Path::new(&item.id)) {
+            status.bytes += tree.nodes.first().map_or(0, |root| root.size);
+        }
+    }
 }
 
 /// Removes every entry of `dirs`, and the Freedesktop origin files. A symlink is removed, never
 /// its target. Returns the freed bytes, measured before the removal.
 pub fn empty_trash(dirs: &[TrashDir]) -> Result<u64, Error> {
     let freed = trash_status(dirs).bytes;
+    #[cfg(windows)]
+    if dirs.is_empty() {
+        let items = ::trash::os_limited::list()
+            .map_err(|e| Error::io(Path::new(RECYCLE_BIN), trash_io(e)))?;
+        ::trash::os_limited::purge_all(items)
+            .map_err(|e| Error::io(Path::new(RECYCLE_BIN), trash_io(e)))?;
+    }
     for dir in dirs {
         for folder in std::iter::once(&dir.items).chain(dir.info.as_ref()) {
             let entries = match fs::read_dir(folder) {
@@ -143,6 +187,11 @@ pub fn empty_trash(dirs: &[TrashDir]) -> Result<u64, Error> {
     Ok(freed)
 }
 
+#[cfg(windows)]
+fn trash_io(e: ::trash::Error) -> std::io::Error {
+    std::io::Error::other(e.to_string())
+}
+
 /// Removes `path` without following a symlink: `remove_dir_all` removes a symlink, not its target.
 pub(crate) fn remove(path: &Path) -> Result<(), Error> {
     let meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
@@ -156,6 +205,7 @@ pub(crate) fn remove(path: &Path) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
@@ -167,6 +217,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn trash(root: &Path) -> TrashDir {
         let dir = TrashDir {
             items: root.join("files"),
@@ -177,6 +228,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     #[test]
     fn trash_status_counts_items_and_a_hardlink_once_without_the_symlink_target() {
         let root = temp("status");
@@ -216,6 +268,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn trash_status_of_an_unreadable_trash_is_not_accessible() {
         let root = temp("denied");
@@ -229,6 +282,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn empty_trash_removes_entries_and_info_but_not_the_symlink_target() {
         let root = temp("empty");

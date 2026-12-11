@@ -21,8 +21,7 @@ fn setup(name: &str) -> (PathBuf, App, Events) {
 /// every event, with its time, to the returned receiver; each preview takes `found_delay`. The
 /// home caches stay out of the scan.
 fn setup_with(name: &str, found_delay: Duration) -> (PathBuf, App, Events) {
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-scan-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

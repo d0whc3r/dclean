@@ -417,7 +417,7 @@ mod tests {
             std::env::temp_dir().join(format!("dclean-app-dup-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("files")).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
         fs::write(dir.join("files/a"), "same").unwrap();
         fs::write(dir.join("files/b"), "same").unwrap();
         fs::write(dir.join("files/other"), "else").unwrap();

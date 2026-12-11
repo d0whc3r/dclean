@@ -149,7 +149,7 @@ fn rules_verified_user_disable_override_and_approval_still_win() {
 fn rules_report_only_match_shows_its_size_but_stays_out_of_cleanable_totals() {
     let (dir, app) = fixture("report-only");
     fs::create_dir_all(dir.join("VirtualBox VMs/win")).unwrap();
-    let vms = dir.join("VirtualBox VMs").canonicalize().unwrap();
+    let vms = dunce::canonicalize(dir.join("VirtualBox VMs")).unwrap();
     fs::write(vms.join("win/disk.vdi"), vec![1u8; 64 << 10]).unwrap();
     let mut vbox = all_rules(&dir.join("no-rules.d"), &Default::default())
         .unwrap()
@@ -226,8 +226,7 @@ fn rules_verified_partial_preview_shows_a_match_while_the_scan_runs() {
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-verified-partial-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

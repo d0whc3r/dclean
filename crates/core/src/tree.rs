@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -108,9 +107,8 @@ fn has_cachedir_signature(path: &Path, meta: &fs::Metadata) -> bool {
         return false;
     };
     // The open follows a symlink, so the file must be the same one that the scan saw.
-    let same = file
-        .metadata()
-        .is_ok_and(|m| m.dev() == meta.dev() && m.ino() == meta.ino());
+    let same = crate::fsmeta::file_identity(&file)
+        .is_ok_and(|id| crate::fsmeta::identity(path, meta).is_ok_and(|seen| seen == id));
     let mut head = [0u8; 43];
     same && file.read_exact(&mut head).is_ok() && &head == CACHEDIR_SIGNATURE
 }
@@ -298,7 +296,7 @@ pub fn scan_with(
         rules,
         tag_rule: rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE),
         found,
-        dev: meta.dev(),
+        dev: crate::fsmeta::dev(&meta),
         seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
         unreadable: Mutex::default(),
@@ -337,17 +335,13 @@ pub fn scan_with(
 }
 
 fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {
-    if !meta.is_dir() && meta.nlink() > 1 {
-        let first_seen = ctx
-            .seen_hardlinks
-            .lock()
-            .unwrap()
-            .insert((meta.dev(), meta.ino()));
+    if let Some((key, _)) = crate::fsmeta::hard_link(meta) {
+        let first_seen = ctx.seen_hardlinks.lock().unwrap().insert(key);
         if !first_seen {
             return 0;
         }
     }
-    meta.blocks() * 512
+    crate::fsmeta::disk_bytes(meta)
 }
 
 /// Returns the pre-order subtree of one directory. Parent indices are local to it.
@@ -407,7 +401,7 @@ fn scan_dir<'a>(
             nodes[0].cache_tag = true;
         }
         if meta.is_dir() {
-            if meta.dev() == ctx.dev {
+            if crate::fsmeta::dev(&meta) == ctx.dev {
                 subdirs.push((entry.path(), name, meta));
             }
             continue;
@@ -532,6 +526,7 @@ mod tests {
         assert!(!signed);
     }
 
+    #[cfg(unix)]
     #[test]
     fn cachedir_tag_marks_only_a_regular_signed_tag() {
         let dir = std::env::temp_dir().join(format!("dclean-tag-{}", std::process::id()));
@@ -599,8 +594,10 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn scan_keeps_the_unreadable_entries_by_path_and_reason() {
+        use std::os::unix::fs::MetadataExt;
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("dclean-unreadable-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -815,8 +812,10 @@ mod tests {
         assert!(throttle.due());
     }
 
+    #[cfg(unix)]
     #[test]
     fn scan_keeps_the_arena_consistent_and_counts_a_hardlink_once() {
+        use std::os::unix::fs::MetadataExt;
         let dir = tmp("arena");
         fs::create_dir_all(dir.join("a/b")).unwrap();
         fs::create_dir_all(dir.join("c")).unwrap();
@@ -859,8 +858,10 @@ mod tests {
         assert_eq!(tree.path(0), dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn scan_does_not_follow_a_symlink_to_a_folder() {
+        use std::os::unix::fs::MetadataExt;
         let outside = tmp("sym-outside");
         fs::write(outside.join("huge"), vec![1u8; 256 * 1024]).unwrap();
         let dir = tmp("sym-root");
@@ -876,8 +877,10 @@ mod tests {
         assert_eq!(tree.nodes.len(), 2, "nothing below the link is read");
     }
 
+    #[cfg(unix)]
     #[test]
     fn scan_keeps_only_a_sample_of_the_unreadable_entries() {
+        use std::os::unix::fs::MetadataExt;
         use std::os::unix::fs::PermissionsExt;
         let dir = tmp("unreadable-cap");
         let many = dir.join("many");

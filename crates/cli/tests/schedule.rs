@@ -1,5 +1,6 @@
 //! `dclean schedule` in a temporary HOME, with fake `launchctl` and `systemctl` first on PATH
-//! that only log their arguments.
+//! that only log their arguments. Windows has no launchctl or systemctl.
+#![cfg(unix)]
 
 mod common;
 
@@ -86,6 +87,7 @@ fn list(dir: &Path) -> serde_json::Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn schedule_add_writes_a_user_unit_that_only_runs_the_report() {
     let dir = temp("add");
@@ -125,7 +127,7 @@ fn schedule_add_writes_a_user_unit_that_only_runs_the_report() {
     } else {
         let exec: Vec<_> = unit.lines().filter(|l| l.starts_with("Exec")).collect();
         // `current_exe` is the real path on Linux.
-        let exe = fs::canonicalize(exe).unwrap();
+        let exe = dunce::canonicalize(exe).unwrap();
         let exec_start = format!("ExecStart=\"{}\" schedule run daily", exe.display());
         assert_eq!(exec, [exec_start]);
         assert!(timer.unwrap().contains("OnCalendar=*-*-* 09:00:00"));

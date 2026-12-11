@@ -6,6 +6,7 @@
 //! order of its changes. The emitter must not call the job operations.
 
 use std::io::{BufRead, BufReader};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -451,8 +452,10 @@ impl App {
         command
             .stdin(Stdio::null())
             .stdout(writer.try_clone()?)
-            .stderr(writer)
-            .process_group(0);
+            .stderr(writer);
+        // Its own group, so a cancel stops the processes that the command started too.
+        #[cfg(unix)]
+        command.process_group(0);
         let mut child = {
             let mut jobs = self.jobs();
             let entry = jobs
@@ -534,9 +537,26 @@ impl App {
 
 /// Sends `name` (TERM or KILL) to the process group `group` through kill(1): the workspace
 /// forbids unsafe code, so there is no `libc::kill`. A group that already ended is no error.
+#[cfg(unix)]
 fn signal(group: u32, name: &str) -> Result<(), AppError> {
     Command::new("kill")
         .args(["-s", name, "--", &format!("-{group}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Ok(())
+}
+
+/// Stops the process `group` and the processes that it started with taskkill: TERM asks them to
+/// close, KILL ends them. A process that already ended is no error.
+#[cfg(windows)]
+fn signal(group: u32, name: &str) -> Result<(), AppError> {
+    let mut command = Command::new("taskkill");
+    command.args(["/T", "/PID", &group.to_string()]);
+    if name == "KILL" {
+        command.arg("/F");
+    }
+    command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()?;
@@ -834,7 +854,7 @@ mod tests {
     #[test]
     fn artifact_guard_job_refuses_tracked_files_and_a_build_that_started_after_the_review() {
         let s = setup("guard", 1, "true");
-        let repo = s.dir.canonicalize().unwrap().join("repo");
+        let repo = dunce::canonicalize(&s.dir).unwrap().join("repo");
         fs::create_dir_all(repo.join("web/node_modules")).unwrap();
         fs::write(repo.join("web/package.json"), "{}").unwrap();
         fs::write(repo.join("web/node_modules/fixture.js"), vec![1u8; 8192]).unwrap();

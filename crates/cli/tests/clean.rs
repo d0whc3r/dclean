@@ -28,7 +28,7 @@ fn setup(dir: &Path) -> PathBuf {
     fs::write(home.join("bad/badmark"), "").unwrap();
     fs::write(home.join("bad/art/f"), vec![1u8; 4096]).unwrap();
     fs::create_dir_all(home.join("notes")).unwrap();
-    home.canonicalize().unwrap()
+    dunce::canonicalize(&home).unwrap()
 }
 
 fn dclean(dir: &Path, args: &[&str]) -> Output {
@@ -299,7 +299,7 @@ fn artifact_guard_job_cli_skips_guarded_candidates_of_a_scanned_folder() {
     fs::create_dir_all(home.join("loose/node_modules")).unwrap();
     fs::write(home.join("loose/package.json"), "{}").unwrap();
     fs::write(home.join("loose/node_modules/f.js"), vec![1u8; 8192]).unwrap();
-    let home = home.canonicalize().unwrap();
+    let home = dunce::canonicalize(&home).unwrap();
     let path = |p: &str| home.join(p).display().to_string();
     let root = home.display().to_string();
 

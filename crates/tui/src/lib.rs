@@ -26,7 +26,13 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
 use ratatui::{DefaultTerminal, Frame};
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+use signal_hook::consts::{SIGINT, SIGTERM};
+
+/// The signals that stop the TUI. Windows has no SIGHUP.
+#[cfg(unix)]
+const STOP_SIGNALS: [i32; 3] = [SIGTERM, signal_hook::consts::SIGHUP, SIGINT];
+#[cfg(windows)]
+const STOP_SIGNALS: [i32; 2] = [SIGTERM, SIGINT];
 
 use model::{Action, Effect, Load, Loaded, Model};
 
@@ -61,7 +67,7 @@ pub fn run(config: Config, dir: PathBuf, root: Option<String>, mouse: bool) -> R
     let no_color = env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     let mut session = Session::start(config, dir, root, !unicode(), !no_color);
     let stop = Arc::new(AtomicBool::new(false));
-    for signal in [SIGTERM, SIGHUP, SIGINT] {
+    for signal in STOP_SIGNALS {
         signal_hook::flag::register(signal, Arc::clone(&stop))?;
     }
     // ratatui::init enters the alternate screen and raw mode, and installs a panic hook that
@@ -148,7 +154,8 @@ impl Session {
             }),
         );
         let mut model = Model::new(app.get_state().root, ascii, color);
-        model.home = env::var("HOME").ok().filter(|h| h.len() > 1);
+        model.home =
+            Some(dclean_core::expand_home("~").display().to_string()).filter(|h| h.len() > 1);
         if let Ok(rules) = all_rules(&dir.join("rules.d"), &rules_config) {
             model.command_only_rules = rules
                 .into_iter()

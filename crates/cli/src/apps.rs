@@ -29,6 +29,7 @@ pub enum KindArg {
     Pacman,
     #[value(name = "appimage")]
     AppImage,
+    Registry,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -119,6 +120,7 @@ fn listed(apps: Vec<InstalledApp>, sizes: &[AppSize], args: &ListArgs) -> Vec<Li
         KindArg::Rpm => Source::Rpm,
         KindArg::Pacman => Source::Pacman,
         KindArg::AppImage => Source::AppImage,
+        KindArg::Registry => Source::Registry,
     });
     let show_system = args.include_system || scope == Some(Scope::System);
     let mut rows: Vec<Listed> = apps

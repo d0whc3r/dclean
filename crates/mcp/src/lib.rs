@@ -231,7 +231,7 @@ impl Server {
     async fn explain_path(&self, Parameters(args): Parameters<PathArgs>) -> ToolResult {
         self.call(move |app| {
             let path = expand_home(&args.path);
-            let path = path.canonicalize().unwrap_or(path);
+            let path = dunce::canonicalize(&path).unwrap_or(path);
             let shown = path.display().to_string();
             let candidate = app.candidate_holding(&shown)?;
             let rules = app.list_rules()?;

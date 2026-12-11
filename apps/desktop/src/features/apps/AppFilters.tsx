@@ -17,7 +17,18 @@ import {
 const KINDS = [
   { value: '', label: 'All kinds' },
   ...(
-    ['bundle', 'brew', 'desktop', 'deb', 'rpm', 'pacman', 'flatpak', 'snap', 'appimage'] as const
+    [
+      'bundle',
+      'brew',
+      'desktop',
+      'deb',
+      'rpm',
+      'pacman',
+      'flatpak',
+      'snap',
+      'appimage',
+      'registry',
+    ] as const
   ).map((value) => ({
     value,
     label: SOURCE_LABEL[value],

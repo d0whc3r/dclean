@@ -37,8 +37,7 @@ fn text(bytes: &[u8]) -> String {
 /// `home/work/main` pushed to `home/work/remote.git`, with the worktree `done` merged into `main`
 /// and the worktree `wip` with a commit that no remote has.
 fn setup(name: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-cli-wt-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

@@ -159,7 +159,7 @@ impl ScanConfig {
     /// likely project folder under home that exists; else home.
     pub fn default_root(&self) -> PathBuf {
         let home = expand_home("~");
-        let home = home.canonicalize().unwrap_or(home);
+        let home = dunce::canonicalize(&home).unwrap_or(home);
         let cwd = std::env::current_dir().ok();
         pick_root(&self.roots, cwd.as_deref(), &home)
     }

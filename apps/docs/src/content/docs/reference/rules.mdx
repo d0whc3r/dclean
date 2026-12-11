@@ -41,7 +41,7 @@ dclean reads the built-in rules first, then the [rule packages](/dclean/referenc
 
 ### Custom paths and globs
 
-Use an absolute path, `~/`, or one of the prefixes `$XDG_CACHE_HOME/`, `$XDG_CONFIG_HOME/`, and `$XDG_DATA_HOME/`. dclean uses the corresponding absolute environment value. When a value is unset, empty, or relative, it uses `~/.cache`, `~/.config`, or `~/.local/share`, respectively. Other variable names cannot be used as path roots.
+Use an absolute path, `~/`, or one of the prefixes `$XDG_CACHE_HOME/`, `$XDG_CONFIG_HOME/`, `$XDG_DATA_HOME/`, `$LOCALAPPDATA/`, and `$APPDATA/`. dclean uses the corresponding absolute environment value. When a value is unset, empty, or relative, it uses `~/.cache`, `~/.config`, `~/.local/share`, `~/AppData/Local`, or `~/AppData/Roaming`, respectively. The last two are the app data folders of Windows. Other variable names cannot be used as path roots.
 
 A global rule path can use these glob patterns:
 

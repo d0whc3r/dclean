@@ -2,11 +2,13 @@ mod clean;
 mod config;
 mod containers;
 mod duplicates;
+pub mod fsmeta;
 mod guard;
 mod items;
 mod measure;
 mod project;
 mod rules;
+pub mod shell;
 mod trash;
 mod tree;
 mod user_rules;
@@ -129,9 +131,11 @@ pub(crate) fn git_command(mut base: std::process::Command) -> std::process::Comm
 
 /// Replaces a leading "~/" (or a lone "~") with the home directory.
 pub fn expand_home(path: &str) -> PathBuf {
+    // HOME first, so a test or a user can move it; Windows sets USERPROFILE instead.
     let home = || {
         std::env::var_os("HOME")
             .map(PathBuf::from)
+            .or_else(std::env::home_dir)
             .unwrap_or_default()
     };
     match path.strip_prefix("~/") {

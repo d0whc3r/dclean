@@ -19,7 +19,7 @@ No. The scan, the UI, and the MCP server run on your machine. `dclean web` liste
 
 ## Does dclean run on Windows?
 
-No. dclean supports macOS and Linux.
+Yes. dclean supports macOS, Linux, and Windows x86_64.
 
 ## Why does dclean show less space than `du`?
 
@@ -27,7 +27,7 @@ dclean counts a file with hard links once. It does not follow symlinks or cross 
 
 ## Where is the config?
 
-In `$XDG_CONFIG_HOME/dclean`, or `~/.config/dclean` on macOS and Linux. `dclean config path` prints it.
+In `$XDG_CONFIG_HOME/dclean`, or else `~/.config/dclean`. On Windows, `~` is `%USERPROFILE%`. `dclean config path` prints it.
 
 ## Can an AI client delete my files?
 

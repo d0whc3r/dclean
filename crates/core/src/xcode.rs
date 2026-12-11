@@ -179,8 +179,7 @@ mod tests {
     use std::fs;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-xcode-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

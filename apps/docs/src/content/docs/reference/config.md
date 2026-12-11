@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-`config.toml` is in `$XDG_CONFIG_HOME/dclean`, or `~/.config/dclean` on macOS and Linux. Every key is optional. A missing file gives the defaults. dclean refuses an unknown key.
+`config.toml` is in `$XDG_CONFIG_HOME/dclean`, or else `~/.config/dclean`. On Windows, `~` is `%USERPROFILE%`. Every key is optional. A missing file gives the defaults. dclean refuses an unknown key.
 
 `dclean config init` writes this file with comments. `dclean config show` prints the effective config. In a path, `~/` is your home folder.
 

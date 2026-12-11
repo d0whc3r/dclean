@@ -14,7 +14,7 @@ id = "npm-cache"
 name = "npm cache"
 ecosystem = "js"
 safety = "safe"
-paths = ["~/.npm/_cacache"]
+paths = ["~/.npm/_cacache", "$LOCALAPPDATA/npm-cache/_cacache"]
 clean_cmd = "npm cache clean --force"
 docs_url = "https://docs.npmjs.com/cli/commands/npm-cache"
 restore = "npm downloads packages again on the next install."
@@ -24,7 +24,7 @@ id = "pnpm-store"
 name = "pnpm store"
 ecosystem = "js"
 safety = "caution"
-paths = ["~/Library/pnpm/store", "~/.local/share/pnpm/store"]
+paths = ["~/Library/pnpm/store", "~/.local/share/pnpm/store", "$LOCALAPPDATA/pnpm/store"]
 clean_cmd = "pnpm store prune"
 docs_url = "https://pnpm.io/cli/store#prune"
 restore = "pnpm store prune removes only packages that no project uses. Deleting the whole store makes every project download again."
@@ -44,7 +44,7 @@ id = "playwright"
 name = "Playwright browsers"
 ecosystem = "js"
 safety = "safe"
-paths = ["~/Library/Caches/ms-playwright", "~/.cache/ms-playwright"]
+paths = ["~/Library/Caches/ms-playwright", "~/.cache/ms-playwright", "$LOCALAPPDATA/ms-playwright"]
 restore = "npx playwright install downloads the browsers again."
 
 [[rule.items]]
@@ -128,13 +128,13 @@ id = "electron-cache"
 name = "Electron downloads"
 ecosystem = "js"
 safety = "safe"
-paths = ["~/Library/Caches/electron", "~/.cache/electron"]
+paths = ["~/Library/Caches/electron", "~/.cache/electron", "$LOCALAPPDATA/electron/Cache"]
 restore = "Electron downloads its binaries again on the next install."
 
 [rule.disposition]
 source = "https://github.com/electron/get#how-it-works"
-platform = "macOS and Linux"
-checked = "The README of @electron/get, the official Electron downloader, names the cache ~/Library/Caches/electron/ on macOS and $XDG_CACHE_HOME or ~/.cache/electron/ on Linux."
+platform = "macOS, Linux, and Windows"
+checked = "The README of @electron/get, the official Electron downloader, names the cache ~/Library/Caches/electron/ on macOS and $XDG_CACHE_HOME or ~/.cache/electron/ on Linux. On Windows, https://github.com/electron/get/blob/main/README.md names %LOCALAPPDATA%\\electron\\Cache."
 clean = "dclean moves the folder to the trash: the README calls it a cache of downloaded Electron releases, and Electron downloads them again."
 
 [[rule]]
@@ -142,13 +142,17 @@ id = "electron-builder-cache"
 name = "electron-builder cache"
 ecosystem = "js"
 safety = "safe"
-paths = ["~/Library/Caches/electron-builder", "~/.cache/electron-builder"]
+paths = [
+  "~/Library/Caches/electron-builder",
+  "~/.cache/electron-builder",
+  "$LOCALAPPDATA/electron-builder/Cache",
+]
 restore = "electron-builder downloads its tools again on the next build."
 
 [rule.disposition]
 source = "https://github.com/electron-userland/electron-builder/blob/master/packages/app-builder-lib/src/util/electronGet.ts"
-platform = "macOS and Linux"
-checked = "getCacheDirectoryInternal returns ~/Library/Caches/electron-builder on macOS and $XDG_CACHE_HOME/electron-builder or ~/.cache/electron-builder on Linux. The page https://www.electron.build/docs/environment-variables calls it the cache of downloaded Electron binaries and toolsets."
+platform = "macOS, Linux, and Windows"
+checked = "getCacheDirectoryInternal returns ~/Library/Caches/electron-builder on macOS and $XDG_CACHE_HOME/electron-builder or ~/.cache/electron-builder on Linux. The page https://www.electron.build/docs/environment-variables calls it the cache of downloaded Electron binaries and toolsets. On Windows, https://www.electron.build/docs/tutorials/offline-air-gapped-builds names %LOCALAPPDATA%\\electron-builder\\Cache."
 clean = "dclean moves the folder to the trash: it holds downloads that electron-builder fetches again on the next build."
 
 [[rule]]
@@ -170,15 +174,15 @@ id = "cypress-cache"
 name = "Cypress binaries"
 ecosystem = "js"
 safety = "safe"
-paths = ["~/Library/Caches/Cypress", "~/.cache/Cypress"]
+paths = ["~/Library/Caches/Cypress", "~/.cache/Cypress", "$LOCALAPPDATA/Cypress/Cache"]
 clean_cmd = "cypress cache prune"
 docs_url = "https://docs.cypress.io/app/references/command-line"
 restore = "cypress cache prune keeps the current version. Cypress downloads a removed version again on install."
 
 [rule.disposition]
 source = "https://docs.cypress.io/app/references/advanced-installation"
-platform = "macOS and Linux"
-checked = "The page names the binary cache ~/Library/Caches/Cypress on macOS and ~/.cache/Cypress on Linux."
+platform = "macOS, Linux, and Windows"
+checked = "The page names the binary cache ~/Library/Caches/Cypress on macOS and ~/.cache/Cypress on Linux. On Windows, https://docs.cypress.io/app/references/advanced-installation names %LOCALAPPDATA%\\Cypress\\Cache."
 clean = "`cypress cache prune` is documented on the docs_url page: it deletes every cached Cypress version except the installed one. Cypress downloads a removed version again on install."
 
 [[rule.items]]

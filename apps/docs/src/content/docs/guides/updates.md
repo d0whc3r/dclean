@@ -16,7 +16,7 @@ auto = false
 
 At start, the app checks the latest release. When a newer version exists, it downloads and installs it in the background. Then a toast shows **dclean X is ready.** with **Restart**. Click **Restart** to start the new version. The toast stays until you close it.
 
-The update is signed, and the app refuses an update whose signature does not match. The macOS app and the AppImage update this way. The `.deb` does not: install the new `.deb` of the release.
+The update is signed, and the app refuses an update whose signature does not match. The macOS app, the AppImage, and the Windows app update this way.
 
 ## dclean web
 

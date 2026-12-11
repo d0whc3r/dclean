@@ -80,7 +80,7 @@ fn groups(root: &Path, projects: &[PathBuf]) -> Vec<ProjectGroup> {
 }
 
 fn real(p: &Path) -> PathBuf {
-    p.canonicalize().unwrap()
+    dunce::canonicalize(p).unwrap()
 }
 
 #[test]
@@ -231,6 +231,7 @@ fn project_identity_fallback_without_git_uses_the_marker_else_the_folder() {
     assert_eq!(found, again, "the same groups each time");
 }
 
+#[cfg(unix)]
 #[test]
 fn project_identity_fallback_invalid_or_unreadable_metadata_gives_the_reason() {
     use std::os::unix::fs::PermissionsExt;
@@ -294,6 +295,7 @@ fn project_identity_fallback_reads_each_checkout_once_and_keeps_the_scan() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn project_identity_fallback_hostile_commondir_returns_with_a_reason() {
     let dir = temp("hostile");

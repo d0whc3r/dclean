@@ -4,7 +4,6 @@ use std::thread;
 
 use dclean_app::{App, Job, JobAction, JobRequest, JobState};
 use dclean_core::format_size;
-use tokio::signal::unix::{SignalKind, signal};
 
 /// Runs the job requests, for example `--prefer-command` mixing `Command` and `Trash`, at most
 /// `limit` at once, and prints each job as it ends when `verbose` is true. Returns the ended jobs.
@@ -86,7 +85,11 @@ pub fn on_ctrl_c(mut each: impl FnMut() + Send + 'static) -> std::io::Result<()>
         .build()?;
     let mut interrupts = {
         let _context = runtime.enter();
-        signal(SignalKind::interrupt())?
+        #[cfg(unix)]
+        let interrupts = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+        #[cfg(windows)]
+        let interrupts = tokio::signal::windows::ctrl_c()?;
+        interrupts
     };
     thread::Builder::new()
         .name("dclean-ctrl-c".into())

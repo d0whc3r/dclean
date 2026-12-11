@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check docs-mcp docs-mcp-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
-	lint lint-js lint-rust typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust e2e deps audit
+	lint lint-js lint-rust lint-rust-windows typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust e2e deps audit
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -75,6 +75,9 @@ lint-js: ## Run oxlint with type-aware rules
 	pnpm run lint
 lint-rust: ## Run locked clippy on all workspace targets
 	pnpm run lint:rust
+# cargo-xwin downloads the Microsoft CRT and Windows SDK; XWIN_ACCEPT_LICENSE accepts their license.
+lint-rust-windows: ## Run locked clippy for Windows x64 with cargo-xwin
+	XWIN_ACCEPT_LICENSE=1 pnpm run lint:rust:windows
 
 typecheck: ## Check TypeScript in the root and the workspace packages
 	pnpm run typecheck
@@ -84,7 +87,7 @@ check: format-check lint typecheck ## Run the daily checks without changes
 ci: ci-js ci-rust ## Run all the checks of the Quality workflow
 ci-js: format-check-js lint-js typecheck test-js build-web build-docs ## Run the JavaScript checks of the Quality workflow
 ci-rust: ci-rust-lint ci-rust-test ## Run the Rust checks of the Quality workflow
-ci-rust-lint: format-check-rust deps audit lint-rust ## Run the Rust lint checks of the Quality workflow
+ci-rust-lint: format-check-rust deps audit lint-rust lint-rust-windows ## Run the Rust lint checks of the Quality workflow
 ci-rust-test: test-rust docs-cli-check docs-mcp-check ## Run the Rust tests and docs checks of the Quality workflow
 
 test: test-js test-rust ## Run the frontend and Rust tests

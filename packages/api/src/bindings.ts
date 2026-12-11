@@ -750,11 +750,17 @@ export type ImportedScan = {
 };
 
 export type InstalledApp = {
-	/**  The bundle id on macOS, the name of the desktop file without `.desktop` on Linux. */
+	/**
+	 *  The bundle id on macOS, the name of the desktop file without `.desktop` on Linux, and
+	 *  `<view>\<subkey>` of the uninstall key on Windows, such as `HKCU\Spotify`.
+	 */
 	id: string,
 	name: string,
 	version?: string | null,
-	/**  The `*.app` bundle or the `*.desktop` file. */
+	/**
+	 *  The `*.app` bundle, the `*.desktop` file, or the `InstallLocation` folder of a Windows
+	 *  program, empty when its uninstall key names none.
+	 */
 	path: string,
 	source: Source,
 	/**
@@ -1066,7 +1072,10 @@ export type Plan = {
 	app: InstalledApp,
 	/**  The app first, then by confidence and size. */
 	items: PlanItem[],
-	/**  The package manager command that removes a flatpak or a snap. dclean does not run it. */
+	/**
+	 *  The command that removes the app: its package manager, or the uninstaller of a Windows
+	 *  program. dclean does not run it.
+	 */
 	command?: string | null,
 	/**  A process of the app runs now. */
 	running: boolean,
@@ -1497,7 +1506,9 @@ export type Source =
 /**  A desktop entry of an installed pacman package (Arch). */
 "pacman" | 
 /**  An `*.AppImage` file that a desktop entry runs. */
-"appimage";
+"appimage" | 
+/**  A program of the uninstall keys of the Windows registry. */
+"registry";
 
 /**  A project with artifacts and no change for a long time. */
 export type StaleProject = {

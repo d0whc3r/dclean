@@ -18,6 +18,7 @@
     "lint:rust": "cargo clippy --locked --workspace --all-targets --all-features",
     "lint:rust:deps": "cargo machete apps/desktop/src-tauri crates",
     "lint:rust:fix": "pnpm run lint:rust --fix --allow-dirty --allow-staged",
+    "lint:rust:windows": "cargo xwin clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc",
     "prepare": "node .husky/install.mjs",
     "setup:rust": "xargs cargo install --locked < .config/rust-tools.txt",
     "start": "pnpm --filter @dclean/desktop start",

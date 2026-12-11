@@ -1,8 +1,9 @@
-//! `dclean schedule`: read-only storage reports that launchd (macOS) or a systemd user timer
-//! (Linux) runs as the current user. A unit runs only `dclean schedule run NAME`, which scans
+//! `dclean schedule`: read-only storage reports that launchd (macOS), a systemd user timer
+//! (Linux), or Task Scheduler (Windows) runs as the current user. A unit runs only `dclean schedule run NAME`, which scans
 //! and writes a report; no schedule can clean.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -157,7 +158,7 @@ fn add(
     every: Every,
     at: String,
 ) -> Result<()> {
-    refuse_root(rustix::process::geteuid().as_raw())?;
+    refuse_root()?;
     let spec_file = file(dir, name, "toml");
     if spec_file.exists() {
         bail!("a schedule named {name} exists");
@@ -179,7 +180,7 @@ fn add(
     };
     write_private(&spec_file, toml::to_string(&spec)?.as_bytes())?;
     let registered = write_units(name, &spec).and_then(|()| {
-        if !cfg!(target_os = "macos") {
+        if cfg!(target_os = "linux") {
             systemctl(&["daemon-reload"])?;
         }
         enable(name)
@@ -188,9 +189,10 @@ fn add(
         for f in unit_files(name).iter().chain([&spec_file]) {
             let _ = fs::remove_file(f);
         }
+        let _ = unregister(name);
         return Err(e);
     }
-    println_clean!("added {name}: {}", unit_files(name)[0].display());
+    println_clean!("added {name}: {}", registration(name));
     Ok(())
 }
 
@@ -270,7 +272,8 @@ fn remove(dir: &Path, name: &str) -> Result<()> {
     for f in unit_files(name) {
         remove_file(&f)?;
     }
-    if !cfg!(target_os = "macos") {
+    unregister(name)?;
+    if cfg!(target_os = "linux") {
         systemctl(&["daemon-reload"])?;
     }
     for f in [
@@ -287,17 +290,16 @@ fn remove(dir: &Path, name: &str) -> Result<()> {
 /// Scans the root of the schedule and writes `reports/NAME.json`, with the status before and
 /// after. A second run of the same schedule waits for nothing: it fails at once.
 fn run_now(app: &App, dir: &Path, name: &str) -> Result<()> {
-    refuse_root(rustix::process::geteuid().as_raw())?;
+    refuse_root()?;
     let spec = load(dir, name)?;
     if spec.paused {
         bail!("{name} is paused: run `dclean schedule resume {name}` first");
     }
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .open(file(dir, name, "lock"))?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let lock = options.open(file(dir, name, "lock"))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => bail!("a run of {name} is still running"),
@@ -360,7 +362,20 @@ fn health(spec: &Spec, status: Option<&Status>, locked: bool, now: u64) -> Healt
     }
 }
 
-fn refuse_root(uid: u32) -> Result<()> {
+#[cfg(unix)]
+fn refuse_root() -> Result<()> {
+    refuse_uid(rustix::process::geteuid().as_raw())
+}
+
+// ponytail: Windows does not refuse an elevated shell: the check needs a token API that is
+// unsafe. Read the token elevation if elevated schedules cause trouble.
+#[cfg(windows)]
+fn refuse_root() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn refuse_uid(uid: u32) -> Result<()> {
     if uid == 0 {
         bail!("dclean schedule does not run as root: run it as the user whose files it reports");
     }
@@ -429,9 +444,11 @@ fn write_status(dir: &Path, status: &Status) -> Result<()> {
 }
 
 fn private_dir(path: &Path) -> Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder
         .create(path)
         .with_context(|| format!("cannot create {}", path.display()))
 }
@@ -450,8 +467,8 @@ fn locked(path: &Path) -> bool {
     File::open(path).is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
-// The scheduler: launchd on macOS, a systemd user timer on Linux. Both run by bare name, so a
-// test puts fakes first on PATH.
+// The scheduler: launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows. Each
+// runs by bare name, so a test puts fakes first on PATH.
 
 fn label(name: &str) -> String {
     format!("dev.d0whc3r.dclean.report.{name}")
@@ -463,8 +480,12 @@ fn xdg_config_home() -> PathBuf {
     dir.parent().map_or(dir.clone(), Path::to_path_buf)
 }
 
-/// The plist on macOS; the service, then the timer, on Linux.
+/// The plist on macOS; the service, then the timer, on Linux; none on Windows, where Task
+/// Scheduler keeps the task.
 fn unit_files(name: &str) -> Vec<PathBuf> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
     if cfg!(target_os = "macos") {
         let agents = expand_home("~/Library/LaunchAgents");
         return vec![agents.join(format!("{}.plist", label(name)))];
@@ -476,6 +497,38 @@ fn unit_files(name: &str) -> Vec<PathBuf> {
     ]
 }
 
+/// Where the schedule is registered: its first unit file, or its task on Windows.
+fn registration(name: &str) -> String {
+    match unit_files(name).first() {
+        Some(file) => file.display().to_string(),
+        None => format!("the task {} of Task Scheduler", task(name)),
+    }
+}
+
+/// The name of the task of a schedule in Task Scheduler, in the folder `dclean`.
+fn task(name: &str) -> String {
+    format!(r"dclean\report-{name}")
+}
+
+#[cfg(windows)]
+fn write_units(name: &str, spec: &Spec) -> Result<()> {
+    let exe = std::env::current_exe()?.display().to_string();
+    let (hour, minute) = hour_minute(&spec.at).with_context(|| format!("bad time {}", spec.at))?;
+    let start = format!("{hour:02}:{minute:02}");
+    // The task runs as the user, with the environment of the user, so it finds the same config.
+    let command = format!("\"{exe}\" schedule run {name}");
+    let task = task(name);
+    let mut args = vec![
+        "/Create", "/F", "/TN", &task, "/TR", &command, "/ST", &start,
+    ];
+    args.extend(match spec.every {
+        Every::Daily => ["/SC", "DAILY"].as_slice(),
+        Every::Weekly => ["/SC", "WEEKLY", "/D", "MON"].as_slice(),
+    });
+    call("schtasks", &args)
+}
+
+#[cfg(unix)]
 fn write_units(name: &str, spec: &Spec) -> Result<()> {
     let exe = std::env::current_exe()?.display().to_string();
     let xdg = xdg_config_home().display().to_string();
@@ -495,6 +548,7 @@ fn write_units(name: &str, spec: &Spec) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn enable(name: &str) -> Result<()> {
     if cfg!(target_os = "macos") {
         let plist = unit_files(name)[0].display().to_string();
@@ -503,6 +557,12 @@ fn enable(name: &str) -> Result<()> {
     systemctl(&["enable", "--now", &format!("dclean-report-{name}.timer")])
 }
 
+#[cfg(windows)]
+fn enable(name: &str) -> Result<()> {
+    call("schtasks", &["/Change", "/TN", &task(name), "/ENABLE"])
+}
+
+#[cfg(unix)]
 fn disable(name: &str) -> Result<()> {
     if cfg!(target_os = "macos") {
         let target = format!("{}/{}", gui_domain(), label(name));
@@ -511,6 +571,20 @@ fn disable(name: &str) -> Result<()> {
     systemctl(&["disable", "--now", &format!("dclean-report-{name}.timer")])
 }
 
+#[cfg(windows)]
+fn disable(name: &str) -> Result<()> {
+    call("schtasks", &["/Change", "/TN", &task(name), "/DISABLE"])
+}
+
+/// Deletes the task of a schedule on Windows. On Unix the unit files are the registration.
+fn unregister(name: &str) -> Result<()> {
+    if cfg!(windows) {
+        return call("schtasks", &["/Delete", "/F", "/TN", &task(name)]);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 fn gui_domain() -> String {
     format!("gui/{}", rustix::process::getuid().as_raw())
 }
@@ -535,6 +609,7 @@ fn call(tool: &str, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -544,6 +619,7 @@ fn xml_escape(text: &str) -> String {
 }
 
 /// A double-quoted systemd value: `%` is a specifier, `\` and `"` are escapes.
+#[cfg(unix)]
 fn systemd_quote(text: &str) -> String {
     let text = text
         .replace('\\', "\\\\")
@@ -552,6 +628,7 @@ fn systemd_quote(text: &str) -> String {
     format!("\"{text}\"")
 }
 
+#[cfg(unix)]
 fn plist(name: &str, exe: &str, xdg: &str, every: Every, (hour, minute): (u8, u8)) -> String {
     let weekday = match every {
         Every::Daily => "",
@@ -598,6 +675,7 @@ fn plist(name: &str, exe: &str, xdg: &str, every: Every, (hour, minute): (u8, u8
     )
 }
 
+#[cfg(unix)]
 fn service(name: &str, exe: &str, xdg: &str) -> String {
     format!(
         "[Unit]\nDescription=dclean storage report {name}\n\n[Service]\nType=oneshot\n\
@@ -608,6 +686,7 @@ fn service(name: &str, exe: &str, xdg: &str) -> String {
     )
 }
 
+#[cfg(unix)]
 fn timer(name: &str, every: Every, (hour, minute): (u8, u8)) -> String {
     let day = match every {
         Every::Daily => "",
@@ -624,6 +703,7 @@ fn timer(name: &str, every: Every, (hour, minute): (u8, u8)) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn schedule_units_name_only_schedule_run() {
         let exe = "/opt/d clean/<dclean>";
@@ -656,10 +736,11 @@ mod tests {
         assert!(timer("x", Every::Daily, (23, 0)).contains("OnCalendar=*-*-* 23:00:00\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn schedule_refuses_root_uid() {
-        assert!(refuse_root(0).is_err());
-        assert!(refuse_root(501).is_ok());
+        assert!(refuse_uid(0).is_err());
+        assert!(refuse_uid(501).is_ok());
     }
 
     #[test]

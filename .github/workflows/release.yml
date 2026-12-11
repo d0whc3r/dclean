@@ -103,7 +103,8 @@ jobs:
           : "${TAURI_SIGNING_PRIVATE_KEY:?Add the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.}"
           dir="$RUNNER_TEMP/updater"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
-            --pattern 'dclean-desktop-*.app.tar.gz' --pattern 'dclean-desktop-*.AppImage'
+            --pattern 'dclean-desktop-*.app.tar.gz' --pattern 'dclean-desktop-*.AppImage' \
+            --pattern 'dclean-desktop-*-setup.exe'
           for file in "$dir"/*; do
             # --app-version binds the signature to the version, which requireSignedVersion checks.
             pnpm --dir apps/desktop tauri signer sign --app-version "${TAG#v}" "$file"

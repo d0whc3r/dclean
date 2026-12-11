@@ -102,7 +102,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dclean-roots-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("work")).unwrap();
-        dir.canonicalize().unwrap()
+        dunce::canonicalize(&dir).unwrap()
     }
 
     fn app(dir: &Path, config: Config) -> App {

@@ -122,14 +122,14 @@ id = "android-sdk"
 name = "Android SDK"
 ecosystem = "apple"
 safety = "caution"
-paths = ["~/Library/Android/sdk"]
+paths = ["~/Library/Android/sdk", "$LOCALAPPDATA/Android/Sdk"]
 command_only = true
 restore = "Remove one package with sdkmanager --uninstall <package>; dclean only reports the folder."
 manual_cmd = "sdkmanager --uninstall <package>"
 [rule.disposition]
 source = "https://developer.android.com/tools/variables"
-platform = "macOS"
-checked = "~/Library/Android/sdk: the page sets ANDROID_HOME, the SDK installation directory, to this path in its macOS example. No official page names ~/Android/Sdk on Linux, so that path is removed."
+platform = "macOS and Windows"
+checked = "~/Library/Android/sdk: the page sets ANDROID_HOME, the SDK installation directory, to this path in its macOS example. No official page names ~/Android/Sdk on Linux, so that path is removed. On Windows, https://developer.android.com/studio/intro/studio-config names %LOCALAPPDATA%\\Android\\Sdk."
 clean = "Report only: the folder holds installed SDK packages. Remove one with `sdkmanager --uninstall`, which https://developer.android.com/tools/sdkmanager documents."
 manual = "https://developer.android.com/tools/sdkmanager"
 

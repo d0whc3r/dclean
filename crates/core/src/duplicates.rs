@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,24 +44,29 @@ pub struct DuplicateFile {
 }
 
 impl DuplicateFile {
-    fn new(path: PathBuf, meta: &fs::Metadata) -> Self {
-        Self {
+    /// `None` when the identity of the file cannot be read.
+    fn new(path: PathBuf, meta: &fs::Metadata) -> Option<Self> {
+        let (dev, ino) = crate::fsmeta::identity(&path, meta).ok()?;
+        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        Some(Self {
             path,
             len: meta.len(),
-            dev: meta.dev(),
-            ino: meta.ino(),
-            modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            modified_secs: u64::try_from(meta.mtime()).unwrap_or(0),
-            changed: (meta.ctime(), meta.ctime_nsec()),
+            dev,
+            ino,
+            modified,
+            modified_secs: modified
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+            changed: crate::fsmeta::changed(meta),
             reference: false,
-        }
+        })
     }
 
     /// The same regular file, with the same size and modification time.
-    fn same_as(&self, meta: &fs::Metadata) -> bool {
+    /// `id` is the identity of the file of `meta`, from [`crate::fsmeta`].
+    fn same_as(&self, meta: &fs::Metadata, id: std::io::Result<(u64, u64)>) -> bool {
         meta.is_file()
-            && meta.dev() == self.dev
-            && meta.ino() == self.ino
+            && id.is_ok_and(|id| id == (self.dev, self.ino))
             && meta.len() == self.len
             && meta.modified().ok() == Some(self.modified)
     }
@@ -301,9 +305,8 @@ pub fn find_duplicates(
     log.send(DuplicatePhase::Listing);
     let mut files = Vec::new();
     for root in outermost(&[real.clone(), refs.clone()].concat())? {
-        let dev = fs::symlink_metadata(&root)
-            .map_err(|e| Error::io(&root, e))?
-            .dev();
+        let dev =
+            crate::fsmeta::dev(&fs::symlink_metadata(&root).map_err(|e| Error::io(&root, e))?);
         files.extend(walk(&root, dev, min_size.max(1), config, &log));
     }
     if log.stopped() {
@@ -331,7 +334,7 @@ pub fn find_duplicates(
 fn outermost(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
     let mut real = paths
         .iter()
-        .map(|r| r.canonicalize().map_err(|e| Error::io(r, e)))
+        .map(|r| dunce::canonicalize(r).map_err(|e| Error::io(r, e)))
         .collect::<Result<Vec<_>, _>>()?;
     real.sort();
     real.dedup();
@@ -348,7 +351,7 @@ fn outermost(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
 // of the file system) is not detected. Hash again here if that matters.
 pub fn verify_duplicate(file: &DuplicateFile) -> Result<(), Error> {
     let meta = fs::symlink_metadata(&file.path).map_err(|e| Error::io(&file.path, e))?;
-    if file.same_as(&meta) {
+    if file.same_as(&meta, crate::fsmeta::identity(&file.path, &meta)) {
         Ok(())
     } else {
         Err(Error::Changed(file.path.clone()))
@@ -389,11 +392,18 @@ fn walk(dir: &Path, dev: u64, min: u64, config: &Config, log: &Log) -> Vec<Dupli
                 continue;
             }
         };
-        if meta.is_dir() && meta.dev() == dev {
+        if meta.is_dir() && crate::fsmeta::dev(&meta) == dev {
             subdirs.push(path);
         } else if meta.is_file() && meta.len() >= min {
             log.count(DuplicatePhase::Listing, meta.len());
-            files.push(DuplicateFile::new(path, &meta));
+            match DuplicateFile::new(path.clone(), &meta) {
+                Some(file) => files.push(file),
+                None => log.unreadable(
+                    &path,
+                    ReadOp::Metadata,
+                    &std::io::Error::other("no file identity"),
+                ),
+            }
         }
     }
     let nested: Vec<Vec<DuplicateFile>> = subdirs
@@ -544,7 +554,7 @@ fn split_by_hash(
 fn hash(file: &DuplicateFile, limit: u64) -> std::io::Result<Option<[u8; 32]>> {
     let mut open = fs::File::open(&file.path)?;
     // The open follows a symlink, so the file must be the same one that the scan saw.
-    if !file.same_as(&open.metadata()?) {
+    if !file.same_as(&open.metadata()?, crate::fsmeta::file_identity(&open)) {
         return Ok(None);
     }
     let mut hasher = Sha256::new();
@@ -558,7 +568,10 @@ fn hash(file: &DuplicateFile, limit: u64) -> std::io::Result<Option<[u8; 32]>> {
         hasher.update(&buffer[..read]);
     }
     let after = fs::symlink_metadata(&file.path)?;
-    Ok(file.same_as(&after).then(|| hasher.finalize().into()))
+    let after_id = crate::fsmeta::identity(&file.path, &after);
+    Ok(file
+        .same_as(&after, after_id)
+        .then(|| hasher.finalize().into()))
 }
 
 #[cfg(test)]

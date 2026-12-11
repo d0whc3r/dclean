@@ -76,7 +76,7 @@ fn evaluate(root: &Path, rows: &[Row], rules: &[AlertRule]) -> AlertCheck {
 fn applies_to(rule: &AlertRule, root: &Path) -> bool {
     rule.root.as_deref().is_none_or(|r| {
         let path = expand_home(r);
-        path.canonicalize().unwrap_or(path) == root
+        dunce::canonicalize(&path).unwrap_or(path) == root
     })
 }
 

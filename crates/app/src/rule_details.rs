@@ -266,7 +266,7 @@ mod tests {
         let (dir, app) = fixture("details");
         fs::create_dir_all(dir.join("tool/cache")).unwrap();
         // A rule path never goes through a symlink, and the temp folder is one on macOS.
-        let real = dir.canonicalize().unwrap();
+        let real = dunce::canonicalize(&dir).unwrap();
         let cache = Rule {
             id: "toolcache".into(),
             name: "Tool cache".into(),

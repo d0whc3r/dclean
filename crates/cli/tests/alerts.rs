@@ -32,9 +32,7 @@ fn setup(name: &str, alerts: &str) -> (PathBuf, PathBuf, String) {
     fs::create_dir_all(dir.join("config/dclean")).unwrap();
     fs::write(dir.join("config/dclean/config.toml"), alerts).unwrap();
     // The review command names the real path of the root.
-    let root = dir
-        .join("home")
-        .canonicalize()
+    let root = dunce::canonicalize(dir.join("home"))
         .unwrap()
         .display()
         .to_string();

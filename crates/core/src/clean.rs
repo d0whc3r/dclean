@@ -1,6 +1,5 @@
 //! Cleanup candidates and the actions on them: move to the Trash, delete, run a clean command.
 
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -124,6 +123,7 @@ impl Candidate {
                 return None;
             }
         }
+        let (dev, ino) = crate::fsmeta::identity(&path, &meta).ok()?;
         Some(Self {
             path,
             size,
@@ -132,8 +132,8 @@ impl Candidate {
             size_notes: Vec::new(),
             rule_id: rule.id.clone(),
             safety: rule.safety,
-            dev: meta.dev(),
-            ino: meta.ino(),
+            dev,
+            ino,
             marker: None,
             node: None,
             command_only: rule.command_only,
@@ -261,7 +261,11 @@ pub fn cache_candidates(rules: &[Rule], config: &Config, steps: &Steps<'_>) -> V
 
 /// `path` with its parent resolved, so a symlink in the last component stays a symlink.
 fn real_parent(path: &Path) -> Option<PathBuf> {
-    Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
+    Some(
+        dunce::canonicalize(path.parent()?)
+            .ok()?
+            .join(path.file_name()?),
+    )
 }
 
 /// The candidate at `path`, without a scan of its parent: a cache path of a global rule, or an
@@ -322,7 +326,9 @@ pub(crate) fn verify(candidate: &Candidate) -> Result<(), Error> {
     let meta = std::fs::symlink_metadata(&candidate.path)
         .map_err(|_| Error::Changed(candidate.path.clone()))?;
     let kind_ok = meta.is_dir() || meta.is_file();
-    if !kind_ok || meta.dev() != candidate.dev || meta.ino() != candidate.ino {
+    let same = crate::fsmeta::identity(&candidate.path, &meta)
+        .is_ok_and(|id| id == (candidate.dev, candidate.ino));
+    if !kind_ok || !same {
         return Err(Error::Changed(candidate.path.clone()));
     }
     Ok(())
@@ -394,8 +400,8 @@ pub fn clean_cmd_command(candidate: &Candidate, rule: &Rule) -> Result<(Command,
         Some(project) if rule.is_project_rule() => project.to_path_buf(),
         _ => crate::expand_home("~"),
     };
-    let mut command = Command::new("sh");
-    command.arg("-c").arg(&cmd).current_dir(cwd);
+    let mut command = crate::shell::shell(&cmd, &[]);
+    command.current_dir(cwd);
     Ok((command, cmd))
 }
 
@@ -405,6 +411,7 @@ mod tests {
     use crate::scan;
     use std::fs;
 
+    #[cfg(unix)]
     #[test]
     fn candidate_at_needs_a_rule_a_marker_and_a_real_folder() {
         let dir = std::env::temp_dir().join(format!("dclean-at-{}", std::process::id()));
@@ -421,8 +428,7 @@ mod tests {
         // The config holds real paths; the temp folder is a symlink on macOS.
         let protect = Config {
             protected: vec![
-                dir.join("app")
-                    .canonicalize()
+                dunce::canonicalize(dir.join("app"))
                     .unwrap()
                     .display()
                     .to_string(),
@@ -570,8 +576,7 @@ mod tests {
 
     #[test]
     fn builtin_virtualization_rules() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-vm-paths-{}", std::process::id()));
         for id in VIRTUALIZATION_RULE_IDS {
@@ -624,10 +629,10 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cache_file_is_a_candidate_but_never_a_symlink_or_a_replaced_file() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-file-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -662,8 +667,10 @@ mod tests {
         assert!(deleted.is_ok() && gone);
     }
 
+    #[cfg(unix)]
     #[test]
     fn verify_refuses_a_symlink_even_with_its_own_dev_and_ino() {
+        use std::os::unix::fs::MetadataExt;
         let dir = std::env::temp_dir().join(format!("dclean-verify-link-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("real")).unwrap();

@@ -2,7 +2,7 @@
 
 # dclean
 
-dclean finds and cleans developer caches and build artifacts on macOS and Linux.
+dclean finds and cleans developer caches and build artifacts on macOS, Linux, and Windows.
 
 It shows where the disk space goes, and it proposes only the folders that a rule proves are safe to clean, such as `target/` next to `Cargo.toml`. It moves folders to the Trash by default. Use it as a CLI, a desktop app, a web UI, or an MCP server for AI clients.
 
@@ -16,7 +16,7 @@ Install the CLI with one command:
 curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh
 ```
 
-The script downloads the CLI of the latest release for your platform, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. The desktop app (`.dmg`, AppImage, `.deb`) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
+The script downloads the CLI of the latest release for your platform, checks its SHA-256 sum, and puts `dclean` in `~/.local/bin`. On Windows, download the `.zip` of the CLI. The desktop app (`.app.tar.gz` for macOS, AppImage for Linux, `-setup.exe` for Windows) is on the [releases page](https://github.com/d0whc3r/dclean/releases).
 
 ## Quick start
 

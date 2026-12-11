@@ -629,8 +629,7 @@ impl App {
             Some(r) => expand_home(&r),
             None => self.lock().config.scan.default_root(),
         };
-        let root = root
-            .canonicalize()
+        let root = dunce::canonicalize(&root)
             .map_err(|e| AppError::new(format!("{}: {e}", root.display())))?;
         // A scan reads rules.d again, so a rule file edited by hand takes effect.
         let config = self.lock().config.rules.clone();
@@ -988,6 +987,10 @@ impl App {
             let mut c = std::process::Command::new("open");
             c.arg("-R").arg(&path);
             c
+        } else if cfg!(windows) {
+            let mut c = std::process::Command::new("explorer");
+            c.arg("/select,").arg(&path);
+            c
         } else {
             // ponytail: xdg-open opens the parent folder without a selection; use the D-Bus FileManager1 ShowItems call if users ask for it.
             let mut c = std::process::Command::new("xdg-open");
@@ -1002,8 +1005,8 @@ impl App {
         run_opener(self.reveal_command(path)?)
     }
 
-    /// Opens the `docs_url` of the rule `id` in the default browser: `open` on macOS and
-    /// `xdg-open` on Linux. Only the URL of a loaded rule qualifies.
+    /// Opens the `docs_url` of the rule `id` in the default browser: `open` on macOS,
+    /// `xdg-open` on Linux, and `explorer` on Windows. Only the URL of a loaded rule qualifies.
     pub fn open_rule_docs(&self, id: &str) -> Result<(), AppError> {
         let rule = self
             .rule_book()?
@@ -1015,6 +1018,8 @@ impl App {
             .ok_or_else(|| AppError::new(format!("the rule {id} has no docs_url")))?;
         let mut command = std::process::Command::new(if cfg!(target_os = "macos") {
             "open"
+        } else if cfg!(windows) {
+            "explorer"
         } else {
             "xdg-open"
         });
@@ -1536,7 +1541,7 @@ impl App {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&key)
             .map(|m| m.canonical.clone())
-            .or_else(|| key.canonicalize().ok())?;
+            .or_else(|| dunce::canonicalize(&key).ok())?;
         self.history_store().latest_cleanable(&canonical)
     }
 
@@ -1556,8 +1561,7 @@ impl App {
             Some(r) => expand_home(r),
             None => self.lock().root.clone(),
         };
-        let root = path
-            .canonicalize()
+        let root = dunce::canonicalize(&path)
             .map_err(|e| AppError::new(format!("{}: {e}", path.display())))?;
         Ok(self.history_store().scan_diff(&root)?)
     }
@@ -1569,8 +1573,7 @@ impl App {
             Some(r) => expand_home(r),
             None => self.lock().root.clone(),
         };
-        let root = path
-            .canonicalize()
+        let root = dunce::canonicalize(&path)
             .map_err(|e| AppError::new(format!("{}: {e}", path.display())))?;
         let rules = Config::load_from(&self.0.dir)?.alerts;
         Ok(self.history_store().check_alerts(&root, &rules)?)
@@ -1584,7 +1587,7 @@ impl App {
 
 fn resolve_mount(path: &Path) -> Result<ResolvedMount, AppError> {
     let fail = |e: &dyn std::fmt::Display| AppError::new(format!("{}: {e}", path.display()));
-    let canonical = path.canonicalize().map_err(|e| fail(&e))?;
+    let canonical = dunce::canonicalize(path).map_err(|e| fail(&e))?;
     Ok(ResolvedMount {
         mount: dclean_core::mount_point(&canonical).display().to_string(),
         canonical,
@@ -1592,19 +1595,19 @@ fn resolve_mount(path: &Path) -> Result<ResolvedMount, AppError> {
 }
 
 fn statvfs_mount(resolved: &ResolvedMount, original: &Path) -> Result<DiskUsage, AppError> {
-    let vfs = rustix::fs::statvfs(&resolved.canonical)
+    let vfs = fs4::statvfs(&resolved.canonical)
         .map_err(|e| AppError::new(format!("{}: {e}", original.display())))?;
-    let block = vfs.f_frsize;
     Ok(DiskUsage {
-        total_bytes: vfs.f_blocks * block,
-        used_bytes: vfs.f_blocks.saturating_sub(vfs.f_bfree) * block,
-        free_bytes: vfs.f_bavail * block,
+        total_bytes: vfs.total_space(),
+        used_bytes: vfs.total_space().saturating_sub(vfs.free_space()),
+        free_bytes: vfs.available_space(),
         mount: resolved.mount.clone(),
         local_snapshots: dclean_core::local_snapshots(&resolved.canonical),
     })
 }
 
-/// Total, used, and free bytes of the volume of `path`, from statvfs, and its mount point.
+/// Total, used, and free bytes of the volume of `path`, from statvfs or GetDiskFreeSpaceEx, and
+/// its mount point.
 pub fn disk_usage_of(path: &Path) -> Result<DiskUsage, AppError> {
     let resolved = resolve_mount(path)?;
     statvfs_mount(&resolved, path)
@@ -1693,7 +1696,8 @@ fn run_opener(mut command: std::process::Command) -> Result<(), AppError> {
         .stderr(std::process::Stdio::null())
         .status()
         .map_err(|e| AppError::new(format!("cannot start {program}: {e}")))?;
-    if !status.success() {
+    // explorer exits with 1 after it opens a window, so its status says nothing.
+    if !status.success() && !cfg!(windows) {
         return Err(AppError::new(format!("{program} failed ({status})")));
     }
     Ok(())
@@ -1814,6 +1818,7 @@ mod tests {
         assert_eq!(json["data"]["entries"], 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn reveal_accepts_only_an_existing_result_that_is_not_a_symlink() {
         let dir = std::env::temp_dir().join(format!("dclean-reveal-{}", std::process::id()));
@@ -1824,7 +1829,7 @@ mod tests {
         std::fs::write(dir.join("outside"), "x").unwrap();
         std::os::unix::fs::symlink(dir.join("outside"), dir.join("root/link")).unwrap();
         let app = crate::test_app(Config::default(), dir.join("config"), Arc::new(|_| {}));
-        let root = dir.join("root").canonicalize().unwrap();
+        let root = dunce::canonicalize(dir.join("root")).unwrap();
         app.scan(Some(root.display().to_string())).unwrap();
         std::fs::remove_file(root.join("gone")).unwrap();
         let at = |name: &str| app.reveal_command(&root.join(name).display().to_string());
@@ -1916,8 +1921,7 @@ mod tests {
 
     #[test]
     fn caches_are_measured_once_per_scan() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-caches-{}", std::process::id()));
         let cache = dir.join("cache");
@@ -1971,8 +1975,7 @@ mod tests {
 
     #[test]
     fn measure_selection_counts_overlap_once_and_reclaims_split_hard_links() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-selection-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2086,7 +2089,7 @@ mod tests {
 
     #[test]
     fn disk_usage_reports_snapshot_state() {
-        let dir = std::env::temp_dir().canonicalize().unwrap();
+        let dir = dunce::canonicalize(std::env::temp_dir()).unwrap();
         let usage = disk_usage_of(&dir).unwrap();
         assert_eq!(usage.local_snapshots, dclean_core::local_snapshots(&dir));
         let json = serde_json::to_value(&usage).unwrap();
@@ -2196,12 +2199,11 @@ mod tests {
             .scan(Some(dir.join("proj").display().to_string()))
             .unwrap();
         let initial_summary = initial.summary.unwrap();
-        let art_path = dir.join("proj/art").canonicalize().unwrap();
+        let art_path = dunce::canonicalize(dir.join("proj/art")).unwrap();
         let initial_art = app.list_candidates().unwrap()[0].size;
         let initial_proj_size = app
             .entry_at(
-                &dir.join("proj")
-                    .canonicalize()
+                &dunce::canonicalize(dir.join("proj"))
                     .unwrap()
                     .display()
                     .to_string(),
@@ -2218,8 +2220,7 @@ mod tests {
         let expected_freed = initial_art - expected_left;
         let after_partial_proj_size = app
             .entry_at(
-                &dir.join("proj")
-                    .canonicalize()
+                &dunce::canonicalize(dir.join("proj"))
                     .unwrap()
                     .display()
                     .to_string(),
@@ -2321,7 +2322,7 @@ mod tests {
         let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
         app.scan(Some(dir.join("proj").display().to_string()))
             .unwrap();
-        let proj = dir.join("proj").canonicalize().unwrap();
+        let proj = dunce::canonicalize(dir.join("proj")).unwrap();
         let children = || -> Vec<String> {
             app.list_children(0)
                 .unwrap()
@@ -2507,8 +2508,7 @@ mod tests {
     /// A temp folder with the project `projects/web` and its `node_modules`, and an app that
     /// sends every event to the returned receiver.
     fn stream_setup(name: &str) -> (PathBuf, App, mpsc::Receiver<Event>) {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2640,6 +2640,7 @@ mod tests {
         assert!(previews(&events).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn scan_stream_unreadable_folder_is_reported_with_partial_findings() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -2763,8 +2764,7 @@ mod tests {
     /// An app whose only global cache rule `tmp-cache` names the folder `cache` of a new
     /// temporary folder, with a file of 4 KiB.
     fn cache_setup(name: &str) -> (PathBuf, PathBuf, App) {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3068,8 +3068,7 @@ mod tests {
 
     #[test]
     fn device_support_guard_app_keeps_the_newest_of_a_user_rule_and_refuses_the_parent() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-app-devsupport-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

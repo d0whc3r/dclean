@@ -1,15 +1,15 @@
 ---
 title: Install
-description: Install the dclean CLI and the desktop app on macOS or Linux.
+description: Install the dclean CLI and the desktop app on macOS, Linux, or Windows.
 sidebar:
   order: 1
 ---
 
-dclean runs on macOS and Linux. Each GitHub release has the CLI and the desktop app. Windows is not supported.
+dclean runs on macOS, Linux, and Windows. Each GitHub release has the CLI and the desktop app, one file for each platform.
 
 ## Install the CLI
 
-Run this command:
+On macOS and Linux, run this command:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/d0whc3r/dclean/main/install.sh | sh
@@ -47,14 +47,16 @@ Each release also has `install.sh` as a file, next to the archives.
 
 To install by hand, download `dclean-<tag>-<target>.tar.gz` and its `.sha256` file from the [GitHub releases](https://github.com/d0whc3r/dclean/releases), check the sum, and put the `dclean` binary from the archive in a folder of your `PATH`.
 
-The script supports these platforms:
+On Windows, download `dclean-<tag>-x86_64-pc-windows-msvc.zip` and its `.sha256` file. Check the sum with `Get-FileHash` in PowerShell, extract the archive, and put `dclean.exe` in a folder of your `PATH`.
 
-| Platform             | Target                      |
-| -------------------- | --------------------------- |
-| macOS, Apple silicon | `aarch64-apple-darwin`      |
-| macOS, Intel         | `x86_64-apple-darwin`       |
-| Linux x86_64         | `x86_64-unknown-linux-gnu`  |
-| Linux arm64          | `aarch64-unknown-linux-gnu` |
+Each release has the CLI for these platforms:
+
+| Platform             | Target                     | File      |
+| -------------------- | -------------------------- | --------- |
+| macOS, Apple silicon | `aarch64-apple-darwin`     | `.tar.gz` |
+| macOS, Intel         | `x86_64-apple-darwin`      | `.tar.gz` |
+| Linux x86_64         | `x86_64-unknown-linux-gnu` | `.tar.gz` |
+| Windows x86_64       | `x86_64-pc-windows-msvc`   | `.zip`    |
 
 ## Update the CLI
 
@@ -71,14 +73,15 @@ To switch the check off, set [`[update] auto = false`](/dclean/reference/config/
 
 Download the file for your platform from the [GitHub releases](https://github.com/d0whc3r/dclean/releases).
 
-| Platform     | Files                                                                       |
-| ------------ | --------------------------------------------------------------------------- |
-| macOS        | `dclean-desktop-<tag>-<target>.dmg`, or the same app as `.app.tar.gz`       |
-| Linux x86_64 | `dclean-desktop-<tag>-x86_64.AppImage` or `dclean-desktop-<tag>-x86_64.deb` |
+| Platform       | File                                       |
+| -------------- | ------------------------------------------ |
+| macOS          | `dclean-desktop-<tag>-<target>.app.tar.gz` |
+| Linux x86_64   | `dclean-desktop-<tag>-x86_64.AppImage`     |
+| Windows x86_64 | `dclean-desktop-<tag>-x86_64-setup.exe`    |
 
-Each file has a `.sha256` file next to it.
+Each file has a `.sha256` file next to it. On macOS, extract the archive and move `dclean.app` to `/Applications`. On Windows, run the installer.
 
-The macOS app and the AppImage update themselves: at start, the app downloads and installs a newer release in the background, and then shows a toast with **Restart**. The `.deb` does not update itself; install the new `.deb` of the release.
+The app updates itself: at start, it downloads and installs a newer release in the background, and then shows a toast with **Restart**.
 
 ## Build from source
 

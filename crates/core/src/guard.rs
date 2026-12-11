@@ -323,8 +323,7 @@ mod tests {
     use std::process::Command;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-guard-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -575,6 +574,7 @@ mod tests {
         assert_eq!(stale, Ok(None));
     }
 
+    #[cfg(unix)]
     #[test]
     fn artifact_activity_unreadable_lock_is_unknown() {
         use std::os::unix::fs::PermissionsExt;

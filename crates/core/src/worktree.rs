@@ -10,7 +10,6 @@ use crate::measure::{RunError, run_until};
 use crate::{Config, Error, Rule, Tree, expand_home, scan};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -74,8 +73,9 @@ struct Repos {
 fn repos(tree: &Tree, hints: &[PathBuf]) -> Repos {
     let mut mains: BTreeMap<(u64, u64), PathBuf> = BTreeMap::new();
     let mut add_main = |path: PathBuf| {
-        if let Ok(m) = std::fs::symlink_metadata(&path) {
-            mains.entry((m.dev(), m.ino())).or_insert(path);
+        let id = std::fs::symlink_metadata(&path).and_then(|m| crate::fsmeta::identity(&path, &m));
+        if let Ok(id) = id {
+            mains.entry(id).or_insert(path);
         }
     };
     // The node of the worktree folder, when it is in the tree.

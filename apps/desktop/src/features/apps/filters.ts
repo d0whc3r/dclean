@@ -57,6 +57,7 @@ export const SOURCE_LABEL: Record<Source, string> = {
   rpm: 'RPM package',
   pacman: 'Pacman package',
   appimage: 'AppImage',
+  registry: 'Windows program',
 }
 
 /** The apps with their sizes from `sizes`, when they are measured. */

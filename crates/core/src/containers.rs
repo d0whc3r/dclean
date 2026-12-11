@@ -235,7 +235,7 @@ fn docker_targets(cli: &Path, cancel: &AtomicBool) -> Option<Vec<Target>> {
             .into_iter()
             .filter(|c| {
                 let socket = c.docker_endpoint.strip_prefix("unix://").map(Path::new);
-                let real = socket.and_then(|s| s.canonicalize().ok());
+                let real = socket.and_then(|s| dunce::canonicalize(s).ok());
                 sockets.insert(real.unwrap_or_else(|| PathBuf::from(&c.docker_endpoint)))
             })
             .map(|c| Target {
@@ -550,8 +550,7 @@ mod tests {
     );
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-engine-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -618,6 +617,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn container_engine_reads_every_local_docker_context_and_never_a_remote_one() {
         let dir = temp("contexts");

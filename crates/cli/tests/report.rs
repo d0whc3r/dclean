@@ -3,6 +3,7 @@
 mod common;
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -32,6 +33,7 @@ fn setup(name: &str) -> (PathBuf, PathBuf) {
     (dir, w)
 }
 
+#[cfg(unix)]
 #[test]
 fn report_json_names_scope_times_and_schema_version() {
     let (dir, w) = setup("json");
@@ -85,8 +87,10 @@ fn report_json_names_scope_times_and_schema_version() {
     assert!(text(&plain.stdout).contains("Storage report of ~/w"));
 }
 
+#[cfg(unix)]
 #[test]
 fn report_partial_scan_sets_partial_and_omits_unreadable_paths() {
+    use std::os::unix::fs::MetadataExt;
     let (dir, w) = setup("partial");
     let closed = w.join("secret-closed");
     fs::create_dir_all(&closed).unwrap();

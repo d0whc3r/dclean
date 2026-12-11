@@ -1,6 +1,6 @@
 ---
 title: Free disk space from build artifacts and dev caches
-description: dclean frees disk space on macOS and Linux. It finds node_modules, target, and other build artifacts and tool caches, and moves them to the Trash.
+description: dclean frees disk space on macOS, Linux, and Windows. It finds node_modules, target, and other build artifacts and tool caches, and moves them to the Trash.
 template: splash
 head:
   - tag: meta
@@ -11,7 +11,7 @@ head:
     attrs:
       type: application/ld+json
     content: >-
-      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"dclean", "description":"Find and clean developer caches and build artifacts on macOS and Linux.", "applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux", "url":"https://d0whc3r.github.io/dclean/","downloadUrl":"https://github.com/d0whc3r/dclean/releases/latest", "license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true, "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+      {"@context":"https://schema.org","@type":"SoftwareApplication","name":"dclean", "description":"Find and clean developer caches and build artifacts on macOS, Linux, and Windows.", "applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux", "url":"https://d0whc3r.github.io/dclean/","downloadUrl":"https://github.com/d0whc3r/dclean/releases/latest", "license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true, "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 hero:
   title: Get your disk space back
   tagline: dclean finds the build artifacts and tool caches of your projects, explains why each one exists, and moves them to the Trash with care.
@@ -87,7 +87,7 @@ import overviewLight from '../../assets/screenshots/overview-light.png'
 <CardGrid>
   <LinkCard
     title="Desktop app"
-    description="The full UI as a native app for macOS and Linux, with automatic updates."
+    description="The full UI as a native app for macOS, Linux, and Windows, with automatic updates."
     href="/dclean/guides/desktop/"
   />
   <LinkCard
@@ -188,14 +188,14 @@ Read [the safety model](/dclean/concepts/safety/).
 
 ## Install
 
-| Platform             | CLI          | Desktop app             |
-| -------------------- | ------------ | ----------------------- |
-| macOS, Apple silicon | `install.sh` | `.dmg` or `.app.tar.gz` |
-| macOS, Intel         | `install.sh` | `.dmg` or `.app.tar.gz` |
-| Linux x86_64         | `install.sh` | AppImage or `.deb`      |
-| Linux arm64          | `install.sh` | Build from source       |
+| Platform             | CLI          | Desktop app   |
+| -------------------- | ------------ | ------------- |
+| macOS, Apple silicon | `install.sh` | `.app.tar.gz` |
+| macOS, Intel         | `install.sh` | `.app.tar.gz` |
+| Linux x86_64         | `install.sh` | AppImage      |
+| Windows x86_64       | `.zip`       | `-setup.exe`  |
 
-Windows is not supported. Read [Install](/dclean/getting-started/install/).
+Read [Install](/dclean/getting-started/install/).
 
 ## FAQ
 

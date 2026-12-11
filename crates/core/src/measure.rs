@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -157,13 +156,13 @@ impl Walk<'_> {
             self.note(SizeNote::Snapshots);
         }
         match fs::symlink_metadata(path) {
-            Ok(meta) => self.entry(path, &meta, meta.dev()),
+            Ok(meta) => self.entry(path, &meta, crate::fsmeta::dev(&meta)),
             Err(_) => self.note(SizeNote::Unreadable),
         }
     }
 
     fn entry(&self, path: &Path, meta: &fs::Metadata, dev: u64) {
-        let disk = meta.blocks() * 512;
+        let disk = crate::fsmeta::disk_bytes(meta);
         if is_dataless(meta) {
             // Reading a dataless entry downloads it; its logical size is all it has here.
             self.note(SizeNote::CloudOnly);
@@ -178,14 +177,12 @@ impl Walk<'_> {
             self.dir(path, dev);
             return;
         }
-        if let Some(note) = file_note(st_flags(meta), meta.len(), meta.blocks()) {
+        if let Some(note) = file_note(st_flags(meta), meta.len(), disk) {
             self.note(note);
         }
-        if meta.nlink() > 1 {
+        if let Some((key, nlink)) = crate::fsmeta::hard_link(meta) {
             let mut links = self.links.lock().unwrap();
-            let link = links
-                .entry((meta.dev(), meta.ino()))
-                .or_insert((meta.nlink(), 0, disk));
+            let link = links.entry(key).or_insert((nlink, 0, disk));
             link.1 += 1;
             if link.1 > 1 {
                 return;
@@ -218,7 +215,7 @@ impl Walk<'_> {
             };
             if !meta.is_dir() {
                 self.entry(&path, &meta, dev);
-            } else if meta.dev() == dev {
+            } else if crate::fsmeta::dev(&meta) == dev {
                 subdirs.push((path, meta));
             }
         }
@@ -269,7 +266,13 @@ fn fs_type(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&name).into_owned())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows reports no filesystem type: NTFS has no clones that would make sizes count twice.
+#[cfg(windows)]
+fn fs_type(_: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
 fn fs_type(path: &Path) -> Option<String> {
     let st = rustix::fs::statfs(path).ok()?;
     // The magic numbers of linux/magic.h.
@@ -286,14 +289,14 @@ fn fs_type(path: &Path) -> Option<String> {
 const UF_COMPRESSED: u32 = 0x20;
 const SF_DATALESS: u32 = 0x4000_0000;
 
-/// The note of a file from its `st_flags`, size, and 512-byte blocks: dataless wins over
+/// The note of a file from its `st_flags`, size, and bytes on disk: dataless wins over
 /// compressed, and compressed over sparse.
-fn file_note(flags: u32, len: u64, blocks: u64) -> Option<SizeNote> {
+fn file_note(flags: u32, len: u64, disk: u64) -> Option<SizeNote> {
     if flags & SF_DATALESS != 0 {
         Some(SizeNote::CloudOnly)
     } else if flags & UF_COMPRESSED != 0 {
         Some(SizeNote::Compressed)
-    } else if len > blocks * 512 {
+    } else if len > disk {
         Some(SizeNote::Sparse)
     } else {
         None
@@ -317,7 +320,7 @@ fn st_flags(_: &fs::Metadata) -> u32 {
 
 /// The highest folder above `canonical` on the same device: its mount point on Linux.
 pub fn mount_point(canonical: &Path) -> &Path {
-    let dev = |p: &Path| fs::metadata(p).map(|m| m.dev()).ok();
+    let dev = |p: &Path| fs::metadata(p).map(|m| crate::fsmeta::dev(&m)).ok();
     let here = dev(canonical);
     canonical
         .ancestors()
@@ -342,7 +345,7 @@ fn snapshot_mount(path: &Path) -> Option<PathBuf> {
 
 #[cfg(not(target_os = "macos"))]
 fn snapshot_mount(path: &Path) -> Option<PathBuf> {
-    Some(mount_point(&path.canonicalize().ok()?).to_path_buf())
+    Some(mount_point(&dunce::canonicalize(path).ok()?).to_path_buf())
 }
 
 /// When a snapshot count was taken, and the count.
@@ -372,7 +375,7 @@ fn local_snapshots_until(
     cancel: &AtomicBool,
 ) -> Option<u32> {
     const TTL: Duration = Duration::from_secs(60);
-    let dev = fs::metadata(path).ok()?.dev();
+    let dev = crate::fsmeta::dev(&fs::metadata(path).ok()?);
     if let Some(&(at, count)) = cache.lock().unwrap().get(&dev)
         && at.elapsed() < TTL
     {
@@ -481,8 +484,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .canonicalize()
+        let dir = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-measure-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -491,7 +493,7 @@ mod tests {
     }
 
     fn disk_of(path: &Path) -> u64 {
-        fs::metadata(path).unwrap().blocks() * 512
+        crate::fsmeta::disk_bytes(&fs::metadata(path).unwrap())
     }
 
     #[test]
@@ -542,8 +544,10 @@ mod tests {
         assert!(m.notes.contains(&SizeNote::Sparse), "{m:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn measure_notes_unreadable_entry_is_an_estimate() {
+        use std::os::unix::fs::MetadataExt;
         use std::os::unix::fs::PermissionsExt;
         let dir = temp("unreadable");
         fs::create_dir_all(dir.join("closed")).unwrap();
@@ -592,7 +596,7 @@ mod tests {
             Some(SizeNote::Compressed)
         );
         assert_eq!(file_note(0, 4096, 0), Some(SizeNote::Sparse));
-        assert_eq!(file_note(0, 4096, 8), None);
+        assert_eq!(file_note(0, 4096, 4096), None);
     }
 
     #[test]

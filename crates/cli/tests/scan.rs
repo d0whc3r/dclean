@@ -66,7 +66,7 @@ fn temp(name: &str) -> PathBuf {
 fn scan_json_lists_each_artifact_with_its_rule_and_size() {
     let dir = temp("contract");
     let w = setup(&dir);
-    let real = w.canonicalize().unwrap();
+    let real = dunce::canonicalize(&w).unwrap();
     let found = candidates(&dir, &w);
     fs::remove_dir_all(&dir).unwrap();
 
@@ -98,6 +98,7 @@ fn a_rule_switched_off_in_rules_d_finds_nothing() {
     assert_eq!(ids, ["node"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn scan_reports_an_unreadable_folder_and_marks_the_scan_incomplete() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -112,7 +113,7 @@ fn scan_reports_an_unreadable_folder_and_marks_the_scan_incomplete() {
     }
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
     let root = w.display().to_string();
-    let expected = w.canonicalize().unwrap().join("closed");
+    let expected = dunce::canonicalize(&w).unwrap().join("closed");
     let json = dclean(&dir, &["scan", &root, "--json"]);
     let text = dclean(&dir, &["scan", &root]);
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
@@ -322,6 +323,7 @@ fn scan_stream_ctrl_c_ends_with_cancelled() {
     panic!("Ctrl-C never cancelled the scan");
 }
 
+#[cfg(unix)]
 #[test]
 fn scan_export_writes_the_scan_to_a_private_file_and_still_prints_the_json() {
     let dir = temp("export");

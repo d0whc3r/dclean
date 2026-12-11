@@ -838,16 +838,19 @@ pub(crate) mod tests {
         );
         draft.validate().unwrap();
 
-        let outside = dir.canonicalize().unwrap().join("projects/web/zig-out");
+        let outside = dunce::canonicalize(&dir)
+            .unwrap()
+            .join("projects/web/zig-out");
         let draft = app.rule_draft_from(&outside.display().to_string()).unwrap();
         assert_eq!(draft.paths, vec![outside.display().to_string()]);
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn rule_draft_refuses_a_missing_relative_or_symlink_path() {
         let (dir, app) = fixture("draft-refused");
-        let dir = dir.canonicalize().unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
         let link = dir.join("link");
         std::os::unix::fs::symlink(dir.join("projects"), &link).unwrap();
         for (path, why) in [
@@ -875,7 +878,7 @@ pub(crate) mod tests {
     #[test]
     fn test_rule_notes_a_missing_path_a_glob_without_match_and_the_skipped_matches() {
         let (dir, app) = fixture("notes");
-        let dir = dir.canonicalize().unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
         let missing = dir.join("gone/cache").display().to_string();
         let glob = dir.join("projects/web/*.nothing").display().to_string();
         let test = app
@@ -910,7 +913,7 @@ pub(crate) mod tests {
     #[test]
     fn test_rule_previews_a_recursive_glob() {
         let (dir, app) = fixture("recursive");
-        let dir = dir.canonicalize().unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
         fs::create_dir_all(dir.join("ide/vscode-a/User/p1/CachedData")).unwrap();
         fs::write(
             dir.join("ide/vscode-a/User/p1/CachedData/blob"),
@@ -989,7 +992,9 @@ pub(crate) mod tests {
     fn test_rule_lists_a_home_path_with_its_portable_form() {
         let (dir, app) = fixture("home-paths");
         let home = expand_home("~").join("dclean-no-such-folder/cache");
-        let other = dir.canonicalize().unwrap().join("projects/web/zig-out");
+        let other = dunce::canonicalize(&dir)
+            .unwrap()
+            .join("projects/web/zig-out");
         let paths = vec![home.display().to_string(), other.display().to_string()];
         let test = app.test_rule(&cache(paths)).unwrap();
         assert_eq!(
@@ -1005,7 +1010,7 @@ pub(crate) mod tests {
     #[test]
     fn export_rules_round_trip_through_rules_files() {
         let (dir, app) = fixture("export");
-        let web = dir.canonicalize().unwrap().join("projects/web");
+        let web = dunce::canonicalize(&dir).unwrap().join("projects/web");
         let logs = Rule {
             ecosystem: "web".into(),
             safety: Safety::Caution,

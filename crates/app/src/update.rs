@@ -4,7 +4,9 @@
 
 use std::fs::{self, DirBuilder};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process;
@@ -26,11 +28,15 @@ const TARGET: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) 
     "aarch64-apple-darwin"
 } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
     "x86_64-apple-darwin"
-} else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
-    "aarch64-unknown-linux-gnu"
+} else if cfg!(windows) {
+    "x86_64-pc-windows-msvc"
 } else {
     "x86_64-unknown-linux-gnu"
 };
+
+/// The archive of the release: a zip on Windows, a gzipped tar elsewhere. Both open with `tar`,
+/// which Windows 10 and later ship.
+const ARCHIVE: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
 
 /// A release that replaced the binary of this process, and the path of that binary. The path is
 /// kept because on Linux `current_exe` names the old, deleted inode after the swap.
@@ -98,9 +104,13 @@ pub fn tag_version(tag: &str) -> Result<Version, AppError> {
 pub fn install(tag: &str) -> Result<PathBuf, AppError> {
     let work = std::env::temp_dir().join(format!("dclean-update-{}", process::id()));
     // Private and new: another user must not swap the archive between the check and the extraction.
-    // `create` fails on an existing path, a planted symlink included.
-    DirBuilder::new()
-        .mode(0o700)
+    // `create` fails on an existing path, a planted symlink included. On Windows the temporary
+    // folder is in the profile of the user, which keeps others out.
+    #[cfg_attr(windows, allow(unused_mut, reason = "only Unix sets a mode"))]
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder
         .create(&work)
         .map_err(|e| AppError::new(format!("cannot create {}: {e}", work.display())))?;
     let result = download_and_replace(tag, &work);
@@ -113,8 +123,8 @@ pub fn install(tag: &str) -> Result<PathBuf, AppError> {
 fn download_and_replace(tag: &str, work: &Path) -> Result<PathBuf, AppError> {
     let agent = ureq::Agent::new_with_defaults();
     let name = format!("dclean-{tag}-{TARGET}");
-    let url = format!("{}/releases/download/{tag}/{name}.tar.gz", base());
-    let archive = work.join(format!("{name}.tar.gz"));
+    let url = format!("{}/releases/download/{tag}/{name}.{ARCHIVE}", base());
+    let archive = work.join(format!("{name}.{ARCHIVE}"));
     let download = |url: &str| {
         agent
             .get(url)
@@ -129,7 +139,7 @@ fn download_and_replace(tag: &str, work: &Path) -> Result<PathBuf, AppError> {
     verify_sha256(&archive, &sums)?;
 
     let status = process::Command::new("tar")
-        .arg("-xzf")
+        .arg("-xf")
         .arg(&archive)
         .arg("-C")
         .arg(work)
@@ -141,8 +151,9 @@ fn download_and_replace(tag: &str, work: &Path) -> Result<PathBuf, AppError> {
             archive.display()
         )));
     }
-    let exe = std::env::current_exe()?.canonicalize()?;
-    replace_file(&work.join(&name).join("dclean"), &exe)?;
+    let exe = dunce::canonicalize(std::env::current_exe()?)?;
+    let binary = format!("dclean{}", std::env::consts::EXE_SUFFIX);
+    replace_file(&work.join(&name).join(binary), &exe)?;
     Ok(exe)
 }
 
@@ -170,7 +181,8 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// Copies `new` next to `target`, then renames it over `target`: the rename is atomic, and a
-/// running binary keeps its old inode.
+/// running binary keeps its old inode. Windows cannot replace a running binary, but it can
+/// rename it: the old binary moves to `<target>.old` first, and the next update removes it.
 fn replace_file(new: &Path, target: &Path) -> Result<(), AppError> {
     let dir = target
         .parent()
@@ -178,8 +190,7 @@ fn replace_file(new: &Path, target: &Path) -> Result<(), AppError> {
     let staged = dir.join(format!(".dclean-update-{}", process::id()));
     fs::copy(new, &staged)
         .map_err(|e| AppError::new(format!("cannot write in {}: {e}", dir.display())))?;
-    let result = fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
-        .and_then(|()| fs::rename(&staged, target));
+    let result = make_executable(&staged).and_then(|()| swap(&staged, target));
     if let Err(e) = result {
         let _ = fs::remove_file(&staged);
         return Err(AppError::new(format!(
@@ -188,6 +199,37 @@ fn replace_file(new: &Path, target: &Path) -> Result<(), AppError> {
         )));
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn make_executable(path: &Path) -> io::Result<()> {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+}
+
+/// Windows runs any `.exe` file.
+#[cfg(windows)]
+fn make_executable(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn swap(staged: &Path, target: &Path) -> io::Result<()> {
+    fs::rename(staged, target)
+}
+
+#[cfg(windows)]
+fn swap(staged: &Path, target: &Path) -> io::Result<()> {
+    let mut old = target.as_os_str().to_owned();
+    old.push(".old");
+    // The binary of the last update, which ran when that update renamed it.
+    match fs::remove_file(&old) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    fs::rename(target, &old)?;
+    fs::rename(staged, target).inspect_err(|_| {
+        let _ = fs::rename(&old, target);
+    })
 }
 
 impl App {
@@ -260,12 +302,27 @@ fn install_newer() -> Result<Option<Installed>, AppError> {
 
 /// Replaces this process with `exe`, with the same arguments and `env` added. Returns only when
 /// the exec fails.
+#[cfg(unix)]
 pub fn restart(exe: &Path, env: &[(&str, &str)]) -> AppError {
     let error = process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .envs(env.iter().copied())
         .exec();
     AppError::new(format!("cannot restart {}: {error}", exe.display()))
+}
+
+/// Runs `exe` with the same arguments and `env` added, then exits with its code: Windows has no
+/// exec. Returns only when `exe` cannot start.
+#[cfg(windows)]
+pub fn restart(exe: &Path, env: &[(&str, &str)]) -> AppError {
+    let status = process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .envs(env.iter().copied())
+        .status();
+    match status {
+        Ok(status) => process::exit(status.code().unwrap_or(1)),
+        Err(error) => AppError::new(format!("cannot restart {}: {error}", exe.display())),
+    }
 }
 
 #[cfg(test)]
@@ -318,6 +375,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn update_replaces_the_target_with_an_executable_copy() {
         let dir = temp_dir("replace");

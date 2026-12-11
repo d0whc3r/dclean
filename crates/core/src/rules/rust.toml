@@ -70,11 +70,11 @@ id = "sccache"
 name = "sccache"
 ecosystem = "rust"
 safety = "safe"
-paths = ["~/Library/Caches/Mozilla.sccache", "~/.cache/sccache"]
+paths = ["~/Library/Caches/Mozilla.sccache", "~/.cache/sccache", "$LOCALAPPDATA/Mozilla/sccache"]
 restore = "Run sccache --stop-server first. The next builds compile again and fill the cache."
 
 [rule.disposition]
 source = "https://github.com/mozilla/sccache/blob/main/docs/Local.md"
-platform = "macOS and Linux"
-checked = "The sccache docs name the local disk cache ~/Library/Caches/Mozilla.sccache on macOS and ~/.cache/sccache on Linux, unless SCCACHE_DIR is set."
+platform = "macOS, Linux, and Windows"
+checked = "The sccache docs name the local disk cache ~/Library/Caches/Mozilla.sccache on macOS and ~/.cache/sccache on Linux, unless SCCACHE_DIR is set. On Windows, https://github.com/mozilla/sccache/blob/main/docs/Local.md names %LOCALAPPDATA%\\Mozilla\\sccache."
 clean = "dclean moves the folder to the trash: it holds compile results that the next builds write again. Stop the server first with `sccache --stop-server`."

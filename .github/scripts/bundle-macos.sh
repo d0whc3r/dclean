@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build dclean.app, a .tar.gz of it, and a DMG from a macOS binary built on Linux.
+# Build dclean.app and a .tar.gz of it from a macOS binary built on Linux. The .tar.gz is the
+# file of the release and the bundle of the desktop updater.
 # The Tauri bundler creates macOS bundles only on a macOS host, so this script does it by hand,
 # as in crosscheck.
 # Usage: bundle-macos.sh <binary> <tag> <target> <output dir>
@@ -57,7 +58,4 @@ rcodesign sign \
 
 # On macOS, tar adds AppleDouble `._*` entries for extended attributes.
 COPYFILE_DISABLE=1 tar -C "$work_dir" -czf "$out_dir/$base.app.tar.gz" "$name.app"
-# An ISO 9660 image with Rock Ridge (-R) keeps the execute bits, and macOS mounts it like a DMG.
-ln -s /Applications "$work_dir/Applications"
-xorriso -as mkisofs -quiet -V "$name" -D -l -R -no-pad -o "$out_dir/$base.dmg" "$work_dir"
-(cd "$out_dir" && for f in "$base.app.tar.gz" "$base.dmg"; do sha256sum "$f" >"$f.sha256"; done)
+(cd "$out_dir" && sha256sum "$base.app.tar.gz" >"$base.app.tar.gz.sha256")

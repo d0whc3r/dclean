@@ -2,7 +2,6 @@
 //! from local Git, the state of its GitHub pull request from `gh` on request, and the removal of
 //! a finished one with `git worktree remove`.
 
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
@@ -139,6 +138,9 @@ pub fn find_worktrees(
             if !meta.is_dir() {
                 continue;
             }
+            let Ok((dev, ino)) = crate::fsmeta::identity(&entry.path, &meta) else {
+                continue;
+            };
             let (state, evidence) = local_state(git_dir, &entry, steps);
             // ponytail: the size of a worktree inside the scan is walked twice, once by the scan
             // and once here; reuse the size of its tree node if scans get slow.
@@ -152,8 +154,8 @@ pub fn find_worktrees(
                 label: state.label().into(),
                 cleanable: state.cleanable(),
                 evidence,
-                dev: meta.dev(),
-                ino: meta.ino(),
+                dev,
+                ino,
                 path: entry.path,
             });
         }
@@ -405,7 +407,8 @@ pub fn remove_worktree(wt: &Worktree, steps: &Steps<'_>) -> Result<String, Error
         )));
     }
     let meta = std::fs::symlink_metadata(&wt.path).map_err(|e| Error::io(&wt.path, e))?;
-    if !meta.is_dir() || meta.dev() != wt.dev || meta.ino() != wt.ino {
+    let same = crate::fsmeta::identity(&wt.path, &meta).is_ok_and(|id| id == (wt.dev, wt.ino));
+    if !meta.is_dir() || !same {
         return Err(Error::Changed(wt.path.clone()));
     }
     let entry = list(&wt.git_dir, steps)

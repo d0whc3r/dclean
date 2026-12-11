@@ -5,7 +5,8 @@
 use crate::clean::{Candidate, verify};
 use crate::guard::Guard;
 use crate::rules::{Rule, placeholders};
-use crate::{Error, expand_home, run_with_timeout};
+use crate::shell::shell;
+use crate::{Error, run_with_timeout};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -378,7 +379,7 @@ fn engine_args(path: &Path, guard: Option<&Guard>, cmd: &str) -> Result<Vec<Stri
     }
 }
 
-/// The script for `sh -c` and its arguments: `{engine}` becomes the first arguments, and each
+/// The script for [`shell`] and its arguments: `{engine}` becomes the first arguments, and each
 /// placeholder the argument of its value, so no value is ever part of the script.
 fn fill(
     cmd: &str,
@@ -386,7 +387,7 @@ fn fill(
     names: &[String],
     values: &[String],
 ) -> (String, Vec<String>) {
-    let arg = |n: usize| format!("\"${{{n}}}\"");
+    let arg = crate::shell::arg;
     let engine_words = (1..=engine.len()).map(arg).collect::<Vec<_>>().join(" ");
     let mut script = cmd.replace(ENGINE, &engine_words);
     for (i, name) in names.iter().enumerate() {
@@ -403,18 +404,6 @@ fn shown(cmd: &str, engine: &[String], values: &[String]) -> String {
         text.replace_range(span, value);
     }
     text.replace(ENGINE, &engine.join(" "))
-}
-
-/// `sh -c script` in the home folder, with `args` as `$1`, `$2`, ….
-fn shell(script: &str, args: &[String]) -> Command {
-    let mut command = Command::new("sh");
-    command
-        .arg("-c")
-        .arg(script)
-        .arg("dclean")
-        .args(args)
-        .current_dir(expand_home("~"));
-    command
 }
 
 /// The entries of `root` at the depth of `table`, as paths below `root`: never a symlink, never
@@ -700,6 +689,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn remove_item_subfolder_refuses_a_path_outside_the_rule() {
         let dir = std::env::temp_dir().join(format!("dclean-subdirs-{}", std::process::id()));

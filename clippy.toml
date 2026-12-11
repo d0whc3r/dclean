@@ -6,3 +6,8 @@ allow-unwrap-in-tests = true
 excessive-nesting-threshold = 6
 too-many-arguments-threshold = 7
 too-many-lines-threshold = 100
+# std gives a verbatim path (\\?\C:\...) on Windows, which no other path of dclean matches.
+disallowed-methods = [
+  { path = "std::path::Path::canonicalize", reason = "use dunce::canonicalize, which gives C:\\... on Windows" },
+  { path = "std::fs::canonicalize", reason = "use dunce::canonicalize, which gives C:\\... on Windows" },
+]

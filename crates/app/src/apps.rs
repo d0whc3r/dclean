@@ -232,7 +232,8 @@ fn keep_size(st: &mut State, size: &AppSize, epoch: u64) {
     }
 }
 
-#[cfg(test)]
+// The fixtures set Unix permissions and symlinks.
+#[cfg(all(test, unix))]
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -399,6 +400,7 @@ mod tests {
         assert!(!app.lock().app_sizes.contains_key(&path));
     }
 
+    #[cfg(unix)]
     #[test]
     fn app_size_partial_names_the_unreadable_leftover_and_why() {
         let (dir, app, rx) = background_fixture("partial");
@@ -452,6 +454,7 @@ mod tests {
         assert_eq!(found, [("/three".into(), 3), ("/two".into(), 2)]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn app_size_partial_groups_a_leftover_folder_of_many_apps() {
         let (dir, app, rx) = background_fixture("partial-root");

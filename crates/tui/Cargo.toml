@@ -15,6 +15,7 @@ ratatui.workspace = true
 signal-hook.workspace = true
 
 [dev-dependencies]
+dunce.workspace = true
 insta.workspace = true
 
 [lints]

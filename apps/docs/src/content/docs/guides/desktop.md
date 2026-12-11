@@ -13,7 +13,7 @@ The desktop app is a Tauri app with the dclean UI. The [web UI](/dclean/guides/w
 
 ## Update the app
 
-At start, the app checks the latest GitHub release. When a newer version exists, the app downloads and installs it in the background, and then a toast shows **dclean X is ready.** with **Restart**. **Restart** starts the new version. The update is signed, and the app refuses an update whose signature does not match. The macOS app and the AppImage update this way; the `.deb` does not. To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update).
+At start, the app checks the latest GitHub release. When a newer version exists, the app downloads and installs it in the background, and then a toast shows **dclean X is ready.** with **Restart**. **Restart** starts the new version. The update is signed, and the app refuses an update whose signature does not match. The macOS app, the AppImage, and the Windows app update this way. To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update).
 
 ## Start a scan
 

@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -238,7 +239,8 @@ fn plain_name(name: &str) -> bool {
 }
 
 /// Writes `bytes` to `path` with mode 0600: a temporary file in the same folder, then a rename,
-/// so a reader never sees half a file and a failure leaves no file.
+/// so a reader never sees half a file and a failure leaves no file. Windows has no mode: the
+/// file keeps the access of its folder.
 pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path
         .parent()
@@ -246,10 +248,11 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .unwrap_or(Path::new("."));
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let temp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let written = options
         .open(&temp)
         .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
         .and_then(|()| std::fs::rename(&temp, path));
@@ -261,6 +264,7 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
 
@@ -283,7 +287,7 @@ mod tests {
         std::fs::write(root.join("web/package.json"), "{}").unwrap();
         std::fs::write(root.join("web/node_modules/dep/a.js"), vec![1u8; 8192]).unwrap();
         let app = App::new(Config::default(), dir.join("config"), Arc::new(|_| {}));
-        let root = root.canonicalize().unwrap();
+        let root = dunce::canonicalize(&root).unwrap();
         app.scan(Some(root.display().to_string())).unwrap();
         (app, root)
     }
@@ -299,6 +303,7 @@ mod tests {
         entries
     }
 
+    #[cfg(unix)]
     #[test]
     fn scan_export_writes_root_time_names_sizes_and_unreadable_to_a_private_file() {
         let dir = temp_dir("export-write");

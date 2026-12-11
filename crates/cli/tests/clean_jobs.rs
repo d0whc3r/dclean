@@ -52,8 +52,7 @@ fn text(bytes: &[u8]) -> String {
 /// A folder in the real path of the temp folder: dclean skips a cache path with a symlink
 /// component, such as `/var` on macOS.
 fn temp(name: &str) -> PathBuf {
-    std::env::temp_dir()
-        .canonicalize()
+    dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-cli-jobs-{name}-{}", std::process::id()))
 }

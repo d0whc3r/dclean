@@ -2,7 +2,7 @@
 //! each child, and a [`crate::JobAction::Entry`] job moves any entry that the Explorer listed to
 //! the Trash.
 
-use std::os::unix::fs::MetadataExt;
+use dclean_core::fsmeta;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -65,9 +65,9 @@ impl State {
             Ok(m) if m.file_type().is_symlink() => {
                 Err(format!("{shown} is a symlink; dclean does not follow it"))
             }
-            Ok(m) if (m.dev(), m.ino()) != (listed.dev, listed.ino) => Err(format!(
-                "{shown} changed since the Explorer listed it: open its folder again"
-            )),
+            Ok(m) if fsmeta::identity(&real, &m).ok() != Some((listed.dev, listed.ino)) => Err(
+                format!("{shown} changed since the Explorer listed it: open its folder again"),
+            ),
             Ok(_) => Ok(real),
         }
     }
@@ -87,7 +87,7 @@ impl State {
 /// `path` with its symlinks resolved, such as `/var` to `/private/var` on macOS; `path` when it
 /// cannot resolve.
 fn canonical(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// `path` with the symlinks of its parent resolved. The entry itself can be a symlink, which
@@ -108,11 +108,8 @@ pub(crate) fn listed_children<'a>(
         .filter_map(|name| {
             let path = canonical(folder).join(name);
             let meta = std::fs::symlink_metadata(&path).ok()?;
-            Some(Listed {
-                path,
-                dev: meta.dev(),
-                ino: meta.ino(),
-            })
+            let (dev, ino) = fsmeta::identity(&path, &meta).ok()?;
+            Some(Listed { path, dev, ino })
         })
         .collect()
 }
@@ -151,11 +148,11 @@ impl App {
             .par_iter()
             .map(|(child, m)| {
                 // A child on another device is a mount point: its own size only.
-                let walk = !m.file_type().is_symlink() && m.dev() == meta.dev();
+                let walk = !m.file_type().is_symlink() && fsmeta::dev(m) == fsmeta::dev(&meta);
                 let size = if walk {
                     measure(child, &AtomicBool::new(false)).disk_bytes
                 } else {
-                    m.blocks() * 512
+                    fsmeta::disk_bytes(m)
                 };
                 FolderEntry {
                     name: child
@@ -172,10 +169,13 @@ impl App {
         let real = canonical(&dir);
         let listed = children
             .into_iter()
-            .map(|(path, m)| Listed {
-                path: real.join(path.file_name().unwrap_or_default()),
-                dev: m.dev(),
-                ino: m.ino(),
+            .filter_map(|(path, m)| {
+                let (dev, ino) = fsmeta::identity(&path, &m).ok()?;
+                Some(Listed {
+                    path: real.join(path.file_name().unwrap_or_default()),
+                    dev,
+                    ino,
+                })
             })
             .collect();
         self.lock().remember_listing(&dir, listed);
@@ -280,6 +280,7 @@ mod tests {
         assert_eq!(entries[0].path, root.join("big").display().to_string());
     }
 
+    #[cfg(unix)]
     #[test]
     fn list_folder_refuses_a_symlink() {
         let (dir, app) = fixture("symlink");
@@ -361,6 +362,7 @@ mod tests {
         assert!(exists);
     }
 
+    #[cfg(unix)]
     #[test]
     fn entry_job_refuses_an_unknown_path() {
         let (dir, app) = fixture("unknown");

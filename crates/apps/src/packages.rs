@@ -294,6 +294,10 @@ fn parse_rpm(files: &[PathBuf], stdout: &str) -> HashMap<PathBuf, Owner> {
 
 /// The command of the manager that removes `app`. dclean shows it and does not run it.
 pub(crate) fn remove_command(app: &InstalledApp) -> Option<String> {
+    #[cfg(windows)]
+    if app.source == Source::Registry {
+        return crate::registry::uninstall_command(&app.id);
+    }
     let package = app.package.as_ref()?;
     match app.source {
         Source::Flatpak => Some(format!("flatpak uninstall {package}")),
@@ -303,7 +307,7 @@ pub(crate) fn remove_command(app: &InstalledApp) -> Option<String> {
         Source::Pacman => Some(format!("sudo pacman -R {package}")),
         // ponytail: dnf only; offer zypper on openSUSE when users ask.
         Source::Rpm => Some(format!("sudo dnf remove {package}")),
-        Source::Bundle | Source::Desktop | Source::AppImage => None,
+        Source::Bundle | Source::Desktop | Source::AppImage | Source::Registry => None,
     }
 }
 

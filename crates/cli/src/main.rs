@@ -328,9 +328,7 @@ fn print_json(value: &impl Serialize) -> Result<()> {
 /// The path as an absolute string with `~/` expanded; the real path when it exists.
 fn absolute(path: &std::path::Path) -> Result<String> {
     let path = expand_home(&path.to_string_lossy());
-    let path = path
-        .canonicalize()
-        .or_else(|_| std::path::absolute(&path))?;
+    let path = dunce::canonicalize(&path).or_else(|_| std::path::absolute(&path))?;
     Ok(path.display().to_string())
 }
 
@@ -350,6 +348,8 @@ fn confirm(question: &str) -> Result<bool> {
 fn open_browser(url: &str) {
     let opener = if cfg!(target_os = "macos") {
         "open"
+    } else if cfg!(windows) {
+        "explorer"
     } else {
         "xdg-open"
     };

@@ -771,7 +771,7 @@ Options:
       --kind <KIND>
           Only the apps of this kind
 
-          [possible values: bundle, desktop, flatpak, snap, brew, deb, rpm, pacman, appimage]
+          [possible values: bundle, desktop, flatpak, snap, brew, deb, rpm, pacman, appimage, registry]
 
       --min-size <MIN_SIZE>
           Only the apps whose total size is at least this, such as 500M or 2G

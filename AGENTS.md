@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`dclean` finds and cleans developer caches and build artifacts on macOS and Linux. It is a monorepo: a Rust workspace for the core, the CLI, and the desktop shell, and a pnpm workspace for the React UI. The same UI runs in the Tauri desktop app and in the browser through `dclean web`.
+`dclean` finds and cleans developer caches and build artifacts on macOS, Linux, and Windows. It is a monorepo: a Rust workspace for the core, the CLI, and the desktop shell, and a pnpm workspace for the React UI. The same UI runs in the Tauri desktop app and in the browser through `dclean web`.
 
 ## Layout
 
@@ -38,7 +38,7 @@ make ci           # the same checks as the Quality workflow
 
 ## Config and MCP
 
-The config is in `$XDG_CONFIG_HOME/dclean`, or `~/.config/dclean` on macOS and Linux. `dclean config init` writes `config.toml` with comments and an empty `rules.d/`. A rule file in `rules.d/*.toml` adds a rule, replaces a built-in rule with the same `id`, or switches it off with `enabled = false`.
+The config is in `$XDG_CONFIG_HOME/dclean`, or else `~/.config/dclean` (`%USERPROFILE%\.config\dclean` on Windows). `dclean config init` writes `config.toml` with comments and an empty `rules.d/`. A rule file in `rules.d/*.toml` adds a rule, replaces a built-in rule with the same `id`, or switches it off with `enabled = false`.
 
 The MCP server starts only when `[mcp] enabled = true`. It can read, propose rules (written to `rules.d/` with `enabled = false`), and move a candidate or an item of an uninstall plan to the trash when `allow_trash = true`. It never deletes permanently. `dclean mcp setup [client]` prints how to register it in each MCP client, from the table of clients in `crates/app/src/mcp_clients.rs`, which the MCP tab and the docs page `reference/mcp-clients.md` (`make docs-mcp`) also use. Its `gui_*` tools drive the open UI through the socket `gui.sock`, which the Tauri app or `dclean web` serves when `gui_link = true` (the default). `docs/api.md` describes the link.
 
@@ -47,11 +47,11 @@ The MCP server starts only when `[mcp] enabled = true`. It can read, propose rul
 - **Runners**: every job of every workflow runs on the self-hosted runner (labels `self-hosted, linux, x64, dclean, oci`), never on a GitHub-hosted runner. Release and Docs run on `ubuntu-26.04` until the runner is registered again in the public repository; a `ponytail:` comment in each workflow marks it. `.github/ci/Containerfile` is the image of that runner. A PR from a fork does not run Quality.
 - **Quality** (`.github/workflows/quality.yml`): one job runs `make ci` and the Playwright journeys.
 - **Docs** (`.github/workflows/docs.yml`): builds the docs site and deploys it to GitHub Pages at `https://d0whc3r.github.io/dclean`.
-- **Release** (`.github/workflows/release.yml`): release-please opens the release PR from the conventional commits of the whole repository (`feat:` bumps the minor version, `fix:` the patch) and, when it is merged, creates the tag `vX.Y.Z` and the GitHub release. Run Release by hand with a `tag` input to build and attach the files of a tag that exists. The same job then adds the matching `Cargo.lock` to the release PR. The same run builds and attaches the CLI for Linux and macOS, the AppImage and deb, and the macOS app. All the builds run on Linux; the macOS ones use cargo-zigbuild and a macOS SDK. The `updater` job then signs the macOS `.app.tar.gz` files and the AppImage with the secret `TAURI_SIGNING_PRIVATE_KEY` and attaches `latest.json`, which the desktop updater reads. `dclean update` replaces the CLI from the same release. `release-please-config.json` and `.release-please-manifest.json` hold the config.
+- **Release** (`.github/workflows/release.yml`): release-please opens the release PR from the conventional commits of the whole repository (`feat:` bumps the minor version, `fix:` the patch) and, when it is merged, creates the tag `vX.Y.Z` and the GitHub release. Run Release by hand with a `tag` input to build and attach the files of a tag that exists. The same job then adds the matching `Cargo.lock` to the release PR. The same run builds and attaches one file for each platform: the CLI for Linux x64, macOS arm64 and x64 (`.tar.gz`), and Windows x64 (`.zip`); the AppImage, the macOS `.app.tar.gz` of each arch, and the Windows NSIS `-setup.exe`. All the builds run on Linux; the macOS ones use cargo-zigbuild and a macOS SDK, and the Windows ones use cargo-xwin. The `updater` job then signs the macOS `.app.tar.gz` files, the AppImage, and the Windows installer with the secret `TAURI_SIGNING_PRIVATE_KEY` and attaches `latest.json`, which the desktop updater reads. `dclean update` replaces the CLI from the same release. `release-please-config.json` and `.release-please-manifest.json` hold the config.
 
 ## Platforms
 
-The app supports macOS and Linux. Windows is out of scope: the scanner uses `std::os::unix`. `.github/ci/tauri-packages.txt` lists the Linux system packages that the Tauri build needs.
+The app supports macOS, Linux, and Windows x86_64. `dclean_core::fsmeta` holds the file identity, device, and disk size of each platform, and `dclean_core::shell` runs a rule command with `sh` or PowerShell. On Windows, a junction or a mount point counts as a symlink and is never followed, and the scan does not count a hardlinked file once. No runner runs Windows: `make lint-rust-windows` checks the Windows build with cargo-xwin, and a person tests it by hand before a release. `.github/ci/tauri-packages.txt` lists the Linux system packages that the Tauri build needs.
 
 ## Rules
 

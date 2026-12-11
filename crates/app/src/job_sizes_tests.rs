@@ -1,6 +1,7 @@
 //! The sizes after a job: the candidates, the tree, and the stored caches follow what the job
 //! freed, without a scan.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use dclean_core::measure;
@@ -13,8 +14,7 @@ const KIB: usize = 1024;
 /// 64 KiB and `art/small` of 4 KiB) and the cache folder `cache` (`a` of 4 KiB and `b` of 16 KiB).
 /// `rules` is the text of `rules.d/test.toml`; `{dir}` in it is the folder.
 fn setup(name: &str, rules: &str) -> (PathBuf, App) {
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-job-sizes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -152,6 +152,7 @@ fn job_sizes_failed_command_keeps_the_item_with_its_measured_size_and_the_reason
     assert_eq!(candidates[0].size, left);
 }
 
+#[cfg(unix)]
 #[test]
 fn job_sizes_partial_delete_reports_what_it_freed_and_the_reason() {
     let (dir, app) = setup("partial", ART);
@@ -204,6 +205,7 @@ fn job_sizes_gone_folder_removed_by_hand_frees_nothing() {
     assert!(!history[0].ok);
 }
 
+#[cfg(unix)]
 #[test]
 fn job_sizes_gone_unreadable_folder_stays_in_the_tree() {
     let (dir, app) = setup("gone-unreadable", ART);

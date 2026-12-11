@@ -1,12 +1,15 @@
 //! Live link between the dclean UI and other processes (the MCP server).
 //!
-//! The Tauri app or `dclean web` listens on a Unix socket in the config directory. Each request and each
-//! response is one line of JSON.
+//! The Tauri app or `dclean web` listens on a Unix socket in the config directory: an AF_UNIX
+//! socket on Windows too. Each request and each response is one line of JSON.
 
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 use serde::{Deserialize, Serialize};
 

@@ -29,7 +29,7 @@ fn isolated(name: &str, test: fn(&Path)) {
     }
     let home = env::temp_dir().join(format!("dclean-tui-e2e-{}-{name}", process::id()));
     fs::create_dir_all(&home).expect("the temporary home");
-    let home = home.canonicalize().expect("the temporary home");
+    let home = dunce::canonicalize(&home).expect("the temporary home");
     let out = Command::new(env::current_exe().expect("the test binary"))
         .args([name, "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, &home)

@@ -20,8 +20,7 @@ fn git(dir: &Path, args: &[&str]) {
 /// A main repo pushed to a remote, with the worktree `done` merged into `main` and pushed, and
 /// the worktree `wip` with a commit that no remote has. Both have a Cargo `target` folder.
 fn repo(name: &str) -> (PathBuf, App) {
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-app-wt-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

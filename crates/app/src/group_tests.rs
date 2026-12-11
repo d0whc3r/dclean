@@ -19,8 +19,7 @@ fn git(dir: &Path, args: &[&str]) {
 /// A temp folder with the repository `main` and its linked worktree `trees/feature`, each with a
 /// `package.json` and a `node_modules`.
 fn repo_with_worktree(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let dir = std::env::temp_dir()
-        .canonicalize()
+    let dir = dunce::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!("dclean-group-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

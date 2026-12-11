@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -96,7 +95,7 @@ pub(crate) fn set_groups(tree: &Tree, found: &mut [Candidate]) -> usize {
     checkouts.dedup();
     let mut identities: HashMap<PathBuf, Result<PathBuf, String>> = HashMap::new();
     let mut above: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
-    let root_dev = std::fs::symlink_metadata(&tree.root).map_or(0, |m| m.dev());
+    let root_dev = std::fs::symlink_metadata(&tree.root).map_or(0, |m| crate::fsmeta::dev(&m));
     let mut find_above = |dir: &Path| -> Option<PathBuf> {
         above
             .entry(dir.to_path_buf())
@@ -138,7 +137,7 @@ pub(crate) fn set_groups(tree: &Tree, found: &mut [Candidate]) -> usize {
 /// for a repository without `GIT_DISCOVERY_ACROSS_FILESYSTEM`.
 fn find_up(dir: &Path, dev: u64) -> Option<PathBuf> {
     dir.ancestors()
-        .take_while(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.dev() == dev))
+        .take_while(|d| std::fs::symlink_metadata(d).is_ok_and(|m| crate::fsmeta::dev(&m) == dev))
         .find(|d| std::fs::symlink_metadata(d.join(".git")).is_ok())
         .map(Path::to_path_buf)
 }
@@ -165,8 +164,7 @@ fn git_identity(dir: &Path) -> Result<PathBuf, String> {
             let target = read_small(&back).map_err(|e| shown(&back, &e))?;
             let target = git_dir.join(target.trim());
             let ours = dir.join(".git");
-            let same =
-                matches!((target.canonicalize(), ours.canonicalize()), (Ok(a), Ok(b)) if a == b);
+            let same = matches!((dunce::canonicalize(&target), dunce::canonicalize(&ours)), (Ok(a), Ok(b)) if a == b);
             if !same {
                 return Err(shown(
                     &back,
@@ -181,7 +179,7 @@ fn git_identity(dir: &Path) -> Result<PathBuf, String> {
     if !git_dir.join("HEAD").is_file() {
         return Err(shown(&git_dir, &"no HEAD file, so not a Git folder"));
     }
-    let common = common.canonicalize().map_err(|e| shown(&common, &e))?;
+    let common = dunce::canonicalize(&common).map_err(|e| shown(&common, &e))?;
     if !common.join("objects").is_dir() {
         return Err(shown(&common, &"no objects folder, so not a Git folder"));
     }

@@ -807,7 +807,7 @@ fn write_at(id: &str, bin: &str, home: &Path, diff: &str) -> Result<McpWritePlan
     let path = Path::new(&plan.path);
     // A symlinked config, as in a dotfiles repository, keeps its link: the write goes to its
     // target.
-    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let target = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     // The new file and the backup keep the mode of the old file; a new file stays 0600.
     let mode = std::fs::metadata(&target).ok().map(|m| m.permissions());
     let write = |to: &Path, bytes: &[u8]| -> std::io::Result<()> {
@@ -1061,6 +1061,7 @@ mod tests {
         assert!(parse_json(&out).is_ok());
     }
 
+    #[cfg(unix)]
     #[test]
     fn mcp_clients_write_goes_through_a_symlink_and_keeps_the_mode() {
         use std::os::unix::fs::PermissionsExt;

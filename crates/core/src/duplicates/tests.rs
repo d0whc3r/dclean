@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use super::*;
@@ -6,7 +7,7 @@ fn fixture(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dclean-dup-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    dunce::canonicalize(&dir).unwrap()
 }
 
 static NO_STOP: AtomicBool = AtomicBool::new(false);
@@ -188,6 +189,7 @@ fn duplicates_skip_empty_files() {
     assert!(found.hard_links.is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn duplicates_never_follow_symlinks() {
     let dir = fixture("links");
@@ -252,8 +254,10 @@ fn hard_links_are_reported_apart() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn unreadable_files_are_listed_with_a_reason() {
+    use std::os::unix::fs::MetadataExt;
     let dir = fixture("unreadable");
     fs::write(dir.join("a"), "content").unwrap();
     fs::write(dir.join("b"), "content").unwrap();
@@ -280,8 +284,10 @@ fn unreadable_files_are_listed_with_a_reason() {
     assert_eq!(found.errors, 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn changed_files_are_dropped_and_refused() {
+    use std::os::unix::fs::MetadataExt;
     let dir = fixture("changed");
     for name in ["a", "b", "c"] {
         fs::write(dir.join(name), "content").unwrap();

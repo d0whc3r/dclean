@@ -63,7 +63,7 @@ fn saved(config: &Config) -> impl Iterator<Item = (ExcludeKind, &String)> {
 /// The folder that `path` names, so two spellings or a symlink of one folder compare equal.
 fn alias_key(path: &str) -> PathBuf {
     let full = expand_home(path);
-    full.canonicalize().unwrap_or(full)
+    dunce::canonicalize(&full).unwrap_or(full)
 }
 
 /// True for a folder that holds the mount points of volumes.
@@ -92,7 +92,7 @@ fn path_state(path: &Path) -> PathState {
 /// The form of `path` to save: the real folder when it exists, so a symlink or an alias protects
 /// the folder that the scan sees, with `~/` for a folder in home.
 pub(crate) fn saved_form(path: &str) -> String {
-    match expand_home(path).canonicalize() {
+    match dunce::canonicalize(expand_home(path)) {
         Ok(real) => portable_home(&real).unwrap_or_else(|| real.display().to_string()),
         Err(_) => path.to_owned(),
     }
@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn protected_manager_state_reports_kind_scope_and_place() {
-        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let tmp = dunce::canonicalize(std::env::temp_dir()).unwrap();
         let present = tmp.join(format!("dclean-pm-present-{}", std::process::id()));
         std::fs::create_dir_all(present.join("app")).unwrap();
         let present_path = present.display().to_string();
@@ -546,9 +546,9 @@ mod tests {
     }
 
     /// A fresh temp folder with `real/` and the symlink `link` to it, both canonical.
+    #[cfg(unix)]
     fn symlinked(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-        let tmp = std::env::temp_dir()
-            .canonicalize()
+        let tmp = dunce::canonicalize(std::env::temp_dir())
             .unwrap()
             .join(format!("dclean-pm-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
@@ -559,6 +559,7 @@ mod tests {
         (tmp, real, link)
     }
 
+    #[cfg(unix)]
     #[test]
     fn protected_manager_saves_the_real_folder_of_a_symlink() {
         let (tmp, real, link) = symlinked("symlink");
@@ -574,6 +575,7 @@ mod tests {
         assert!(config.is_excluded(&real.join("target")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn protected_manager_refuses_an_alias_through_a_symlink() {
         let (tmp, real, link) = symlinked("alias-link");

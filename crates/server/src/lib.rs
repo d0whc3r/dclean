@@ -28,9 +28,14 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
-#[derive(rust_embed::RustEmbed)]
-#[folder = "$DCLEAN_UI_DIR"]
-struct Ui;
+// The code that rust-embed generates calls std canonicalize, in an impl next to the struct.
+#[allow(clippy::disallowed_methods)]
+mod ui {
+    #[derive(rust_embed::RustEmbed)]
+    #[folder = "$DCLEAN_UI_DIR"]
+    pub(crate) struct Ui;
+}
+use ui::Ui;
 
 #[derive(Clone)]
 struct Shared {

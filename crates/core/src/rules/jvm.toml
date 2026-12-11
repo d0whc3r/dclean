@@ -105,7 +105,11 @@ id = "jetbrains"
 name = "JetBrains IDE logs"
 ecosystem = "jvm"
 safety = "caution"
-paths = ["~/Library/Logs/JetBrains/*/*.log*", "~/.cache/JetBrains/*/log/*.log*"]
+paths = [
+  "~/Library/Logs/JetBrains/*/*.log*",
+  "~/.cache/JetBrains/*/log/*.log*",
+  "$LOCALAPPDATA/JetBrains/*/log/*.log*",
+]
 docs_url = "https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html"
 restore = "The IDE writes new logs as it runs. Old diagnostics and their contents cannot be restored. Local History stays."
 
@@ -149,13 +153,13 @@ id = "coursier"
 name = "Coursier cache"
 ecosystem = "jvm"
 safety = "safe"
-paths = ["~/Library/Caches/Coursier", "~/.cache/coursier"]
+paths = ["~/Library/Caches/Coursier", "~/.cache/coursier", "$LOCALAPPDATA/Coursier/Cache"]
 restore = "Coursier downloads dependencies again on the next resolve."
 
 [rule.disposition]
 source = "https://get-coursier.io/docs/cache"
-platform = "macOS and Linux"
-checked = "The page names the cache ~/Library/Caches/Coursier/v1 on macOS and ~/.cache/coursier/v1 on Linux. The rule paths are the parent folders of these caches."
+platform = "macOS, Linux, and Windows"
+checked = "The page names the cache ~/Library/Caches/Coursier/v1 on macOS and ~/.cache/coursier/v1 on Linux. The rule paths are the parent folders of these caches. On Windows, https://get-coursier.io/docs/cache names %LOCALAPPDATA%\\Coursier\\Cache."
 clean = "dclean moves the folder to the trash: it is the Coursier download cache, and Coursier downloads the dependencies again."
 
 [[rule]]

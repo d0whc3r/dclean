@@ -1,12 +1,12 @@
 //! Opens a text in the editor of the user, for `dclean rules edit` and the TUI.
 
 use std::path::Path;
-use std::process::Command;
 
 use crate::AppError;
 
-/// Writes `text` to a temporary `.toml` file, opens it in `$VISUAL`, `$EDITOR`, or `vi`, and
-/// returns the text after the editor exits. A command with arguments, such as `code -w`, works.
+/// Writes `text` to a temporary `.toml` file, opens it in `$VISUAL`, `$EDITOR`, or the default
+/// editor (`vi`, or `notepad` on Windows), and returns the text after the editor exits. A command
+/// with arguments, such as `code -w`, works.
 pub fn edit_in_editor(text: &str, name: &str) -> Result<String, AppError> {
     let file = std::env::temp_dir().join(format!("dclean-{}-{name}.toml", std::process::id()));
     std::fs::write(&file, text)?;
@@ -19,14 +19,10 @@ fn run_editor(file: &Path) -> Result<(), AppError> {
     let editor = ["VISUAL", "EDITOR"]
         .into_iter()
         .find_map(|v| std::env::var(v).ok().filter(|e| !e.trim().is_empty()))
-        .unwrap_or_else(|| "vi".into());
+        .unwrap_or_else(|| if cfg!(windows) { "notepad" } else { "vi" }.into());
     // The shell splits the editor command; the file goes as one argument.
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(format!("{editor} \"$1\""))
-        .arg("sh")
-        .arg(file)
-        .status()?;
+    let script = format!("{editor} {}", dclean_core::shell::arg(1));
+    let status = dclean_core::shell::shell(&script, &[file.display().to_string()]).status()?;
     if !status.success() {
         return Err(AppError::new(format!(
             "the editor {editor} failed: {status}"
