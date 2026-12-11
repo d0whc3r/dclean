@@ -209,6 +209,10 @@ jobs:
           cargo xwin build --locked --release --target "$TARGET" -p dclean
           .github/scripts/package.sh "$TAG" "$TARGET" "target/$TARGET/release"
       - name: Build the desktop installer
+        # lld-link warns that the PDB files of the Microsoft CRT are missing (cargo-xwin does not
+        # ship them), and the warnings = "deny" of .cargo/config.toml would stop the release on it.
+        env:
+          CARGO_BUILD_WARNINGS: warn
         run: pnpm run tauri build --runner cargo-xwin --target "$TARGET" --bundles nsis
       - name: Give the installer a name with the tag
         run: |
