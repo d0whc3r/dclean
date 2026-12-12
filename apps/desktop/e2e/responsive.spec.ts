@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -233,12 +234,12 @@ test.describe('while a scan runs', () => {
   })
 })
 
-/** A flaky project under long folder names, so that its path is cut in a card at 760 px. */
+/** A path long enough to be cut in a card at 760 px. */
 const LONG =
   'a-folder-with-a-rather-long-name/another-folder-with-a-long-name/one-more-long-folder/tool'
 
-function addLongProject(ws: Workspace) {
-  const dir = join(ws.projects, LONG)
+function addProject(ws: Workspace, path: string) {
+  const dir = join(ws.projects, path)
   mkdirSync(join(dir, 'out'), { recursive: true })
   writeFileSync(join(dir, 'flaky.mark'), '{}')
   writeFileSync(join(dir, 'out/data.bin'), Buffer.alloc(1024, 1))
@@ -257,7 +258,7 @@ test('at 760 px, a Cleanup card shows its whole path while the focus is in it', 
   server,
   ws,
 }) => {
-  addLongProject(ws)
+  addProject(ws, LONG)
   await page.setViewportSize({ width: 760, height: 900 })
   await scan(page)
   await open(page, server.url, '/cleanup', ['table', 'Cleanable folders'])
@@ -273,7 +274,7 @@ test('at 760 px, a History path takes the focus and then shows in full', async (
   server,
   ws,
 }) => {
-  addLongProject(ws)
+  addProject(ws, LONG)
   await page.setViewportSize({ width: 760, height: 900 })
   await scan(page)
   await open(page, server.url, '/cleanup', ['table', 'Cleanable folders'])
@@ -313,7 +314,7 @@ test('at 760 px, Duplicates with a found group fits the window', async ({ page, 
 })
 
 test('at 760 px, Protected with one exclusion fits the window', async ({ page, server, ws }) => {
-  addLongProject(ws)
+  addProject(ws, LONG)
   await page.setViewportSize({ width: 760, height: 900 })
   await open(page, server.url, '/protected', ['heading', 'Protected paths'])
   await page.getByRole('textbox', { name: 'Path', exact: true }).fill(`${ws.projects}/${LONG}`)
@@ -322,4 +323,36 @@ test('at 760 px, Protected with one exclusion fits the window', async ({ page, s
   await expect(page.getByText(/one-more-long-folder\/tool$/u).first()).toBeVisible()
 
   await expect.poll(() => problems(page)).toEqual([])
+})
+
+test('Cleanup fits the list and inspector on resize and selection', async ({ page, ws }) => {
+  // The artifact guard needs a real repository to allow bulk selection.
+  // oxlint-disable-next-line sonarjs/no-os-command-from-path
+  execFileSync('git', ['init', '-q', ws.projects])
+  for (let i = 0; i < 24; i += 1) {
+    addProject(ws, `project-${i}`)
+  }
+  await scan(page)
+  await page.getByRole('link', { name: /^Cleanup /u }).click()
+  const box = page.locator('[role="table"] > [role="presentation"]')
+  const inspector = page.getByRole('region', { name: 'Selected item' })
+
+  async function checkHeight(height: number) {
+    await page.setViewportSize({ width: 1280, height })
+    await expect
+      .poll(async () => {
+        const panels = await Promise.all([box.boundingBox(), inspector.boundingBox()])
+        return panels.map((rect) => rect && height - Math.round(rect.y + rect.height))
+      })
+      .toEqual([24, 24])
+  }
+
+  await checkHeight(720)
+  await checkHeight(1000)
+  const fullHeight = (await box.boundingBox())?.height ?? 0
+  await page.getByRole('checkbox', { name: 'Select all shown' }).click()
+  const clear = page.getByRole('button', { name: 'Clear', exact: true })
+  await expect.poll(async () => (await box.boundingBox())?.height).toBeLessThan(fullHeight)
+  await clear.click()
+  await checkHeight(1000)
 })

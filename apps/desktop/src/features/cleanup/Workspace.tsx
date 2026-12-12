@@ -44,6 +44,7 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
       />
       {notice}
       <div
+        ref={ws.panels}
         className={
           ws.inspectorShown
             ? 'grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-4 compact:grid-cols-1'

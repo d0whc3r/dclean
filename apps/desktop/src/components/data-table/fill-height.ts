@@ -74,7 +74,13 @@ export function useFillHeight(scrollElement: () => HTMLElement | null) {
     }
     fit()
     const observer = new ResizeObserver(fit)
-    observer.observe(element.closest('main') ?? document.body)
+    // The shell stretches main to the viewport even when a selection bar disappears.
+    const main = element.closest('main') ?? document.body
+    observer.observe(main)
+    const content = element.closest('main > *')
+    if (content !== null) {
+      observer.observe(content)
+    }
     window.addEventListener('resize', fit)
     return () => {
       observer.disconnect()

@@ -58,7 +58,7 @@ export function Inspector({
       title="Selected item"
       open={open}
       onClose={onClose}
-      className="sticky top-[calc(6.5rem+1rem)] grid gap-4 p-4"
+      className="grid max-h-[inherit] gap-4 overflow-y-auto p-4"
     >
       <Boundary resetKey={props.candidate.path}>
         <InspectorBody {...props} />

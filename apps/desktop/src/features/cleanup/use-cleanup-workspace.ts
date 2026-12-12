@@ -1,7 +1,8 @@
 import type { Candidate } from '@dclean/api'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
+import { useFillHeight } from '@/components/data-table/fill-height'
 import { analysisQuery } from '@/features/analysis/queries'
 import { useWidthStep } from '@/lib/width-step'
 
@@ -19,6 +20,8 @@ import { setRowSelection, useCleanupView } from './view'
 /** State and derived grouping/selection data for the Cleanup workspace. */
 export function useCleanupWorkspace(candidates: Candidate[], linked: string | null) {
   'use no memo'
+  const panels = useRef<HTMLDivElement>(null)
+  useFillHeight(useCallback(() => panels.current, []))
   const [current, setCurrent] = useState<string | null>(linked)
   const [deleting, setDeleting] = useState<Candidate[]>([])
   const [groupBy, setGroupBy] = useState<GroupBy>('flat')
@@ -89,6 +92,7 @@ export function useCleanupWorkspace(candidates: Candidate[], linked: string | nu
   }
 
   return {
+    panels,
     model,
     table,
     item,
