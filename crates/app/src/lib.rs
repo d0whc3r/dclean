@@ -417,7 +417,7 @@ impl State {
             .map(|r| r.ecosystem.clone());
         TreeEntry {
             node: i,
-            name: n.name.to_string(),
+            name: tree.name(i).to_string(),
             size: n.size,
             is_dir: n.is_dir,
             descendants: n.descendants,
@@ -451,7 +451,7 @@ fn find_node(tree: &Tree, path: &Path) -> Option<u32> {
     let rest = path.strip_prefix(&tree.root).ok()?;
     rest.components().try_fold(0, |i, part| {
         tree.children(i)
-            .find(|&c| *tree.nodes[c as usize].name == *part.as_os_str().to_string_lossy())
+            .find(|&c| tree.name(c) == part.as_os_str().to_string_lossy())
     })
 }
 
@@ -1099,7 +1099,7 @@ impl App {
         loop {
             crumbs.push(PathCrumb {
                 node: i,
-                name: tree.nodes[i as usize].name.to_string(),
+                name: tree.name(i).to_string(),
             });
             if i == 0 {
                 break;

@@ -83,8 +83,9 @@ impl Unreadable {
 /// node `i` is the range `i..=i + descendants`.
 #[derive(Debug, Clone)]
 pub struct Node {
-    // ponytail: one heap string per node; move names to a shared byte arena if memory per node matters.
-    pub name: Box<str>,
+    /// Where the name starts in `Tree::names`. A u64 lets the names of one scan pass 4 GiB, and
+    /// the node still has 32 bytes.
+    pub name_at: u64,
     /// Allocated size on disk (st_blocks * 512), including all descendants.
     pub size: u64,
     pub parent: u32,
@@ -92,10 +93,23 @@ pub struct Node {
     /// The modification time of the entry itself, in Unix seconds: 0 when it is unknown or before
     /// 1970, and `u32::MAX` after 2106. It fits in the padding of the node, so it adds no byte.
     pub mtime: u32,
+    /// The length of the name in bytes. It fits in the padding of the node, so it adds no byte.
+    pub name_len: u16,
     pub is_dir: bool,
     /// A directory that holds a valid `CACHEDIR.TAG`. This flag fits in the padding of the
     /// node, so it adds no byte per node.
     pub cache_tag: bool,
+}
+
+// 32 bytes for each node, which a scan holds by the million.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<Node>() == 32);
+
+/// The `Node::name_len` of a file name. A file name has at most 1023 bytes (ZFS with long names;
+/// most file systems allow 255 bytes or 255 UTF-16 units), so it has at most 3069 bytes after the
+/// lossy conversion to UTF-8, where each byte can become 3, and always fits.
+fn file_name_len(name: &str) -> u16 {
+    name.len() as u16
 }
 
 /// The first bytes of a valid `CACHEDIR.TAG` file (https://bford.info/cachedir/).
@@ -123,13 +137,27 @@ fn has_cachedir_signature(path: &Path, meta: &Stat) -> bool {
 pub struct Tree {
     pub root: PathBuf,
     pub nodes: Vec<Node>,
+    /// The names of all nodes, in the order of `nodes`, one after the other. One buffer for all
+    /// names costs less memory than one heap string for each node. Read a name with [`Tree::name`].
+    pub names: String,
     /// Number of entries that could not be read (permission denied, races).
     pub errors: u64,
     /// The first `UNREADABLE_SAMPLE` of them.
     pub unreadable: Vec<Unreadable>,
 }
 
+/// The name of `node`, whose name is in `names`.
+fn name_of<'n>(node: &Node, names: &'n str) -> &'n str {
+    let at = node.name_at as usize;
+    &names[at..at + usize::from(node.name_len)]
+}
+
 impl Tree {
+    /// The name of node `i`: the folder of `root` for node 0, else one file name.
+    pub fn name(&self, i: u32) -> &str {
+        name_of(&self.nodes[i as usize], &self.names)
+    }
+
     pub fn children(&self, i: u32) -> impl Iterator<Item = u32> + '_ {
         let end = i + self.nodes[i as usize].descendants;
         let mut next = i + 1;
@@ -145,7 +173,7 @@ impl Tree {
     pub fn path(&self, mut i: u32) -> PathBuf {
         let mut parts = Vec::new();
         while i != 0 {
-            parts.push(&*self.nodes[i as usize].name);
+            parts.push(self.name(i));
             i = self.nodes[i as usize].parent;
         }
         let mut path = self.root.clone();
@@ -349,9 +377,16 @@ pub(crate) fn scan_in(
         bytes: AtomicU64::new(0),
         throttle: Throttle::new(),
     };
-    let (mut nodes, links) = scan_dir(
+    let root_name = root.display().to_string();
+    let (mut nodes, names, links) = scan_dir(
         root,
-        root.display().to_string().into(),
+        &root_name,
+        u16::try_from(root_name.len()).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the path of the folder is longer than 65535 bytes",
+            )
+        })?,
         &meta,
         &ctx,
         &Place::Root,
@@ -374,6 +409,7 @@ pub(crate) fn scan_in(
     Ok(Tree {
         root: root.to_path_buf(),
         nodes,
+        names,
         errors: ctx.errors.into_inner(),
         unreadable: ctx.unreadable.into_inner().unwrap(),
     })
@@ -406,21 +442,25 @@ fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
     }
 }
 
-/// Returns the pre-order subtree of one directory and its hardlinked files, in pre-order. Parent
-/// and link indices are local to it. A file with more than one link counts its full size here;
-/// [`count_links_once`] counts it once after the walk.
+/// Returns the pre-order subtree of one directory, its names as in [`Tree::names`], and its
+/// hardlinked files, in pre-order. Parent, name, and link indices are local to it. A file with
+/// more than one link counts its full size here; [`count_links_once`] counts it once after the
+/// walk.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
 // ponytail: std::fs stats each entry on macOS; use getattrlistbulk if the scan there is IO-call bound.
 fn scan_dir<'a>(
     path: &Path,
-    name: Box<str>,
+    name: &str,
+    name_len: u16,
     meta: &Stat,
     ctx: &Ctx<'a>,
     place: &Place<'a>,
-) -> (Vec<Node>, Vec<Link>) {
+) -> (Vec<Node>, String, Vec<Link>) {
     let mut links = Vec::new();
+    let mut names = String::from(name);
     let mut nodes = vec![Node {
-        name,
+        name_at: 0,
+        name_len,
         size: meta.disk_bytes,
         parent: NO_PARENT,
         descendants: 0,
@@ -430,7 +470,7 @@ fn scan_dir<'a>(
     }];
     // Reading a dataless (cloud-only) folder downloads it.
     if ctx.cancel.load(Ordering::Relaxed) || meta.dataless {
-        return (nodes, links);
+        return (nodes, names, links);
     }
     let mut subdirs = Vec::new();
 
@@ -454,15 +494,15 @@ fn scan_dir<'a>(
                 return ControlFlow::Continue(());
             }
         };
-        let name: Box<str> = file_name.to_string_lossy().into();
+        let name = file_name.to_string_lossy();
         // Only a folder with an entry named CACHEDIR.TAG pays for the 43-byte read.
-        if &*name == "CACHEDIR.TAG" && has_cachedir_signature(&path.join(file_name), &meta) {
+        if name == "CACHEDIR.TAG" && has_cachedir_signature(&path.join(file_name), &meta) {
             nodes[0].cache_tag = true;
         }
         if meta.is_dir {
             let path = path.join(file_name);
             if meta.dev == ctx.dev && !ctx.mounts.contains(&path) {
-                subdirs.push((path, name, meta));
+                subdirs.push((path, Box::<str>::from(name), meta));
             }
             return ControlFlow::Continue(());
         }
@@ -474,7 +514,8 @@ fn scan_dir<'a>(
             links.push((ino, nodes.len() as u32));
         }
         nodes.push(Node {
-            name,
+            name_at: names.len() as u64,
+            name_len: file_name_len(&name),
             size: meta.disk_bytes,
             parent: 0,
             descendants: 0,
@@ -482,14 +523,15 @@ fn scan_dir<'a>(
             is_dir: false,
             cache_tag: false,
         });
+        names.push_str(&name);
         ControlFlow::Continue(())
     });
     if let Err(e) = listed {
         ctx.unreadable(path, ReadOp::ReadDir, &e);
-        return (nodes, links);
+        return (nodes, names, links);
     }
     if ctx.cancel.load(Ordering::Relaxed) {
-        return (nodes, links);
+        return (nodes, names, links);
     }
 
     // Each subfolder counts itself when it is scanned.
@@ -504,7 +546,7 @@ fn scan_dir<'a>(
     let places: Vec<Place<'a>> = {
         let siblings: Vec<&str> = nodes[1..]
             .iter()
-            .map(|n| &*n.name)
+            .map(|n| name_of(n, &names))
             .chain(subdirs.iter().map(|(_, n, _)| &**n))
             .collect();
         subdirs
@@ -512,11 +554,11 @@ fn scan_dir<'a>(
             .map(|(_, n, _)| ctx.place_of(n, &siblings, is_artifact))
             .collect()
     };
-    let subtrees: Vec<(Vec<Node>, Vec<Link>)> = subdirs
+    let subtrees: Vec<(Vec<Node>, String, Vec<Link>)> = subdirs
         .into_par_iter()
         .zip(places)
         .map(|((p, n, m), place)| {
-            let subtree = scan_dir(&p, n, &m, ctx, &place);
+            let subtree = scan_dir(&p, &n, file_name_len(&n), &m, ctx, &place);
             if let Some((rule, marker)) = ctx.artifact(&place, subtree.0[0].cache_tag)
                 && !ctx.cancel.load(Ordering::Relaxed)
             {
@@ -526,15 +568,19 @@ fn scan_dir<'a>(
         })
         .collect();
     // One exact allocation: a doubling Vec of links would hold up to twice the bytes it needs.
-    links.reserve_exact(subtrees.iter().map(|(_, l)| l.len()).sum());
-    for (subtree, subtree_links) in subtrees {
+    links.reserve_exact(subtrees.iter().map(|(_, _, l)| l.len()).sum());
+    names.reserve_exact(subtrees.iter().map(|(_, n, _)| n.len()).sum());
+    for (subtree, subtree_names, subtree_links) in subtrees {
         let offset = nodes.len() as u32;
+        let name_offset = names.len() as u64;
         links.extend(subtree_links.into_iter().map(|(key, i)| (key, i + offset)));
+        names.push_str(&subtree_names);
         nodes.extend(subtree.into_iter().map(|mut node| {
             node.parent = match node.parent {
                 NO_PARENT => 0,
                 p => p + offset,
             };
+            node.name_at += name_offset;
             node
         }));
     }
@@ -545,12 +591,19 @@ fn scan_dir<'a>(
         .filter(|n| n.parent == 0)
         .map(|n| n.size)
         .sum::<u64>();
-    (nodes, links)
+    (nodes, names, links)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first node of `tree` named `name`.
+    fn node_named(tree: &Tree, name: &str) -> u32 {
+        (0..tree.nodes.len() as u32)
+            .find(|&i| tree.name(i) == name)
+            .unwrap_or_else(|| panic!("no node named {name}"))
+    }
 
     #[test]
     fn scan_builds_preorder_tree_with_sizes() {
@@ -567,7 +620,7 @@ mod tests {
         assert_eq!(tree.nodes[0].descendants, 5);
         assert_eq!(tree.children(0).count(), 2);
 
-        let big = tree.nodes.iter().position(|n| &*n.name == "big").unwrap() as u32;
+        let big = node_named(&tree, "big");
         assert!(tree.path(big).ends_with("a/b/big"));
 
         // The hardlink pair is counted once.
@@ -580,12 +633,54 @@ mod tests {
         assert!((64 * 1024..2 * 64 * 1024).contains(&files));
 
         // A directory size includes its children.
-        let a = tree
-            .children(0)
-            .find(|&i| &*tree.nodes[i as usize].name == "a")
-            .unwrap();
+        let a = tree.children(0).find(|&i| tree.name(i) == "a").unwrap();
         let sum: u64 = tree.children(a).map(|i| tree.nodes[i as usize].size).sum();
         assert!(tree.nodes[a as usize].size >= sum);
+    }
+
+    #[test]
+    fn names_read_back_from_the_arena() {
+        let dir = std::env::temp_dir().join(format!("dclean-names-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        // Names of one byte and of multi-byte characters, also inside a subfolder, whose names
+        // the join moves to another place in the buffer.
+        fs::create_dir_all(dir.join("日本/sub")).unwrap();
+        fs::write(dir.join("x"), b"x").unwrap();
+        fs::write(dir.join("café"), b"x").unwrap();
+        fs::write(dir.join("日本/🦀.txt"), b"x").unwrap();
+        fs::write(dir.join("日本/sub/y"), b"x").unwrap();
+        let mut expected = vec!["x", "café", "日本", "🦀.txt", "sub", "y"];
+        // A name that is not UTF-8 reads back as its lossy form, as the scan stores it.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let name = std::ffi::OsStr::from_bytes(b"bad\xff");
+            // Some filesystems, such as APFS, refuse a name that is not UTF-8.
+            if fs::write(dir.join("日本/sub").join(name), b"x").is_ok() {
+                expected.push("bad\u{fffd}");
+            }
+        }
+
+        let tree = scan_at(&dir, &Mounts(Vec::new())).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(tree.name(0), dir.display().to_string());
+        let mut names: Vec<&str> = (1..tree.nodes.len() as u32).map(|i| tree.name(i)).collect();
+        names.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(names, expected);
+        let crab = node_named(&tree, "🦀.txt");
+        assert_eq!(tree.path(crab), dir.join("日本/🦀.txt"));
+        // Each name has its own length: the names fill the buffer once, with no gap and no overlap.
+        let mut spans: Vec<(u64, u64)> = tree
+            .nodes
+            .iter()
+            .map(|n| (n.name_at, n.name_at + u64::from(n.name_len)))
+            .collect();
+        spans.sort_unstable();
+        assert_eq!(spans[0].0, 0);
+        assert!(spans.windows(2).all(|w| w[0].1 == w[1].0), "{spans:?}");
+        assert_eq!(spans.last().unwrap().1, tree.names.len() as u64);
     }
 
     #[test]
@@ -646,19 +741,11 @@ mod tests {
         let tree = scan(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
-        let tagged = |name: &str| {
-            tree.nodes
-                .iter()
-                .find(|n| &*n.name == name)
-                .unwrap()
-                .cache_tag
-        };
+        let tagged = |name: &str| tree.nodes[node_named(&tree, name) as usize].cache_tag;
         assert!(tagged("good"));
         assert!(!tagged("bad"), "a wrong signature is not a tag");
         assert!(!tagged("link"), "a symlinked tag is not followed");
         assert!(!tagged("plain"));
-        // The flag fits in the padding: a node stays 40 bytes on 64-bit targets.
-        assert_eq!(std::mem::size_of::<Node>(), 40);
     }
 
     #[test]
@@ -806,7 +893,7 @@ mod tests {
                     tree.path(m.node),
                     tree.nodes[m.node as usize].size,
                     m.rule.id.clone(),
-                    tree.nodes[m.marker as usize].name.to_string(),
+                    tree.name(m.marker).to_string(),
                 )
             })
             .collect();
@@ -908,7 +995,7 @@ mod tests {
         let tree = scan(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
-        let mtime = |name: &str| tree.nodes.iter().find(|n| &*n.name == name).unwrap().mtime;
+        let mtime = |name: &str| tree.nodes[node_named(&tree, name) as usize].mtime;
         assert_eq!(mtime("f"), 1_000_000_000);
         assert_eq!(mtime("old"), 1_500_000_000, "a folder keeps its own mtime");
         assert!(
@@ -983,15 +1070,8 @@ mod tests {
                 assert!(node.size >= kids);
             }
         }
-        let name_at = |p: &str| {
-            let at = tree
-                .nodes
-                .iter()
-                .position(|n| &*n.name == p)
-                .unwrap_or_else(|| panic!("{p}"));
-            tree.path(at as u32)
-        };
-        assert_eq!(name_at("b"), dir.join("a/b"));
+        let path_of = |p: &str| tree.path(node_named(&tree, p));
+        assert_eq!(path_of("b"), dir.join("a/b"));
         assert_eq!(tree.path(0), dir);
     }
 
@@ -1008,7 +1088,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         fs::remove_dir_all(&outside).unwrap();
 
-        let link = tree.nodes.iter().find(|n| &*n.name == "link").unwrap();
+        let link = &tree.nodes[node_named(&tree, "link") as usize];
         assert!(!link.is_dir);
         assert_eq!(link.size, link_size);
         assert_eq!(tree.nodes.len(), 2, "nothing below the link is read");
@@ -1098,12 +1178,8 @@ mod tests {
         let tree = scan_at(&dir, &mounts);
         fs::remove_dir_all(&dir).unwrap();
 
-        let names: Vec<String> = tree
-            .unwrap()
-            .nodes
-            .iter()
-            .map(|n| n.name.to_string())
-            .collect();
+        let tree = tree.unwrap();
+        let names: Vec<&str> = (0..tree.nodes.len() as u32).map(|i| tree.name(i)).collect();
         assert_eq!(names[1..], ["own.bin"]);
     }
 
@@ -1130,23 +1206,14 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
 
         let names = |i: u32| {
-            let mut v: Vec<_> = tree
-                .children(i)
-                .map(|c| tree.nodes[c as usize].name.to_string())
-                .collect();
+            let mut v: Vec<_> = tree.children(i).map(|c| tree.name(c).to_string()).collect();
             v.sort();
             v
         };
         assert_eq!(names(0), ["a", "z"]);
-        let a = tree
-            .children(0)
-            .find(|&c| &*tree.nodes[c as usize].name == "a")
-            .unwrap();
+        let a = tree.children(0).find(|&c| tree.name(c) == "a").unwrap();
         assert_eq!(names(a), ["deep", "g"]);
-        let z = tree
-            .children(0)
-            .find(|&c| &*tree.nodes[c as usize].name == "z")
-            .unwrap();
+        let z = tree.children(0).find(|&c| tree.name(c) == "z").unwrap();
         assert_eq!(names(z), Vec::<String>::new());
     }
 

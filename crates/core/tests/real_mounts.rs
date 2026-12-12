@@ -71,7 +71,7 @@ fn scan_stops_at_a_real_mount() {
 
     let tree = scan(&dir).unwrap();
 
-    let names: Vec<&str> = tree.nodes.iter().map(|n| &*n.name).collect();
+    let names: Vec<&str> = (0..tree.nodes.len() as u32).map(|i| tree.name(i)).collect();
     assert!(names.contains(&"own.bin"), "{names:?}");
     assert!(!names.contains(&ON_MOUNT), "{names:?}");
     // Each file on a mount is 1 MiB; the files of the folder itself are much smaller.
@@ -89,7 +89,7 @@ fn scan_skips_a_same_filesystem_bind_mount() {
 
     let tree = scan(&dir).unwrap();
 
-    let names: Vec<&str> = tree.nodes.iter().map(|n| &*n.name).collect();
+    let names: Vec<&str> = (0..tree.nodes.len() as u32).map(|i| tree.name(i)).collect();
     assert!(!names.contains(&"bind"), "{names:?}");
 }
 

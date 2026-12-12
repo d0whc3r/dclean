@@ -581,7 +581,6 @@ mod tests {
         assert_eq!(both.logical_bytes, 64 * 1024);
         assert_eq!(both.reclaimable_bytes, both.disk_bytes);
         assert!(!both.notes.contains(&SizeNote::HardLinks));
-        assert_eq!(std::mem::size_of::<crate::tree::Node>(), 40);
     }
 
     #[test]

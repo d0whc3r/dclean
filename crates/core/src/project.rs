@@ -84,12 +84,10 @@ const NO_GIT: &str = "no Git metadata in the project or a folder above it";
 /// in `tree` (a worktree entry) looks for `.git` in the folders above it, once per folder.
 /// Returns the checkouts whose metadata it read, each once.
 pub(crate) fn set_groups(tree: &Tree, found: &mut [Candidate]) -> usize {
-    let mut checkouts: Vec<u32> = tree
-        .nodes
-        .iter()
-        .skip(1) // The root has no parent node.
-        .filter(|n| &*n.name == ".git")
-        .map(|n| n.parent)
+    // The root has no parent node.
+    let mut checkouts: Vec<u32> = (1..tree.nodes.len() as u32)
+        .filter(|&i| tree.name(i) == ".git")
+        .map(|i| tree.nodes[i as usize].parent)
         .collect();
     checkouts.sort_unstable();
     checkouts.dedup();

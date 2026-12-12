@@ -42,4 +42,4 @@ The CLI must not depend on Tauri or on GUI system libraries.
 
 ## The scan tree
 
-`crates/core/src/tree.rs` builds a flat list of nodes in pre-order, with a parallel scan. The subtree of node `i` is the range `i..=i + descendants`. The scan holds millions of nodes, so each byte per node counts.
+`crates/core/src/tree.rs` builds a flat list of nodes in pre-order, with a parallel scan. The subtree of node `i` is the range `i..=i + descendants`. The scan holds millions of nodes, so each byte per node counts. The names of all nodes are in one string of the tree, and each node keeps the place where its name starts.

@@ -43,23 +43,26 @@ struct Head {
     format: Option<String>,
 }
 
-struct NodesOut<'a>(&'a [Node]);
+struct NodesOut<'a>(&'a Tree);
 
 impl Serialize for NodesOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(self.0.iter().map(NodeOut))
+        let tree = self.0;
+        s.collect_seq(
+            (0..tree.nodes.len() as u32).map(|i| NodeOut(&tree.nodes[i as usize], tree.name(i))),
+        )
     }
 }
 
-struct NodeOut<'a>(&'a Node);
+struct NodeOut<'a>(&'a Node, &'a str);
 
 impl Serialize for NodeOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let n = self.0;
+        let (n, name) = (self.0, self.1);
         if n.is_dir {
-            (&*n.name, n.size, n.mtime, n.descendants).serialize(s)
+            (name, n.size, n.mtime, n.descendants).serialize(s)
         } else {
-            (&*n.name, n.size, n.mtime).serialize(s)
+            (name, n.size, n.mtime).serialize(s)
         }
     }
 }
@@ -73,12 +76,12 @@ pub(crate) fn write(tree: &Tree, scanned_at: &str) -> Result<String, AppError> {
         scanned_at: scanned_at.into(),
         unreadable: tree.errors,
         unreadable_paths: tree.unreadable.clone(),
-        nodes: NodesOut(&tree.nodes),
+        nodes: NodesOut(tree),
     })?)
 }
 
-/// At most `MAX` nodes, with the parents still unset.
-struct NodesIn<const MAX: usize>(Vec<Node>);
+/// At most `MAX` nodes, with the parents still unset, and their names as in `Tree::names`.
+struct NodesIn<const MAX: usize>(Vec<Node>, String);
 
 impl<'de, const MAX: usize> Deserialize<'de> for NodesIn<MAX> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -90,22 +93,28 @@ impl<'de, const MAX: usize> Deserialize<'de> for NodesIn<MAX> {
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
                 let mut nodes = Vec::new();
-                while let Some(NodeIn(node)) = seq.next_element()? {
+                let mut names = String::new();
+                while let Some(NodeIn(mut node, name)) = seq.next_element()? {
                     if nodes.len() == MAX {
                         return Err(de::Error::custom(format!(
                             "too large: more than {MAX} entries, the most that dclean opens"
                         )));
                     }
+                    node.name_at = names.len() as u64;
+                    node.name_len = u16::try_from(name.len())
+                        .map_err(|_| de::Error::custom("a name is longer than 65535 bytes"))?;
+                    names.push_str(&name);
                     nodes.push(node);
                 }
-                Ok(NodesIn(nodes))
+                Ok(NodesIn(nodes, names))
             }
         }
         d.deserialize_seq(Nodes::<MAX>)
     }
 }
 
-struct NodeIn(Node);
+/// A node, with `name_at` and `name_len` still unset, and its name.
+struct NodeIn(Node, Box<str>);
 
 impl<'de> Deserialize<'de> for NodeIn {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -126,15 +135,19 @@ impl<'de> Deserialize<'de> for NodeIn {
                     .next_element()?
                     .ok_or_else(|| de::Error::invalid_length(2, &self))?;
                 let descendants: Option<u32> = seq.next_element()?;
-                Ok(NodeIn(Node {
+                Ok(NodeIn(
+                    Node {
+                        name_at: 0,
+                        name_len: 0,
+                        size,
+                        parent: NO_PARENT,
+                        descendants: descendants.unwrap_or(0),
+                        mtime,
+                        is_dir: descendants.is_some(),
+                        cache_tag: false,
+                    },
                     name,
-                    size,
-                    parent: NO_PARENT,
-                    descendants: descendants.unwrap_or(0),
-                    mtime,
-                    is_dir: descendants.is_some(),
-                    cache_tag: false,
-                }))
+                ))
             }
         }
         d.deserialize_seq(Entry)
@@ -180,9 +193,6 @@ pub(crate) fn read<const MAX: usize>(
         };
         AppError::new(format!("this scan export is {why}{e}"))
     })?;
-    let mut nodes = file.nodes.0;
-    link(&mut nodes, &file.root)
-        .map_err(|why| AppError::new(format!("this scan export is malformed: {why}")))?;
     let mut unreadable = file.unreadable_paths;
     if file.unreadable < unreadable.len() as u64 {
         return Err(AppError::new(format!(
@@ -192,22 +202,26 @@ pub(crate) fn read<const MAX: usize>(
         )));
     }
     unreadable.truncate(UNREADABLE_SAMPLE);
-    let tree = Tree {
+    let NodesIn(nodes, names) = file.nodes;
+    let mut tree = Tree {
         root: PathBuf::from(file.root),
         nodes,
+        names,
         errors: file.unreadable,
         unreadable,
     };
+    link(&mut tree)
+        .map_err(|why| AppError::new(format!("this scan export is malformed: {why}")))?;
     Ok((tree, file.scanned_at))
 }
 
-/// Sets the parent of each node of a pre-order list, and checks that each subtree fits in the one
-/// of its parent and that each name is one plain file name.
-fn link(nodes: &mut [Node], root: &str) -> Result<(), String> {
-    let Some(first) = nodes.first() else {
+/// Sets the parent of each node of the pre-order list of `tree`, and checks that each subtree fits
+/// in the one of its parent and that each name is one plain file name.
+fn link(tree: &mut Tree) -> Result<(), String> {
+    let Some(first) = tree.nodes.first() else {
         return Err("it has no entries".into());
     };
-    if !Path::new(root).is_absolute() || *first.name != *root || !first.is_dir {
+    if !tree.root.is_absolute() || tree.root.to_str() != Some(tree.name(0)) || !first.is_dir {
         return Err(
             "the first entry is not the folder of root, an absolute path, as [root, size, mtime, \
              descendants]"
@@ -216,7 +230,8 @@ fn link(nodes: &mut [Node], root: &str) -> Result<(), String> {
     }
     // The folders whose subtree holds the current entry, innermost last.
     let mut open: Vec<u32> = Vec::new();
-    for i in 0..nodes.len() {
+    for i in 0..tree.nodes.len() {
+        let nodes = &tree.nodes;
         let end = |d: u32| d as usize + nodes[d as usize].descendants as usize;
         while open.last().is_some_and(|&d| end(d) < i) {
             open.pop();
@@ -226,17 +241,15 @@ fn link(nodes: &mut [Node], root: &str) -> Result<(), String> {
             && open
                 .last()
                 .is_none_or(|&p| i + node.descendants as usize <= end(p));
-        if i > 0 && (open.is_empty() || !fits || !plain_name(&node.name)) {
-            return Err(format!(
-                "entry {i} ({:?}) does not fit in the tree",
-                node.name
-            ));
+        let name = tree.name(i as u32);
+        if i > 0 && (open.is_empty() || !fits || !plain_name(name)) {
+            return Err(format!("entry {i} ({name:?}) does not fit in the tree"));
         }
         if !fits {
             return Err("the first entry does not hold the others".into());
         }
-        nodes[i].parent = open.last().copied().unwrap_or(NO_PARENT);
-        if nodes[i].is_dir {
+        tree.nodes[i].parent = open.last().copied().unwrap_or(NO_PARENT);
+        if tree.nodes[i].is_dir {
             open.push(i as u32);
         }
     }
@@ -360,12 +373,11 @@ mod tests {
     fn scan_export_import_keeps_the_mtime_of_each_entry() {
         let dir = temp_dir("export-mtime");
         let (app, _) = scanned_project(&dir);
-        let mtimes = |app: &App| -> Vec<(Box<str>, u32)> {
+        let mtimes = |app: &App| -> Vec<(String, u32)> {
             let state = app.lock();
             let tree = state.tree.as_ref().unwrap();
-            tree.nodes
-                .iter()
-                .map(|n| (n.name.clone(), n.mtime))
+            (0..tree.nodes.len() as u32)
+                .map(|i| (tree.name(i).to_string(), tree.nodes[i as usize].mtime))
                 .collect()
         };
         let before = mtimes(&app);

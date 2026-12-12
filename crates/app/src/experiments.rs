@@ -61,7 +61,7 @@ pub(crate) fn stale_experiments(
     while i < tree.nodes.len() && !steps.cancel.load(Ordering::Relaxed) {
         let node = &tree.nodes[i];
         let idx = u32::try_from(i).unwrap_or(u32::MAX);
-        if node.is_dir && NAMES.contains(&&*node.name) && !is_git_dir(tree, node.parent) {
+        if node.is_dir && NAMES.contains(&tree.name(idx)) && !is_git_dir(tree, node.parent) {
             let path = tree.path(idx);
             let skip = config.is_excluded(&path)
                 || known
@@ -244,7 +244,9 @@ mod tests {
         let mut tree = dclean_core::scan(&dir).unwrap();
         // The age comes from the scan, so a folder removed since then is still reported.
         fs::remove_dir_all(dir.join("gone")).unwrap();
-        let sub = tree.nodes.iter().position(|n| &*n.name == "sub").unwrap();
+        let sub = (0..tree.nodes.len())
+            .find(|&i| tree.name(i as u32) == "sub")
+            .unwrap();
         tree.nodes[sub].mtime = 0;
         let zero = tree.path(0).join("zero/experiments");
         let z = (0..tree.nodes.len())

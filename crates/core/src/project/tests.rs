@@ -46,7 +46,7 @@ fn node_of(tree: &Tree, path: &Path) -> u32 {
     let rest = path.strip_prefix(&tree.root).unwrap();
     rest.components().fold(0, |i, part| {
         tree.children(i)
-            .find(|&c| *tree.nodes[c as usize].name == *part.as_os_str().to_string_lossy())
+            .find(|&c| tree.name(c) == part.as_os_str().to_string_lossy())
             .unwrap_or_else(|| panic!("{} is not in the tree", path.display()))
     })
 }

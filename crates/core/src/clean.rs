@@ -198,7 +198,7 @@ pub fn match_candidates(
             let marker = tree.path(m.marker);
             let size = tree.nodes[m.node as usize].size;
             let mut c = Candidate::new(path, size, m.rule, Some(&marker))?;
-            c.marker = Some(tree.nodes[m.marker as usize].name.to_string());
+            c.marker = Some(tree.name(m.marker).to_string());
             c.node = Some(m.node);
             Some(c)
         })

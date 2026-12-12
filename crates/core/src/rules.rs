@@ -856,11 +856,11 @@ pub fn find_artifacts<'r>(tree: &Tree, rules: &'r [Rule]) -> Vec<Match<'r>> {
         let node = &tree.nodes[i];
         let named = || {
             rules.iter().find_map(|r| {
-                if !r.dirs.iter().any(|d| **d == *node.name) {
+                if !r.dirs.iter().any(|d| **d == *tree.name(i as u32)) {
                     return None;
                 }
                 tree.children(node.parent)
-                    .find(|&s| r.matches_marker(&tree.nodes[s as usize].name))
+                    .find(|&s| r.matches_marker(tree.name(s)))
                     .map(|marker| (r, marker))
             })
         };
@@ -869,7 +869,7 @@ pub fn find_artifacts<'r>(tree: &Tree, rules: &'r [Rule]) -> Vec<Match<'r>> {
             let rule = rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE)?;
             let tag = tree
                 .children(i as u32)
-                .find(|&c| &*tree.nodes[c as usize].name == "CACHEDIR.TAG")?;
+                .find(|&c| tree.name(c) == "CACHEDIR.TAG")?;
             Some((rule, tag))
         };
         let matched = (node.is_dir && node.parent != NO_PARENT)
@@ -2260,7 +2260,7 @@ enabled = false
         let found = find_artifacts(&tree, &rules);
         assert_eq!(found.len(), 1, "nested node_modules is not reported twice");
         assert_eq!(found[0].rule.id, "node");
-        assert_eq!(&*tree.nodes[found[0].marker as usize].name, "package.json");
+        assert_eq!(tree.name(found[0].marker), "package.json");
         assert!(tree.path(found[0].node).ends_with("app/node_modules"));
     }
 
@@ -2279,7 +2279,7 @@ enabled = false
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule.id, "syncthing-versions");
         assert_eq!(found[0].rule.safety, Safety::Dangerous);
-        assert_eq!(&*tree.nodes[found[0].marker as usize].name, ".stfolder");
+        assert_eq!(tree.name(found[0].marker), ".stfolder");
         assert!(
             tree.path(found[0].node)
                 .ends_with("home/sync/photos/.stversions")
