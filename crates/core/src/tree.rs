@@ -263,6 +263,8 @@ struct Ctx<'a> {
     entries: AtomicU64,
     bytes: AtomicU64,
     throttle: Throttle,
+    /// One chunk for each rayon thread, and a last one for a caller outside the pool.
+    chunks: Vec<Mutex<Chunk>>,
 }
 
 impl<'a> Ctx<'a> {
@@ -367,7 +369,7 @@ pub(crate) fn scan_in(
     found: FoundHook<'_>,
 ) -> std::io::Result<Tree> {
     let meta = Stat::of(&fs::symlink_metadata(root)?);
-    let ctx = Ctx {
+    let mut ctx = Ctx {
         rules,
         tag_rule: rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE),
         found,
@@ -380,9 +382,12 @@ pub(crate) fn scan_in(
         entries: AtomicU64::new(0),
         bytes: AtomicU64::new(0),
         throttle: Throttle::new(),
+        chunks: (0..=rayon::current_num_threads())
+            .map(|_| Mutex::default())
+            .collect(),
     };
     let root_name = root.display().to_string();
-    let (mut nodes, names, links) = scan_dir(
+    let root_folder = scan_dir(
         root,
         &root_name,
         u16::try_from(root_name.len()).map_err(|_| {
@@ -394,14 +399,27 @@ pub(crate) fn scan_in(
         &meta,
         &ctx,
         &Place::Root,
-    );
+    )
+    .id;
     if cancel.load(Ordering::Relaxed) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::Interrupted,
             "scan cancelled",
         ));
     }
-    // A cancelled walk leaves folders without the sizes of their nodes, so this runs after the check.
+    let chunks = std::mem::take(&mut ctx.chunks)
+        .into_iter()
+        .map(|c| {
+            let mut c: Chunk = c.into_inner().unwrap();
+            // The arena comes next, so the chunks give back what they reserved beyond their entries.
+            c.nodes.shrink_to_fit();
+            c.names.shrink_to_fit();
+            c.links.shrink_to_fit();
+            c.children.shrink_to_fit();
+            c
+        })
+        .collect();
+    let (mut nodes, names, links) = lay_out(chunks, root_folder);
     count_links_once(&mut nodes, links);
     // The last report holds the totals of the whole walk, with each hardlinked file counted once.
     progress(
@@ -446,11 +464,45 @@ fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
     }
 }
 
-/// Returns the pre-order subtree of one directory, its names as in [`Tree::names`], and its
-/// hardlinked files, in pre-order. Parent, name, and link indices are local to it. A file with
-/// more than one link counts its full size here; [`count_links_once`] counts it once after the
-/// walk.
-// ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
+/// The nodes that one thread of the walk writes, one folder after the other: the node of a folder,
+/// then the nodes of its files. Name and link indices are local to the chunk. In the chunk, the
+/// node of a folder holds its subfolders: `parent` is where they start in `children`, and
+/// `descendants` is how many there are. [`lay_out`] sets both fields.
+#[derive(Default)]
+struct Chunk {
+    nodes: Vec<Node>,
+    names: String,
+    /// In the order of `nodes`.
+    links: Vec<Link>,
+    /// The subfolders of each folder, in the order of the arena.
+    children: Vec<FolderId>,
+}
+
+/// The chunk of a folder and the index of its node in that chunk.
+type FolderId = (u32, u32);
+
+/// What a parent needs of a scanned subfolder.
+struct Scanned {
+    id: FolderId,
+    /// The size of the whole subtree.
+    size: u64,
+    cache_tag: bool,
+}
+
+impl Scanned {
+    /// The folder at `at` in `chunk`, the chunk of `slot`, with the size of its own node and files.
+    fn of(chunk: &Chunk, slot: usize, at: usize) -> Self {
+        Self {
+            id: (slot as u32, at as u32),
+            size: chunk.nodes[at..].iter().map(|n| n.size).sum(),
+            cache_tag: chunk.nodes[at].cache_tag,
+        }
+    }
+}
+
+/// Scans one directory into the chunk of the current thread, and its subfolders in parallel. A
+/// file with more than one link counts its full size here; [`count_links_once`] counts it once
+/// after the walk.
 fn scan_dir<'a>(
     path: &Path,
     name: &str,
@@ -458,22 +510,28 @@ fn scan_dir<'a>(
     meta: &Stat,
     ctx: &Ctx<'a>,
     place: &Place<'a>,
-) -> (Vec<Node>, String, Vec<Link>) {
-    let mut links = Vec::new();
-    let mut names = String::from(name);
-    let mut nodes = vec![Node {
-        name_at: 0,
+) -> Scanned {
+    // A rayon task never moves to another thread, so its slot stays the same.
+    let slot = rayon::current_thread_index().unwrap_or(ctx.chunks.len() - 1);
+    let mut guard = ctx.chunks[slot].lock().unwrap();
+    let chunk = &mut *guard;
+    let at = chunk.nodes.len();
+    let name_at = chunk.names.len() as u64;
+    chunk.names.push_str(name);
+    chunk.nodes.push(Node {
+        name_at,
         name_len,
         size: meta.disk_bytes,
-        parent: NO_PARENT,
+        // No subfolders until the walk of this folder ends.
+        parent: 0,
         descendants: 0,
         mtime: meta.mtime,
         is_dir: true,
         cache_tag: false,
-    }];
+    });
     // Reading a dataless (cloud-only) folder downloads it.
     if ctx.cancel.load(Ordering::Relaxed) || meta.dataless {
-        return (nodes, names, links);
+        return Scanned::of(chunk, slot, at);
     }
     let mut subdirs = Vec::new();
 
@@ -500,7 +558,7 @@ fn scan_dir<'a>(
         let name = file_name.to_string_lossy();
         // Only a folder with an entry named CACHEDIR.TAG pays for the 43-byte read.
         if name == "CACHEDIR.TAG" && has_cachedir_signature(&path.join(file_name), &meta) {
-            nodes[0].cache_tag = true;
+            chunk.nodes[at].cache_tag = true;
         }
         if meta.is_dir {
             let path = path.join(file_name);
@@ -514,10 +572,10 @@ fn scan_dir<'a>(
         if let Some(ino) = meta.link
             && meta.dev == ctx.dev
         {
-            links.push((ino, nodes.len() as u32));
+            chunk.links.push((ino, chunk.nodes.len() as u32));
         }
-        nodes.push(Node {
-            name_at: names.len() as u64,
+        chunk.nodes.push(Node {
+            name_at: chunk.names.len() as u64,
             name_len: file_name_len(&name),
             size: meta.disk_bytes,
             parent: 0,
@@ -526,30 +584,30 @@ fn scan_dir<'a>(
             is_dir: false,
             cache_tag: false,
         });
-        names.push_str(&name);
+        chunk.names.push_str(&name);
         ControlFlow::Continue(())
     });
     if let Err(e) = listed {
         ctx.unreadable(path, ReadOp::ReadDir, &e);
-        return (nodes, names, links);
+        return Scanned::of(chunk, slot, at);
     }
     if ctx.cancel.load(Ordering::Relaxed) {
-        return (nodes, names, links);
+        return Scanned::of(chunk, slot, at);
     }
+    let mut scanned = Scanned::of(chunk, slot, at);
+    let own = &chunk.nodes[at..];
 
     // Each subfolder counts itself when it is scanned.
-    ctx.entries.fetch_add(nodes.len() as u64, Ordering::Relaxed);
-    ctx.bytes
-        .fetch_add(nodes.iter().map(|n| n.size).sum(), Ordering::Relaxed);
-    ctx.report(path);
+    ctx.entries.fetch_add(own.len() as u64, Ordering::Relaxed);
+    ctx.bytes.fetch_add(scanned.size, Ordering::Relaxed);
 
     // Decided before the recursion, so an artifact is reported as soon as its folder ends.
     let is_artifact =
-        matches!(place, Place::Inside) || ctx.artifact(place, nodes[0].cache_tag).is_some();
+        matches!(place, Place::Inside) || ctx.artifact(place, scanned.cache_tag).is_some();
     let places: Vec<Place<'a>> = {
-        let siblings: Vec<&str> = nodes[1..]
+        let siblings: Vec<&str> = own[1..]
             .iter()
-            .map(|n| name_of(n, &names))
+            .map(|n| name_of(n, &chunk.names))
             .chain(subdirs.iter().map(|(_, n, _)| &**n))
             .collect();
         subdirs
@@ -557,43 +615,78 @@ fn scan_dir<'a>(
             .map(|(_, n, _)| ctx.place_of(n, &siblings, is_artifact))
             .collect()
     };
-    let subtrees: Vec<(Vec<Node>, String, Vec<Link>)> = subdirs
+    // The subfolders can run on this thread while it waits, and they lock this chunk.
+    drop(guard);
+    ctx.report(path);
+    let subtrees: Vec<Scanned> = subdirs
         .into_par_iter()
         .zip(places)
         .map(|((p, n, m), place)| {
             let subtree = scan_dir(&p, &n, file_name_len(&n), &m, ctx, &place);
-            if let Some((rule, marker)) = ctx.artifact(&place, subtree.0[0].cache_tag)
+            if let Some((rule, marker)) = ctx.artifact(&place, subtree.cache_tag)
                 && !ctx.cancel.load(Ordering::Relaxed)
             {
-                (ctx.found)(&p, subtree.0[0].size, rule, marker);
+                (ctx.found)(&p, subtree.size, rule, marker);
             }
             subtree
         })
         .collect();
-    // One exact allocation: a doubling Vec of links would hold up to twice the bytes it needs.
-    links.reserve_exact(subtrees.iter().map(|(_, _, l)| l.len()).sum());
-    names.reserve_exact(subtrees.iter().map(|(_, n, _)| n.len()).sum());
-    for (subtree, subtree_names, subtree_links) in subtrees {
-        let offset = nodes.len() as u32;
-        let name_offset = names.len() as u64;
-        links.extend(subtree_links.into_iter().map(|(key, i)| (key, i + offset)));
-        names.push_str(&subtree_names);
-        nodes.extend(subtree.into_iter().map(|mut node| {
-            node.parent = match node.parent {
-                NO_PARENT => 0,
-                p => p + offset,
-            };
-            node.name_at += name_offset;
-            node
-        }));
-    }
+    scanned.size += subtrees.iter().map(|s| s.size).sum::<u64>();
+    let mut guard = ctx.chunks[slot].lock().unwrap();
+    let children_at = guard.children.len() as u32;
+    guard.children.extend(subtrees.iter().map(|s| s.id));
+    let node = &mut guard.nodes[at];
+    node.parent = children_at;
+    node.descendants = subtrees.len() as u32;
+    scanned
+}
 
-    nodes[0].descendants = nodes.len() as u32 - 1;
-    nodes[0].size += nodes[1..]
-        .iter()
-        .filter(|n| n.parent == 0)
-        .map(|n| n.size)
-        .sum::<u64>();
+/// Lays out the folders of `chunks` in pre-order from the folder `root`, and returns the nodes,
+/// names, and links of [`Tree`]. Each node and name is copied once.
+// ponytail: the chunks and the arena coexist in lay_out (about 2x node and name bytes at peak); free each chunk once it is laid out, or write the arena in place, if peak memory on 10M+ entries matters.
+fn lay_out(chunks: Vec<Chunk>, root: FolderId) -> (Vec<Node>, String, Vec<Link>) {
+    // Exact allocations: a doubling Vec would hold up to twice the bytes it needs.
+    let mut nodes = Vec::with_capacity(chunks.iter().map(|c| c.nodes.len()).sum());
+    let mut names = String::with_capacity(chunks.iter().map(|c| c.names.len()).sum());
+    let mut links = Vec::with_capacity(chunks.iter().map(|c| c.links.len()).sum());
+    let mut stack = vec![(root, NO_PARENT)];
+    while let Some(((slot, at), parent)) = stack.pop() {
+        let chunk = &chunks[slot as usize];
+        // The files of a folder follow its node, up to the node of the next folder.
+        let files = chunk.nodes[at as usize + 1..]
+            .iter()
+            .take_while(|n| !n.is_dir)
+            .count();
+        let own = &chunk.nodes[at as usize..=at as usize + files];
+        let to = nodes.len() as u32;
+        // The names of a folder and its files follow each other in the chunk.
+        let first = own[0].name_at;
+        let base = names.len() as u64;
+        let end = own[files].name_at + u64::from(own[files].name_len);
+        names.push_str(&chunk.names[first as usize..end as usize]);
+        nodes.extend(own.iter().enumerate().map(|(k, node)| Node {
+            name_at: node.name_at - first + base,
+            parent: if k == 0 { parent } else { to },
+            descendants: 0,
+            ..node.clone()
+        }));
+        let from = chunk.links.partition_point(|&(_, i)| i < at);
+        let own_links = chunk.links[from..]
+            .iter()
+            .take_while(|&&(_, i)| i <= at + files as u32);
+        links.extend(own_links.map(|&(ino, i)| (ino, i - at + to)));
+        // Reversed, so that the first subfolder comes off the stack first.
+        let (children_at, count) = (own[0].parent as usize, own[0].descendants as usize);
+        let children = &chunk.children[children_at..children_at + count];
+        stack.extend(children.iter().rev().map(|&id| (id, to)));
+    }
+    // A node comes after its parent, so one pass from the end adds each subtree to its parent.
+    for i in (1..nodes.len()).rev() {
+        let (size, descendants, parent) = (nodes[i].size, nodes[i].descendants, nodes[i].parent);
+        let parent = &mut nodes[parent as usize];
+        parent.size += size;
+        parent.descendants += descendants + 1;
+    }
     (nodes, names, links)
 }
 
@@ -1271,10 +1364,21 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn hardlink_counts_once_at_the_first_path() {
-        use std::os::unix::fs::MetadataExt;
         let dir = hardlink_farm("hardlink-first");
 
         let tree = scan(&dir).unwrap();
+        let (links, wrong) = first_path_sizes(&tree);
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(links, 4 * 20);
+        assert_eq!(wrong, []);
+    }
+
+    /// The number of distinct files in `tree`, and each node whose size is not its own size on
+    /// disk plus its children, with each hardlinked file counted at its first path only.
+    #[cfg(unix)]
+    fn first_path_sizes(tree: &Tree) -> (usize, Vec<(PathBuf, u64, u64)>) {
+        use std::os::unix::fs::MetadataExt;
         // The arena is in pre-order, so the first node of each (dev, ino) is its first path.
         let mut seen = HashSet::new();
         let mut wrong = Vec::new();
@@ -1295,16 +1399,29 @@ mod tests {
                 wrong.push((tree.path(i as u32), node.size, expected));
             }
         }
+        (seen.len(), wrong)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_in_a_custom_pool_lays_out_every_node() {
+        let dir = hardlink_farm("custom-pool");
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap();
+
+        let tree = pool.install(|| scan(&dir)).unwrap();
+        let (links, wrong) = first_path_sizes(&tree);
         fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(seen.len(), 4 * 20);
+        assert_eq!(links, 4 * 20);
         assert_eq!(wrong, []);
     }
 
     #[test]
     fn cancelled_scan_with_hardlinks_does_not_panic() {
-        // The first artifact sets cancel while the other projects are still in their listing, so
-        // they keep their links but not the sizes of their files.
+        // The first artifact sets cancel while the other projects are still in their listing.
         let dir = tmp("hardlink-cancel");
         let file = dir.join("f");
         fs::write(&file, vec![1u8; 4096]).unwrap();
