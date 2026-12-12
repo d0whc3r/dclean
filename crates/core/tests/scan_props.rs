@@ -4,8 +4,8 @@
 //! recursive walk of the same folder, which does not follow symlinks either.
 //!
 //! The scan counts the allocated size (`st_blocks * 512` on Unix), and so does the walk. The
-//! parallel scan sees the links of one file in any order, so the test checks that one
-//! link of each `(dev, ino)` carries the bytes and the other links carry 0.
+//! scan counts a hardlinked file at its first path in pre-order, so the test checks that the
+//! first link of each `(dev, ino)` in the arena carries the bytes and the other links carry 0.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, Metadata};
@@ -185,8 +185,8 @@ fn check_arena(tree: &Tree, seen: &HashMap<PathBuf, Seen>) {
     }
 }
 
-/// Checks the nodes against the walk: the same paths and kinds, and the file sizes, where one link
-/// of each `(dev, ino)` carries the bytes and the others carry 0.
+/// Checks the nodes against the walk: the same paths and kinds, and the file sizes, where the first
+/// link of each `(dev, ino)` in the arena carries the bytes and the others carry 0.
 fn check_against_walk(tree: &Tree, seen: &HashMap<PathBuf, Seen>) {
     assert_eq!(tree.errors, 0, "{:?}", tree.unreadable);
     assert_eq!(tree.nodes.len(), seen.len(), "node count");
@@ -207,16 +207,9 @@ fn check_against_walk(tree: &Tree, seen: &HashMap<PathBuf, Seen>) {
     }
     for (key, sizes) in by_link {
         let bytes = seen.values().find(|s| s.link == Some(key)).unwrap().bytes;
-        let carriers = sizes.iter().filter(|&&size| size != 0).count();
-        assert_eq!(
-            sizes.iter().sum::<u64>(),
-            bytes,
-            "links of {key:?}: {sizes:?}"
-        );
-        assert!(
-            carriers <= 1,
-            "links of {key:?} counted more than once: {sizes:?}"
-        );
+        let mut expected = vec![0; sizes.len()];
+        expected[0] = bytes;
+        assert_eq!(sizes, expected, "links of {key:?} in pre-order");
     }
     let files = tree.nodes.iter().filter(|n| !n.is_dir).count();
     assert_eq!(

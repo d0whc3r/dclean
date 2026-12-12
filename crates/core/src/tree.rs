@@ -153,11 +153,13 @@ impl Tree {
 }
 
 /// Receives `(entries, bytes, unreadable, current folder)` during a scan, at most every
-/// `REPORT_EVERY_MS`, and once more with the totals when the walk ends.
+/// `REPORT_EVERY_MS`, and once more with the totals when the walk ends. The bytes during the walk
+/// count each hardlinked file in full; the last report counts it once.
 pub type Progress<'a> = &'a (dyn Fn(u64, u64, u64, &Path) + Sync);
 
 /// Receives `(path, disk size, rule, marker name)` of each project artifact as soon as its
-/// folder is scanned. It finds what `find_artifacts` finds in the tree.
+/// folder is scanned. It finds what `find_artifacts` finds in the tree. The size counts each
+/// hardlinked file in full; the tree counts it once after the walk.
 pub type FoundHook<'a> = &'a (dyn Fn(&Path, u64, &Rule, &str) + Sync);
 
 pub const REPORT_EVERY_MS: u64 = 100;
@@ -220,7 +222,6 @@ struct Ctx<'a> {
     /// The mount points strictly below the root, as paths below the root that the scan builds.
     /// A bind mount keeps the `dev` of its source, so only the mount table shows it.
     mounts: HashSet<PathBuf>,
-    seen_hardlinks: Mutex<HashSet<(u64, u64)>>,
     errors: AtomicU64,
     unreadable: Mutex<Vec<Unreadable>>,
     cancel: &'a AtomicBool,
@@ -338,7 +339,6 @@ pub(crate) fn scan_in(
         found,
         dev: crate::fsmeta::dev(&meta),
         mounts: mounts.below(root)?,
-        seen_hardlinks: Mutex::default(),
         errors: AtomicU64::new(0),
         unreadable: Mutex::default(),
         cancel,
@@ -347,7 +347,7 @@ pub(crate) fn scan_in(
         bytes: AtomicU64::new(0),
         throttle: Throttle::new(),
     };
-    let nodes = scan_dir(
+    let (mut nodes, links) = scan_dir(
         root,
         root.display().to_string().into(),
         &meta,
@@ -360,10 +360,12 @@ pub(crate) fn scan_in(
             "scan cancelled",
         ));
     }
-    // The last report holds the totals of the whole walk.
+    // A cancelled walk leaves folders without the sizes of their nodes, so this runs after the check.
+    count_links_once(&mut nodes, links);
+    // The last report holds the totals of the whole walk, with each hardlinked file counted once.
     progress(
         ctx.entries.load(Ordering::Relaxed),
-        ctx.bytes.load(Ordering::Relaxed),
+        nodes[0].size,
         ctx.errors.load(Ordering::Relaxed),
         root,
     );
@@ -375,14 +377,31 @@ pub(crate) fn scan_in(
     })
 }
 
-fn disk_size(meta: &fs::Metadata, ctx: &Ctx<'_>) -> u64 {
-    if let Some((key, _)) = crate::fsmeta::hard_link(meta) {
-        let first_seen = ctx.seen_hardlinks.lock().unwrap().insert(key);
-        if !first_seen {
-            return 0;
+/// A file with more than one link: its inode and its index in an arena. The scan stays on one
+/// device, so the inode alone names the file.
+type Link = (u64, u32);
+
+// 16 bytes for each link of a hardlinked file, which a scan of a package store holds by the million.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<Link>() == 16);
+
+/// Keeps the size of each hardlinked file at its first path in pre-order, sets the size of its
+/// other links to 0, and takes that size off their folders. The sort puts the links of one file
+/// together, the first path in pre-order first, so the result is the same on every scan.
+fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
+    links.sort_unstable();
+    for pair in links.windows(2) {
+        let ((first, _), (key, i)) = (pair[0], pair[1]);
+        if key != first {
+            continue;
+        }
+        let size = std::mem::take(&mut nodes[i as usize].size);
+        let mut parent = nodes[i as usize].parent;
+        while parent != NO_PARENT {
+            nodes[parent as usize].size -= size;
+            parent = nodes[parent as usize].parent;
         }
     }
-    crate::fsmeta::disk_bytes(meta)
 }
 
 /// The `Node::mtime` of `meta`, which the scan has already read: no extra syscall.
@@ -393,7 +412,9 @@ fn mtime(meta: &fs::Metadata) -> u32 {
         .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
 }
 
-/// Returns the pre-order subtree of one directory. Parent indices are local to it.
+/// Returns the pre-order subtree of one directory and its hardlinked files, in pre-order. Parent
+/// and link indices are local to it. A file with more than one link counts its full size here;
+/// [`count_links_once`] counts it once after the walk.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
 // ponytail: std::fs stats each entry; use getattrlistbulk (macOS) / statx on a dir fd if the scan is IO-call bound.
 fn scan_dir<'a>(
@@ -402,10 +423,11 @@ fn scan_dir<'a>(
     meta: &fs::Metadata,
     ctx: &Ctx<'a>,
     place: &Place<'a>,
-) -> Vec<Node> {
+) -> (Vec<Node>, Vec<Link>) {
+    let mut links = Vec::new();
     let mut nodes = vec![Node {
         name,
-        size: disk_size(meta, ctx),
+        size: crate::fsmeta::disk_bytes(meta),
         parent: NO_PARENT,
         descendants: 0,
         mtime: mtime(meta),
@@ -414,7 +436,7 @@ fn scan_dir<'a>(
     }];
     // Reading a dataless (cloud-only) folder downloads it.
     if ctx.cancel.load(Ordering::Relaxed) || crate::measure::is_dataless(meta) {
-        return nodes;
+        return (nodes, links);
     }
     let mut subdirs = Vec::new();
 
@@ -422,13 +444,13 @@ fn scan_dir<'a>(
         Ok(entries) => entries,
         Err(e) => {
             ctx.unreadable(path, ReadOp::ReadDir, &e);
-            return nodes;
+            return (nodes, links);
         }
     };
     for entry in entries {
         // A folder can hold millions of entries.
         if ctx.cancel.load(Ordering::Relaxed) {
-            return nodes;
+            return (nodes, links);
         }
         let entry = match entry {
             Ok(entry) => entry,
@@ -457,9 +479,16 @@ fn scan_dir<'a>(
             }
             continue;
         }
+        // A file on another device is a mount point of one file, a rare case. Its inode can equal
+        // an inode of the scan device, so it stays out of the list and counts in full.
+        if let Some(((dev, ino), _)) = crate::fsmeta::hard_link(&meta)
+            && dev == ctx.dev
+        {
+            links.push((ino, nodes.len() as u32));
+        }
         nodes.push(Node {
             name,
-            size: disk_size(&meta, ctx),
+            size: crate::fsmeta::disk_bytes(&meta),
             parent: 0,
             descendants: 0,
             mtime: mtime(&meta),
@@ -488,21 +517,24 @@ fn scan_dir<'a>(
             .map(|(_, n, _)| ctx.place_of(n, &siblings, is_artifact))
             .collect()
     };
-    let subtrees: Vec<Vec<Node>> = subdirs
+    let subtrees: Vec<(Vec<Node>, Vec<Link>)> = subdirs
         .into_par_iter()
         .zip(places)
         .map(|((p, n, m), place)| {
             let subtree = scan_dir(&p, n, &m, ctx, &place);
-            if let Some((rule, marker)) = ctx.artifact(&place, subtree[0].cache_tag)
+            if let Some((rule, marker)) = ctx.artifact(&place, subtree.0[0].cache_tag)
                 && !ctx.cancel.load(Ordering::Relaxed)
             {
-                (ctx.found)(&p, subtree[0].size, rule, marker);
+                (ctx.found)(&p, subtree.0[0].size, rule, marker);
             }
             subtree
         })
         .collect();
-    for subtree in subtrees {
+    // One exact allocation: a doubling Vec of links would hold up to twice the bytes it needs.
+    links.reserve_exact(subtrees.iter().map(|(_, l)| l.len()).sum());
+    for (subtree, subtree_links) in subtrees {
         let offset = nodes.len() as u32;
+        links.extend(subtree_links.into_iter().map(|(key, i)| (key, i + offset)));
         nodes.extend(subtree.into_iter().map(|mut node| {
             node.parent = match node.parent {
                 NO_PARENT => 0,
@@ -518,7 +550,7 @@ fn scan_dir<'a>(
         .filter(|n| n.parent == 0)
         .map(|n| n.size)
         .sum::<u64>();
-    nodes
+    (nodes, links)
 }
 
 #[cfg(test)]
@@ -1037,7 +1069,7 @@ mod tests {
 
     #[test]
     fn progress_reports_during_the_walk_and_not_only_at_the_end() {
-        let dir = tmp("progress");
+        let dir = tmp("progress-walk");
         fs::create_dir_all(dir.join("a")).unwrap();
         fs::write(dir.join("a/f"), b"x").unwrap();
         let reports = AtomicU64::new(0);
@@ -1121,5 +1153,112 @@ mod tests {
             .find(|&c| &*tree.nodes[c as usize].name == "z")
             .unwrap();
         assert_eq!(names(z), Vec::<String>::new());
+    }
+
+    /// A temp folder where the links of each file sit in other folders, some deep and some
+    /// shallow, so that a parallel walk reaches them in an order that changes between scans.
+    fn hardlink_farm(name: &str) -> PathBuf {
+        let dir = tmp(name);
+        let deep = |top: &str| {
+            let mut d = dir.join(top);
+            for level in 0..12 {
+                d.push(format!("level{level}"));
+            }
+            fs::create_dir_all(&d).unwrap();
+            d
+        };
+        let tops = ["a", "b", "c", "d"].map(|top| (top, deep(top)));
+        for (top, deep) in &tops {
+            for k in 0..20 {
+                let file = deep.join(format!("f{k}"));
+                fs::write(&file, vec![1u8; 4096 * (k + 1)]).unwrap();
+                for (other, _) in tops.iter().filter(|(o, _)| o != top) {
+                    fs::hard_link(&file, dir.join(other).join(format!("{top}{k}"))).unwrap();
+                }
+            }
+        }
+        dir
+    }
+
+    /// The size of each folder of `tree`, by path.
+    fn folder_sizes(tree: &Tree) -> Vec<(PathBuf, u64)> {
+        let mut sizes: Vec<_> = (0..tree.nodes.len() as u32)
+            .filter(|&i| tree.nodes[i as usize].is_dir)
+            .map(|i| (tree.path(i), tree.nodes[i as usize].size))
+            .collect();
+        sizes.sort();
+        sizes
+    }
+
+    #[test]
+    fn hardlinks_give_the_same_sizes_on_every_scan() {
+        let dir = hardlink_farm("hardlink-sizes");
+
+        let first = scan(&dir).unwrap();
+        let again: Vec<_> = (0..8).map(|_| folder_sizes(&scan(&dir).unwrap())).collect();
+        fs::remove_dir_all(&dir).unwrap();
+
+        for sizes in again {
+            assert_eq!(sizes, folder_sizes(&first));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hardlink_counts_once_at_the_first_path() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = hardlink_farm("hardlink-first");
+
+        let tree = scan(&dir).unwrap();
+        // The arena is in pre-order, so the first node of each (dev, ino) is its first path.
+        let mut seen = HashSet::new();
+        let mut wrong = Vec::new();
+        for (i, node) in tree.nodes.iter().enumerate() {
+            let meta = fs::symlink_metadata(tree.path(i as u32)).unwrap();
+            let own = crate::fsmeta::disk_bytes(&meta);
+            let expected = if node.is_dir {
+                own + tree
+                    .children(i as u32)
+                    .map(|c| tree.nodes[c as usize].size)
+                    .sum::<u64>()
+            } else if seen.insert((meta.dev(), meta.ino())) {
+                own
+            } else {
+                0
+            };
+            if node.size != expected {
+                wrong.push((tree.path(i as u32), node.size, expected));
+            }
+        }
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(seen.len(), 4 * 20);
+        assert_eq!(wrong, []);
+    }
+
+    #[test]
+    fn cancelled_scan_with_hardlinks_does_not_panic() {
+        // The first artifact sets cancel while the other projects are still in their listing, so
+        // they keep their links but not the sizes of their files.
+        let dir = tmp("hardlink-cancel");
+        let file = dir.join("f");
+        fs::write(&file, vec![1u8; 4096]).unwrap();
+        for p in 0..32 {
+            let project = dir.join(format!("p{p}"));
+            fs::create_dir_all(project.join("node_modules/x")).unwrap();
+            fs::write(project.join("package.json"), "{}").unwrap();
+            for k in 0..300 {
+                fs::hard_link(&file, project.join(format!("l{k}"))).unwrap();
+            }
+        }
+        let rules = crate::rules::builtin_rules();
+        let cancel = AtomicBool::new(false);
+
+        let result = scan_with(&dir, &cancel, &|_, _, _, _| {}, &rules, &|_, _, _, _| {
+            cancel.store(true, Ordering::Relaxed);
+        });
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
     }
 }
