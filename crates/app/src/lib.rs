@@ -47,6 +47,7 @@ mod rule_details;
 #[cfg(test)]
 mod rule_state_tests;
 mod rules;
+mod scan_cache;
 mod scan_file;
 mod scan_roots;
 #[cfg(test)]
@@ -90,6 +91,7 @@ pub use mcp_clients::{
     McpClient, McpClientFile, McpConfigFormat, McpDetectState, McpDetected, McpScope, McpWritePlan,
     dclean_binary, mcp_clients, mcp_clients_markdown, plan_mcp_client_write, write_mcp_client,
 };
+pub use scan_cache::scan_cache_dir;
 pub use scan_file::{MAX_EXPORT_BYTES, MAX_EXPORT_NODES, SCAN_FILE_FORMAT, write_private};
 pub use scan_roots::ScanRoot;
 pub use selection_export::SelectionExport;
@@ -176,8 +178,13 @@ struct State {
     tree: Option<Tree>,
     /// When the scan of `tree` ended, RFC 3339.
     scanned_at: String,
-    /// Set when `tree` comes from a scan export: then no path of `tree` is on this machine.
+    /// Set when `tree` comes from a scan export or the scan cache: then no operation acts on a
+    /// path of `tree`.
     imported: Option<ImportedScan>,
+    /// The folder of the scan cache; `None` keeps no scan, as in the unit tests.
+    scan_cache: Option<PathBuf>,
+    /// Set when the local `tree` changed since the scan cache was written.
+    tree_changed: bool,
     summary: Option<ScanSummary>,
     /// Project candidates of the last scan, largest first.
     found: Vec<Found>,
@@ -331,6 +338,7 @@ impl State {
             }
             i = n.parent;
         }
+        self.tree_changed = true;
     }
 
     /// Leaves `node` out of `list_children`, once a cleanup removed it from disk.
@@ -341,6 +349,7 @@ impl State {
         // Sorted, so `list_children` finds a node with a binary search.
         if let Err(at) = self.gone.binary_search(&node) {
             self.gone.insert(at, node);
+            self.tree_changed = true;
         }
     }
 
@@ -471,11 +480,13 @@ fn node_exists(tree: &Tree, node: u32) -> Result<(), AppError> {
 }
 
 impl App {
-    /// Loads the config from the config folder.
+    /// Loads the config from the config folder, and keeps the scans in [`scan_cache_dir`].
     pub fn load(emit: Emit) -> Result<Self, AppError> {
         let dir = config_dir();
         let config = Config::load_from(&dir)?;
-        Ok(Self::new(config, dir, emit))
+        let app = Self::new(config, dir, emit);
+        app.cache_scans_in(scan_cache_dir());
+        Ok(app)
     }
 
     pub fn new(config: Config, dir: PathBuf, emit: Emit) -> Self {
@@ -500,6 +511,8 @@ impl App {
                 tree: None,
                 scanned_at: String::new(),
                 imported: None,
+                scan_cache: None,
+                tree_changed: false,
                 summary: None,
                 found: Vec::new(),
                 evaluated: Vec::new(),
@@ -624,6 +637,12 @@ impl App {
         self.lock().app_state()
     }
 
+    /// Keeps the tree of each finished scan in `dir`, one file for each root, and shows it while
+    /// the next scan of that root runs. A cleanup writes the file again.
+    pub fn cache_scans_in(&self, dir: PathBuf) {
+        self.lock().scan_cache = Some(dir);
+    }
+
     /// Starts a scan of `root` (the first configured root when `None`) on a thread.
     /// A running scan is cancelled. Previews come as [`Event::ScanFound`] and the end as
     /// [`Event::ScanEnded`].
@@ -669,7 +688,8 @@ impl App {
         st.error = None;
         st.outcome = None;
         st.pending.clear();
-        // The old tree goes first, so two trees never sit in memory together.
+        // The old tree goes first. The scan can load the cached tree of the root, so two trees sit
+        // in memory together only up to the node cap of the scan cache.
         st.tree = None;
         st.gone.clear();
         st.imported = None;
@@ -711,6 +731,7 @@ impl App {
             .scan_work
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        self.show_cached_scan(&root, generation);
         let started = Instant::now();
         let emit = &self.0.emit;
         // The events go out under the state lock, so a scan that a newer one replaced sends
@@ -871,16 +892,10 @@ impl App {
                         st.caches = caches;
                         st.caches_measured = Some(cache_epoch);
                     }
-                    st.summary = Some(ScanSummary {
-                        total_bytes: tree.nodes[0].size,
-                        entries: tree.nodes.len() as u64,
-                        unreadable: tree.errors,
-                        unreadable_paths: tree.unreadable.clone(),
-                        cleanable_bytes: 0,
-                        candidates: 0,
-                        duration_ms: millis(started.elapsed()),
-                    });
+                    st.summary = Some(tree_summary(&tree, millis(started.elapsed())));
                     st.tree = Some(tree);
+                    st.imported = None;
+                    st.tree_changed = true;
                     st.scanned_at = rfc3339(SystemTime::now());
                     st.found = found;
                     st.worktrees = worktrees;
@@ -890,12 +905,17 @@ impl App {
                     st.update_summary();
                     snapshot = Some(snapshot_of(&st, &rules, &config, &root, projects));
                 }
-                Err(e) if e.kind() == ErrorKind::Interrupted => {
-                    st.outcome = Some(ScanOutcome::Cancelled);
-                }
                 Err(e) => {
-                    st.outcome = Some(ScanOutcome::Failed);
-                    st.error = Some(format!("{}: {e}", root.display()));
+                    if e.kind() == ErrorKind::Interrupted {
+                        st.outcome = Some(ScanOutcome::Cancelled);
+                    } else {
+                        st.outcome = Some(ScanOutcome::Failed);
+                        st.error = Some(format!("{}: {e}", root.display()));
+                    }
+                    // The cached tree shows only while the scan runs.
+                    st.tree = None;
+                    st.summary = None;
+                    st.imported = None;
                 }
             }
             let finished = st.app_state();
@@ -903,11 +923,70 @@ impl App {
             finished
         };
         drop(work);
+        self.save_scan_cache();
         // After the end: another dclean process can hold history.db for seconds.
         if let Some(snapshot) = snapshot {
             self.history_store().snapshot(&snapshot);
         }
         finished
+    }
+
+    /// Shows the tree in the scan cache of `root`, read-only, while scan `generation` runs: no
+    /// candidate and no cleanup comes from it. A missing file shows nothing; a file that cannot be
+    /// read or is malformed is logged, and the scan runs as without it.
+    fn show_cached_scan(&self, root: &Path, generation: u64) {
+        let Some(dir) = self.lock().scan_cache.clone() else {
+            return;
+        };
+        let file = scan_cache::file(&dir, root);
+        let (tree, scanned_at) = match scan_cache::load(&file, root) {
+            Ok(Some(cached)) => cached,
+            Ok(None) => return,
+            Err(why) => {
+                eprintln!("dclean: {why}; the scan runs without it");
+                return;
+            }
+        };
+        let mut st = self.lock();
+        if st.generation != generation {
+            return;
+        }
+        st.summary = Some(tree_summary(&tree, 0));
+        st.imported = Some(ImportedScan {
+            root: tree.root.display().to_string(),
+            scanned_at: scanned_at.clone(),
+            cached: true,
+        });
+        st.scanned_at = scanned_at;
+        st.tree = Some(tree);
+        st.update_summary();
+        // Under the lock, so a newer scan never gets the cached tree of this one.
+        (self.0.emit)(Event::StateUpdated(st.app_state()));
+    }
+
+    /// Writes the tree of the last local scan to the scan cache when it changed since the last
+    /// write, without the folders that a cleanup removed. Logs a failure.
+    pub(crate) fn save_scan_cache(&self) {
+        let mut st = self.lock();
+        if !std::mem::take(&mut st.tree_changed) {
+            return;
+        }
+        let st = &*st;
+        let (Some(dir), Some(tree)) = (&st.scan_cache, st.local_tree()) else {
+            return;
+        };
+        let file = scan_cache::file(dir, &tree.root);
+        // ponytail: writes under the state lock, as export_scan serializes, so two writers never
+        // share the temporary file; write a copy outside the lock if a large tree blocks the UI.
+        let text = (!scan_cache::over_cap(tree.nodes.len()))
+            .then(|| scan_file::write(tree, &st.gone, &st.scanned_at))
+            .transpose();
+        let stored = text
+            .map_err(|e| e.message)
+            .and_then(|text| scan_cache::store(&file, text.as_deref()));
+        if let Err(why) = stored {
+            eprintln!("dclean: {why}");
+        }
     }
 
     pub fn cancel_scan(&self) {
@@ -920,7 +999,7 @@ impl App {
         let text = {
             let st = self.lock();
             // ponytail: serializes under the state lock, like test_rule; move the tree into an Arc if a large export blocks other calls.
-            scan_file::write(st.tree()?, &st.scanned_at)?
+            scan_file::write(st.tree()?, &[], &st.scanned_at)?
         };
         let Some(path) = path else {
             return Ok(Some(text));
@@ -949,18 +1028,11 @@ impl App {
             st.found.clear();
             st.experiments.clear();
             st.evaluated.clear();
-            st.summary = Some(ScanSummary {
-                total_bytes: tree.nodes[0].size,
-                entries: tree.nodes.len() as u64,
-                unreadable: tree.errors,
-                unreadable_paths: tree.unreadable.clone(),
-                cleanable_bytes: 0,
-                candidates: 0,
-                duration_ms: 0,
-            });
+            st.summary = Some(tree_summary(&tree, 0));
             st.imported = Some(ImportedScan {
                 root: tree.root.display().to_string(),
                 scanned_at: scanned_at.clone(),
+                cached: false,
             });
             st.scanned_at = scanned_at;
             st.tree = Some(tree);
@@ -1737,6 +1809,19 @@ fn rules_hash(rules: &[Rule], config: &Config) -> String {
         .collect()
 }
 
+/// The summary of `tree`, with no candidate yet.
+fn tree_summary(tree: &Tree, duration_ms: u64) -> ScanSummary {
+    ScanSummary {
+        total_bytes: tree.nodes[0].size,
+        entries: tree.nodes.len() as u64,
+        unreadable: tree.errors,
+        unreadable_paths: tree.unreadable.clone(),
+        cleanable_bytes: 0,
+        candidates: 0,
+        duration_ms,
+    }
+}
+
 fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
@@ -1868,6 +1953,42 @@ pub fn rfc3339(time: SystemTime) -> String {
         rest % 3600 / 60,
         rest % 60
     )
+}
+
+/// The seconds from `time`, an RFC 3339 time in UTC as [`rfc3339`] writes it, to `now`; `None`
+/// for another text or a time after `now`.
+pub fn seconds_since(time: &str, now: SystemTime) -> Option<u64> {
+    let (date, clock) = time.strip_suffix('Z')?.split_once('T')?;
+    let numbers = |text: &str, sep| -> Option<[u64; 3]> {
+        let parts: Vec<u64> = text
+            .split(sep)
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .ok()?;
+        parts.try_into().ok()
+    };
+    let [year, month, day] = numbers(date, '-')?;
+    let [hour, minute, second] = numbers(clock, ':')?;
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    // A civil date to days: http://howardhinnant.github.io/date_algorithms.html#days_from_civil
+    let year = year - u64::from(month <= 2);
+    let (era, yoe) = (year / 400, year % 400);
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let at = days * 86_400 + hour * 3600 + minute * 60 + second;
+    now.duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .checked_sub(at)
 }
 
 /// The mount table of a clean job from `read`, the read of [`Mounts::read`] when the job starts.
@@ -2160,6 +2281,26 @@ mod tests {
         assert_eq!(rfc3339(UNIX_EPOCH), "1970-01-01T00:00:00Z");
         let t = UNIX_EPOCH + Duration::from_secs(1_709_210_096); // a leap day
         assert_eq!(rfc3339(t), "2024-02-29T12:34:56Z");
+    }
+
+    #[test]
+    fn seconds_since_reads_the_time_that_rfc3339_writes() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_796_637_600);
+        let earlier = now - Duration::from_secs(3 * 3600 + 7);
+
+        assert_eq!(seconds_since(&rfc3339(earlier), now), Some(3 * 3600 + 7));
+        assert_eq!(
+            seconds_since(&rfc3339(now + Duration::from_secs(60)), now),
+            None
+        );
+        assert_eq!(seconds_since("2026-12-07 10:00:00", now), None);
+        assert_eq!(seconds_since("2026-12-07T10:00:60Z", now), None);
+        assert_eq!(
+            seconds_since("2026-12-07T18446744073709551615:00:00Z", now),
+            None
+        );
+        assert_eq!(seconds_since("2026-12-07T10:60:00Z", now), None);
+        assert_eq!(seconds_since("2026-12-07T24:00:00Z", now), None);
     }
 
     #[test]

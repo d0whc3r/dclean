@@ -1,5 +1,6 @@
 //! User configuration: `config.toml` and the `rules.d` folder in the config directory.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -189,13 +190,31 @@ impl Default for McpConfig {
     }
 }
 
+/// The folder in the environment variable `name`, or `fallback` in `home` when it is unset or not
+/// absolute: the XDG Base Directory rule, which ignores a relative path.
+pub(crate) fn xdg_root(
+    name: &str,
+    fallback: &str,
+    home: &Path,
+    read_env: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
+    read_env(name)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(fallback))
+}
+
+/// The folder in the environment variable `var`, such as `XDG_CACHE_HOME`, or `fallback`, such as
+/// `.cache`, in the home folder when it is unset or not absolute.
+pub fn xdg_home(var: &str, fallback: &str) -> PathBuf {
+    xdg_root(var, fallback, &expand_home("~"), &|name| {
+        std::env::var_os(name)
+    })
+}
+
 /// `$XDG_CONFIG_HOME/dclean`, or `~/.config/dclean`, on macOS and Linux alike.
 pub fn config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| expand_home("~/.config"))
-        .join("dclean")
+    xdg_home("XDG_CONFIG_HOME", ".config").join("dclean")
 }
 
 impl Config {

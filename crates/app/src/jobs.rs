@@ -456,6 +456,10 @@ impl App {
         if matches!(job.action, JobAction::Uninstall | JobAction::Duplicate) {
             self.forget_trash();
         }
+        // A batch writes the scan cache when its last job ends.
+        if job.action == JobAction::Entry {
+            self.save_scan_cache();
+        }
         {
             let mut jobs = self.jobs();
             self.set_job(&mut jobs, id, |j| {

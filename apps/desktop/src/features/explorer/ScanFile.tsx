@@ -21,6 +21,25 @@ function utc(time: string): string {
   return time.replace('T', ' ').replace(/Z$/u, ' UTC')
 }
 
+const AGE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+const AGE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['day', 86_400],
+  ['hour', 3600],
+  ['minute', 60],
+]
+
+/** The age of an RFC 3339 time at `now`, as "3 hours ago". */
+function scanAge(time: string, now = Date.now()): string {
+  const seconds = Math.max(0, (now - Date.parse(time)) / 1000)
+  if (Number.isNaN(seconds)) {
+    return `at ${utc(time)}`
+  }
+  const unit = AGE_UNITS.find(([, size]) => seconds >= size)
+  return unit === undefined
+    ? 'less than a minute ago'
+    : AGE.format(-Math.floor(seconds / unit[1]), unit[0])
+}
+
 /** Export scan: first says what the file holds, then saves it. */
 export function ExportScan({ root }: { root: string }) {
   const [open, setOpen] = useState(false)
@@ -115,8 +134,25 @@ export function OpenScanExport() {
   )
 }
 
-/** The mark of an open scan export: what it recorded, and that its paths are read-only. */
+/**
+ * The mark of a tree that dclean does not act on: an open scan export, with what it recorded, or
+ * the cached last scan, with its age, while a new scan runs.
+ */
 export function ImportedNote({ imported }: { imported: ImportedScan }) {
+  if (imported.cached) {
+    return (
+      <p
+        role="status"
+        className="m-0 rounded-lg border border-info/40 bg-info/10 px-4 py-3 text-sm"
+      >
+        The last scan of <span className="measured wrap-anywhere">{imported.root}</span>,{' '}
+        <time dateTime={imported.scanned_at} title={utc(imported.scanned_at)}>
+          {scanAge(imported.scanned_at)}
+        </time>
+        . A new scan runs and replaces it when it ends. dclean cleans nothing from it.
+      </p>
+    )
+  }
   return (
     <p role="status" className="m-0 rounded-lg border border-info/40 bg-info/10 px-4 py-3 text-sm">
       Read-only scan export of <span className="measured wrap-anywhere">{imported.root}</span>,

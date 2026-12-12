@@ -39,17 +39,21 @@ pub struct AppState {
     pub error: Option<String>,
     /// How the last scan ended; null before the first scan and while a scan runs.
     pub outcome: Option<ScanOutcome>,
-    /// The scan export that the results come from; null for a scan of this machine.
+    /// The scan export or the cached scan that the results come from; null for a finished scan
+    /// of this machine.
     pub imported: Option<ImportedScan>,
 }
 
-/// A scan export that `open_scan_export` opened: read-only, with what it recorded.
+/// A tree that no operation acts on: a scan export that `open_scan_export` opened, or the last
+/// scan of the root from the scan cache, shown while a new scan of that root runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ImportedScan {
-    /// The scanned folder, as the export recorded it.
+    /// The scanned folder, as the file recorded it.
     pub root: String,
-    /// When the scan ended, RFC 3339 in UTC, as the export recorded it.
+    /// When the scan ended, RFC 3339 in UTC, as the file recorded it. The age of a cached scan.
     pub scanned_at: String,
+    /// True for the cached scan: the running scan replaces it when it ends.
+    pub cached: bool,
 }
 
 /// How a scan ended.

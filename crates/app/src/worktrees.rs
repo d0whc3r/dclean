@@ -109,6 +109,7 @@ impl App {
             st.app_state()
         };
         (self.0.emit)(Event::StateUpdated(state));
+        self.save_scan_cache();
     }
 
     /// Records one git command on the worktree `wt` in the history, by its `path`.

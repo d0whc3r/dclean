@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use dclean_core::{NO_PARENT, Node, Tree, UNREADABLE_SAMPLE, Unreadable};
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
-use serde::ser::Serializer;
+use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 
 use crate::{AppError, JSON_SCHEMA_VERSION};
@@ -43,14 +43,45 @@ struct Head {
     format: Option<String>,
 }
 
-struct NodesOut<'a>(&'a Tree);
+/// The nodes of a tree in pre-order, without the subtrees of `gone`, the sorted nodes that a
+/// cleanup removed from disk.
+struct NodesOut<'a> {
+    tree: &'a Tree,
+    gone: &'a [u32],
+}
 
 impl Serialize for NodesOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let tree = self.0;
-        s.collect_seq(
-            (0..tree.nodes.len() as u32).map(|i| NodeOut(&tree.nodes[i as usize], tree.name(i))),
-        )
+        let tree = self.tree;
+        let end = |i: u32| i + tree.nodes[i as usize].descendants;
+        // The gone nodes that no other gone node holds, and the entries that each one removes.
+        let mut cut: Vec<(u32, u32)> = Vec::new();
+        for &g in self.gone {
+            if cut.last().is_none_or(|&(c, _)| g > end(c)) {
+                cut.push((g, tree.nodes[g as usize].descendants + 1));
+            }
+        }
+        // `removed[k]` counts the entries of the first `k` cuts.
+        let mut removed = vec![0u32];
+        removed.extend(cut.iter().scan(0, |sum, &(_, n)| {
+            *sum += n;
+            Some(*sum)
+        }));
+        let mut seq = s.serialize_seq(None)?;
+        let mut i = 0u32;
+        while (i as usize) < tree.nodes.len() {
+            let at = cut.partition_point(|&(c, _)| c < i);
+            if cut.get(at).is_some_and(|&(c, _)| c == i) {
+                i = end(i) + 1;
+                continue;
+            }
+            let inside = removed[cut.partition_point(|&(c, _)| c <= end(i))] - removed[at];
+            let mut node = tree.nodes[i as usize].clone();
+            node.descendants -= inside;
+            seq.serialize_element(&NodeOut(&node, tree.name(i)))?;
+            i += 1;
+        }
+        seq.end()
     }
 }
 
@@ -67,8 +98,9 @@ impl Serialize for NodeOut<'_> {
     }
 }
 
-/// The text of the export of `tree`, which was scanned at `scanned_at` (RFC 3339).
-pub(crate) fn write(tree: &Tree, scanned_at: &str) -> Result<String, AppError> {
+/// The text of the export of `tree`, which was scanned at `scanned_at` (RFC 3339), without the
+/// subtrees of `gone`, its sorted nodes that a cleanup removed from disk.
+pub(crate) fn write(tree: &Tree, gone: &[u32], scanned_at: &str) -> Result<String, AppError> {
     Ok(serde_json::to_string(&ScanFile {
         schema_version: JSON_SCHEMA_VERSION,
         format: SCAN_FILE_FORMAT.into(),
@@ -76,7 +108,7 @@ pub(crate) fn write(tree: &Tree, scanned_at: &str) -> Result<String, AppError> {
         scanned_at: scanned_at.into(),
         unreadable: tree.errors,
         unreadable_paths: tree.unreadable.clone(),
-        nodes: NodesOut(tree),
+        nodes: NodesOut { tree, gone },
     })?)
 }
 
@@ -583,6 +615,35 @@ mod tests {
         }
         let relative = doc(serde_json::json!([["r", 0, 0, 0]])).replace("\"/r\"", "\"r\"");
         assert!(refused(&relative).contains("absolute"));
+    }
+
+    #[test]
+    fn scan_export_write_leaves_out_the_gone_subtrees() {
+        // /r/a/b/f, /r/a/g, /r/c/h in pre-order: 0 /r, 1 a, 2 b, 3 f, 4 g, 5 c, 6 h.
+        let text = doc(serde_json::json!([
+            ["/r", 0, 0, 6],
+            ["a", 0, 0, 3],
+            ["b", 0, 0, 1],
+            ["f", 0, 0],
+            ["g", 0, 0],
+            ["c", 0, 0, 1],
+            ["h", 0, 0],
+        ]));
+        let (tree, at) = read::<MAX_EXPORT_NODES>(&text, MAX_EXPORT_BYTES).unwrap();
+        let kept = |gone: &[u32]| {
+            let written = write(&tree, gone, &at).unwrap();
+            let (tree, _) = read::<MAX_EXPORT_NODES>(&written, MAX_EXPORT_BYTES).unwrap();
+            let names: Vec<String> = (0..tree.nodes.len() as u32)
+                .map(|i| tree.name(i).to_owned())
+                .collect();
+            (names, tree.nodes[0].descendants)
+        };
+
+        assert_eq!(kept(&[1, 2, 5]), (vec!["/r".to_owned()], 0));
+        assert_eq!(
+            kept(&[2]),
+            (["/r", "a", "g", "c", "h"].map(String::from).to_vec(), 4)
+        );
     }
 
     #[test]

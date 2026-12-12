@@ -153,6 +153,7 @@ impl Session {
                 let _ = events.send(Msg::App(e));
             }),
         );
+        app.cache_scans_in(dclean_app::scan_cache_dir());
         let mut model = Model::new(app.get_state().root, ascii, color);
         model.home =
             Some(dclean_core::expand_home("~").display().to_string()).filter(|h| h.len() > 1);

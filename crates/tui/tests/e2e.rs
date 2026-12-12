@@ -1,7 +1,7 @@
 //! End-to-end tests of the TUI: a real `dclean_app::App` scans a project fixture, the test
 //! presses the keys, and it reads the screen from a `TestBackend` and the files from the disk.
 //!
-//! Each test runs again in a child process of this binary, with `HOME` and `XDG_CONFIG_HOME` in
+//! Each test runs again in a child process of this binary, with `HOME` and the XDG folders in
 //! a new temporary folder, so it never reads or changes the files of the user.
 
 use std::path::{Path, PathBuf};
@@ -36,6 +36,7 @@ fn isolated(name: &str, test: fn(&Path)) {
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
         .output()
         .expect("the child test");
     let _ = fs::remove_dir_all(&home);

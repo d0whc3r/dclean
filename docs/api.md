@@ -22,6 +22,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 - [JSON documents](#json-documents)
   - [Storage reports](#storage-reports)
   - [Scan export](#scan-export)
+  - [Scan cache](#scan-cache)
 - [Exit codes](#exit-codes)
 - [Errors](#errors)
 
@@ -116,6 +117,7 @@ A `clean`, a `run_clean_command`, and a `trash`, `delete`, or `command` job upda
 - The candidate or the cache keeps the new size. It leaves `list_candidates` and `list_caches` when it is gone, empty, or smaller than the `min_size` of its rule.
 - The node of the path and each folder above it lose the freed bytes, so `list_children`, `entry_at`, and the `total_bytes` of the summary follow. A gone folder leaves `list_children`.
 - A `state_updated` event sends the new summary, before the `job_updated` event of the end.
+- The app writes the [scan cache](#scan-cache) of the root again from the new tree.
 - A failed job keeps the item with the size that the app measured, and its `error` gives the reason.
 - A path that is gone or cannot be read before the cleanup is refused as changed since the scan, and frees 0.
 - When a scan starts while the job runs, the job keeps the candidates and the tree of that scan as they are, and records only its freed bytes in the history.
@@ -172,7 +174,7 @@ Each event is one JSON object `{ type, data }`: `type` is the kind of the event,
 | `scan_progress` | `ScanProgress { phase: 'tree' \| 'matching' \| 'measuring' \| 'caches', elapsed_ms: number, entries_per_sec: number, entries: number, bytes: number, current: string, unreadable: number, candidates: number, cleanable_bytes: number, done: number, total: number }` | At most 10 times a second while the scan reads the tree (`phase: 'tree'`), and in each later phase: `matching` (the project rules and the artifact guard), `measuring` (the candidates), and `caches` (the global caches). A later phase sends one event when it starts, with `current` the scan root and `done` and `total` 0, then at most 10 times a second and once at its end, with `done` of `total` and `current` the last item: the Git repositories that the artifact guard read, the candidates measured, or the cache folders measured. The later events carry the totals of the tree. In the tree phase, `done` and `total` are 0. `elapsed_ms` counts from the start of the scan. `entries_per_sec` is the speed of the tree phase. `candidates` and `cleanable_bytes` count the previews so far. |
 | `scan_found` | `Candidate` | When the scan finds a project artifact, while the scan continues. It is a preview: its sizes are the size in the scan tree, not measured. A cleanup of it is refused until the scan ends. When the scan finishes, `list_candidates` returns the measured candidates in place of the previews. Global caches are not streamed. |
 | `scan_ended` | `AppState` | Once when a scan ends, with `outcome`: `finished` (`summary` is set), `cancelled` (no summary, no error, and no candidates), or `failed` (`error` says why). A scan that a newer scan replaced sends no event after the replacement. |
-| `state_updated` | `AppState` | When a cleanup, clean command, rule toggle, or path exclusion changes the scan summary or in-memory tree. On HTTP, also as a snapshot of the current state (see below), so `scanning` can be `true`. |
+| `state_updated` | `AppState` | When a cleanup, clean command, rule toggle, or path exclusion changes the scan summary or in-memory tree, and when a scan starts with the cached tree of its root (see [Scan cache](#scan-cache)). On HTTP, also as a snapshot of the current state (see below), so `scanning` can be `true`. |
 | `gui_command` | `GuiRequest` | When an MCP `gui_*` tool sends a request. See [MCP link](#mcp-link). |
 | `job_updated` | `Job` | When a job is queued or refused, changes its state, ends, or prints a line. The events of one job come in the order of its changes. |
 | `duplicates_progress` | `DuplicatesProgress` | During a `find_duplicates` or a `resume_duplicates`: at each phase change, at most 10 times a second within a phase, and once more with the totals at the end. |
@@ -190,8 +192,8 @@ The SSE stream sends a `state_updated` snapshot of the current state first, on e
 
 The names are the names of the Rust types; `bindings.ts` is the reference.
 
-- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null, outcome: 'finished' | 'cancelled' | 'failed' | null, imported: ImportedScan | null }`: `outcome` is null before the first scan and while a scan runs. `imported` is set while the results come from a scan export.
-- `ImportedScan { root, scanned_at }`: the scanned folder and the end of the scan (RFC 3339 in UTC), as the scan export recorded them.
+- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null, outcome: 'finished' | 'cancelled' | 'failed' | null, imported: ImportedScan | null }`: `outcome` is null before the first scan and while a scan runs. `imported` is set while the results come from a scan export, or from the cached tree of the root while a scan runs.
+- `ImportedScan { root, scanned_at, cached }`: the scanned folder and the end of the scan (RFC 3339 in UTC), as the file recorded them. `cached` is true for the cached tree of the [scan cache](#scan-cache), and `scanned_at` gives its age; it is false for a scan export.
 - `ScanSummary { total_bytes, entries, unreadable, unreadable_paths: Unreadable[], cleanable_bytes, candidates, duration_ms }`. `unreadable` counts the entries that the scan could not read; when it is above 0, the totals are incomplete and lower than the real use. `unreadable_paths` holds the first 50 of them.
 - `Unreadable { path, operation: 'read_dir' | 'metadata' | 'read', reason: 'denied' | 'missing' | 'error' }`. `read_dir` is a folder that could not be listed, `metadata` an entry whose size and type could not be read, and `read` a file whose content `find_duplicates` could not read. `denied` is a permission error, and `missing` an entry that went away during the scan. dclean never raises its privileges: the UI and `dclean scan` tell the user to give Full Disk Access on macOS or read permission on Linux.
 - `TreeEntry { node, name, size, is_dir, descendants, cleanable_bytes, ecosystem: string | null, files, newest_mtime: number | null }`. `files` counts the files in the subtree of the entry (1 for a file; a folder does not count). `newest_mtime` is the newest modification time in the subtree, in Unix seconds; an entry with mtime 0 (unknown, or at or before 1970) does not count, so it is null when no entry has a known time. Both come from the scan tree, also of an opened scan export, with no read of the disk.
@@ -329,6 +331,15 @@ A scan export is one completed scan as one JSON object, for a later look or for 
 - `nodes` is the tree in pre-order. A file is `[name, size, mtime]`, and a folder is `[name, size, mtime, descendants]`: the next `descendants` entries are its subtree. The first entry is the folder `root`, with `root` as its name; every other name is one file or folder name, without `/`. `size` is the disk usage in bytes, a folder with all of its subtree, each hard-linked file once. `mtime` is the modification time of the entry itself, in Unix seconds: 0 when it is unknown or before 1970, and 4294967295 when it is after 2106.
 
 The export holds the full path of `root`, the name, size, and modification time of every folder and file in it, and the unreadable paths. It holds no file content, rule, or candidate. `open_scan_export` refuses a text over 256 MiB (`MAX_EXPORT_BYTES`) or with more than 8,000,000 entries (`MAX_EXPORT_NODES`), both in `crates/app/src/scan_file.rs`. It also refuses a text without `"format": "dclean-scan"`, a `schema_version` other than 1, and a tree that does not hold together, such as a subtree that does not fit in its folder or a name with `/`.
+
+### Scan cache
+
+The scan cache keeps the tree of the last finished scan of each root, so the next scan of that root shows it at once. The desktop app, `dclean web`, and `dclean tui` use it; `dclean scan` and `dclean mcp` do not. The file is `$XDG_CACHE_HOME/dclean/scans/<SHA-256 of the root path>.json`, or `~/.cache/dclean/scans/...` when `XDG_CACHE_HOME` is unset or not an absolute path, in the [scan export](#scan-export) format, with mode 0600. Each finished scan writes it again, and so does the end of a cleanup that changed the tree: a `clean`, a `run_clean_command`, the last job of a `start_jobs` batch, an `entry` job, and a worktree removal. The file leaves out the folders that a cleanup removed.
+
+- When a scan starts and the root has a cache file, the scan sends `state_updated` with the cached tree before it reads the disk: `scanning: true`, the `summary` of the cached tree, and `imported` with `cached: true` and the `scanned_at` of the file. `list_children`, `node_path`, and `entry_at` read the cached tree.
+- No candidate, cleanup, reveal, or job comes from the tree with `cached: true`: `list_candidates` gives the previews of the running scan, and a clean of a candidate is refused while a scan runs. An `entry` job acts only on an entry that `list_folder` or the `list_children` of a local scan listed, after it checks its `dev` and `ino` again, so the cached tree gives it no entry.
+- The end of the scan replaces the cached tree. A cancelled or failed scan drops it, as it drops the results of the scan.
+- A missing file shows nothing. A file that is not a regular file, such as a symlink, cannot be read, is malformed, holds another root, or has more than 2,000,000 entries (`MAX_NODES` in `crates/app/src/scan_cache.rs`) is logged on stderr with its path and the reason, and the scan runs without it. The app writes no file for a tree above that cap and removes the old one, because a scan of a cached root holds two trees in memory.
 
 ## Exit codes
 

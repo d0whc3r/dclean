@@ -15,7 +15,8 @@ import { IncompleteScan, Summary } from './Summary'
 export function Overview() {
   const { state, candidates, caches, disk, trash, session, alerts, experiments } = useOverview()
 
-  if (state?.summary == null) {
+  // While a scan runs, the summary is the one of the cached tree, which has no candidate.
+  if (state?.summary == null || state.scanning) {
     return <NoScan candidates={candidates} />
   }
   if (candidates === undefined || caches === undefined) {

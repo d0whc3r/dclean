@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
-use crate::config::{Config, RulesConfig};
+use crate::config::{Config, RulesConfig, xdg_root};
 use crate::tree::{NO_PARENT, Tree};
 
 #[derive(
@@ -322,18 +322,6 @@ const XDG_ROOTS: [(&str, &str); 5] = [
     ("LOCALAPPDATA", "AppData/Local"),
     ("APPDATA", "AppData/Roaming"),
 ];
-
-fn xdg_root(
-    name: &str,
-    fallback: &str,
-    home: &Path,
-    read_env: &impl Fn(&str) -> Option<OsString>,
-) -> PathBuf {
-    read_env(name)
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(fallback))
-}
 
 fn global_rule_path(
     path: &str,

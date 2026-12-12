@@ -24,7 +24,8 @@ export function Cleanup() {
   const candidates = useQuery({ ...candidatesQuery, throwOnError: throwWhenEmpty }).data
   const local = state?.imported === null
 
-  if (state?.summary == null) {
+  // While a scan runs, the summary is the one of the cached tree, which has no candidate.
+  if (state?.summary == null || state.scanning) {
     return <NoScan candidates={candidates} />
   }
   if (candidates === undefined) {

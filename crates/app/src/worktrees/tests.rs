@@ -132,3 +132,17 @@ fn worktree_clean_keeps_the_branch_unless_asked_and_refuses_an_unknown_path() {
         Some("not a worktree of the last scan")
     );
 }
+
+#[test]
+fn scan_cache_is_written_again_after_a_worktree_removal() {
+    let (dir, app) = repo("cache");
+    app.cache_scans_in(dir.join("cache"));
+    let results = app.clean_worktrees(&[dir.join("done").display().to_string()], false);
+    let cached = crate::scan_cache::load(&crate::scan_cache::file(&dir.join("cache"), &dir), &dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(results[0].ok, "{results:?}");
+    let (tree, _) = cached.unwrap().expect("the removal writes the cache");
+    let top: Vec<&str> = tree.children(0).map(|i| tree.name(i)).collect();
+    assert!(!top.contains(&"done") && top.contains(&"wip"), "{top:?}");
+}

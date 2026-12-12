@@ -90,6 +90,7 @@ pub fn run(
                 let _ = sender.send(event);
             }),
         );
+        app.cache_scans_in(dclean_app::scan_cache_dir());
         // ponytail: Ctrl-C ends the process without the drop, so the socket file stays; the next start removes it.
         let _link = app.serve_gui_link().unwrap_or_else(|e| {
             eprintln!(

@@ -58,6 +58,20 @@ fn plural(n: usize, word: &str) -> String {
     }
 }
 
+/// "the last scan, 3 hours ago": the age of the cached tree that the app shows while the scan
+/// runs.
+fn cached_note(m: &Model) -> Option<String> {
+    let at = m.cached_at.as_deref()?;
+    let age = match dclean_app::seconds_since(at, std::time::SystemTime::now()) {
+        Some(s) if s < 60 => "less than a minute ago".to_owned(),
+        Some(s) if s < 3600 => format!("{} ago", plural((s / 60) as usize, "minute")),
+        Some(s) if s < 86_400 => format!("{} ago", plural((s / 3600) as usize, "hour")),
+        Some(s) => format!("{} ago", plural((s / 86_400) as usize, "day")),
+        None => format!("at {}", clean_line(at)),
+    };
+    Some(format!("the last scan, {age}"))
+}
+
 fn items(n: usize) -> String {
     plural(n, "item")
 }
@@ -555,12 +569,20 @@ fn overview(m: &Model) -> Text<'static> {
     } else if m.summary.is_none() {
         lines.push(Line::from("No scan yet. Press r to scan."));
     }
+    if let Some(note) = cached_note(m) {
+        lines.push(Line::from(format!("Showing:     {note}, until this scan ends")).yellow());
+    }
     if let Some(s) = &m.summary {
+        // A cached tree has no scan time.
+        let took = if m.cached_at.is_some() {
+            String::new()
+        } else {
+            format!(" ({:.1} s)", s.duration_ms as f64 / 1000.0)
+        };
         lines.push(Line::from(format!(
-            "Scanned:     {} in {} entries ({:.1} s), {} unreadable",
+            "Scanned:     {} in {} entries{took}, {} unreadable",
             format_size(s.total_bytes),
             s.entries,
-            s.duration_ms as f64 / 1000.0,
             s.unreadable
         )));
         lines.push(Line::from(format!(
@@ -696,7 +718,11 @@ fn render_list(frame: &mut Frame, m: &mut Model, area: Rect) {
                         cells
                     })
                     .collect();
-                let title = format!(" {} ", m.path(&crumbs.join("/").replacen("//", "/", 1)));
+                let path = m.path(&crumbs.join("/").replacen("//", "/", 1));
+                let title = match cached_note(m) {
+                    Some(note) => format!(" {path}: {note} "),
+                    None => format!(" {path} "),
+                };
                 let mut widths = vec![
                     Constraint::Length(10),
                     Constraint::Length(17),
@@ -2538,6 +2564,57 @@ mod tests {
             screen.contains("reading the global caches 3 of 8, 4.2 s"),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn a_cached_scan_shows_its_age_until_the_scan_ends() {
+        let mut m = scanned();
+        m.update(Action::Rescan);
+        let three_hours = std::time::Duration::from_secs(3 * 3600 + 10);
+        let at = dclean_app::rfc3339(std::time::SystemTime::now() - three_hours);
+        let state = |scanning, imported| dclean_app::AppState {
+            root: "/home/u".into(),
+            scanning,
+            summary: m.summary.clone(),
+            error: None,
+            outcome: None,
+            imported,
+        };
+        let cached = state(
+            true,
+            Some(dclean_app::ImportedScan {
+                root: "/home/u".into(),
+                scanned_at: at,
+                cached: true,
+            }),
+        );
+        let finished = state(false, None);
+        let opened = m.update(Action::App(dclean_app::Event::StateUpdated(cached)));
+        let overview = draw(&mut m, 80, 24);
+        m.update(Action::Tab(Tab::Explorer));
+        let explorer = draw(&mut m, 80, 24);
+        m.update(Action::App(dclean_app::Event::ScanEnded(finished)));
+        m.update(Action::Tab(Tab::Overview));
+        let after = draw(&mut m, 80, 24);
+
+        assert!(
+            opened.contains(&Effect::Load(Load::Children(0))),
+            "{opened:?}"
+        );
+        assert!(
+            overview.contains("Showing:     the last scan, 3 hours ago, until this scan ends"),
+            "{overview}"
+        );
+        assert!(
+            explorer.contains("/home/u: the last scan, 3 hours ago"),
+            "{explorer}"
+        );
+        assert!(
+            overview.contains("120000 entries, 3 unreadable"),
+            "{overview}"
+        );
+        assert!(after.contains("120000 entries (1.5 s)"), "{after}");
+        assert!(!after.contains("the last scan"), "{after}");
     }
 
     #[test]

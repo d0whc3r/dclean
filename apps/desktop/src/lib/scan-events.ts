@@ -103,6 +103,10 @@ export function useScanEvents(): ScanProgress | null {
     if (!wasScanning.current && scanning) {
       // The candidates of the last scan are gone: read the previews of this one.
       void queryClient.invalidateQueries({ queryKey: ['candidates'] })
+      // The tree of the last scan is gone too: read the cached tree of this one, if any.
+      for (const queryKey of [['children'], ['path'], ['entry-at']]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
     }
     wasScanning.current = scanning
   }, [scanning, queryClient])

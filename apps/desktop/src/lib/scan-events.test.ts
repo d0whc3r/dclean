@@ -29,6 +29,7 @@ const api = vi.hoisted(() => {
     onScanFound: on('scan_found'),
     onScanEnded: on('scan_ended'),
     onStateUpdated: on('state_updated'),
+    listChildren: vi.fn(() => Promise.resolve([])),
   }
 })
 vi.mock('@dclean/api', () => ({ api }))
@@ -97,6 +98,12 @@ function Probe() {
   )
 }
 
+/** A folder of the Explorer, which reads the children of the root. */
+function Folder() {
+  useQuery({ queryKey: ['children', 0], queryFn: () => api.listChildren() })
+  return null
+}
+
 async function render(state: AppState): Promise<QueryClient> {
   const client = new QueryClient()
   client.setQueryData(stateQuery.queryKey, state)
@@ -105,7 +112,9 @@ async function render(state: AppState): Promise<QueryClient> {
   document.body.append(host)
   // The first read of the progress ends before the first event.
   await act(async () => {
-    createRoot(host).render(createElement(QueryClientProvider, { client }, createElement(Probe)))
+    createRoot(host).render(
+      createElement(QueryClientProvider, { client }, createElement(Probe), createElement(Folder)),
+    )
     await tick()
   })
   return client
@@ -126,6 +135,7 @@ afterEach(() => {
   bus.clear()
   api.cancelScan.mockClear()
   api.startScan.mockClear()
+  api.listChildren.mockClear()
 })
 
 /**
@@ -219,5 +229,22 @@ describe('a state_updated snapshot', () => {
     await send('state_updated', appState({ outcome: 'finished' }))
 
     expect(client.getQueryState(['candidates'])?.isInvalidated).toBe(false)
+  })
+})
+
+describe('the start of a scan', () => {
+  it('refetches the folders when a scan starts', async () => {
+    await render(appState({ outcome: 'finished' }))
+    expect(api.listChildren).toHaveBeenCalledOnce()
+
+    await send(
+      'state_updated',
+      appState({
+        scanning: true,
+        imported: { root: '/home/u', scanned_at: '2026-12-07T10:00:00Z', cached: true },
+      }),
+    )
+
+    expect(api.listChildren).toHaveBeenCalledTimes(2)
   })
 })

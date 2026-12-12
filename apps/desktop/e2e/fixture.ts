@@ -190,6 +190,7 @@ function envOf(ws: Workspace): NodeJS.ProcessEnv {
     HOME: join(ws.root, 'home'),
     XDG_CONFIG_HOME: join(ws.root, 'config'),
     XDG_DATA_HOME: join(ws.root, 'home/.local/share'),
+    XDG_CACHE_HOME: join(ws.root, 'cache'),
   }
 }
 

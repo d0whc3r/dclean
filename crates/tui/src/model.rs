@@ -381,6 +381,8 @@ pub struct Model {
     /// How the last scan ended.
     pub outcome: Option<ScanOutcome>,
     pub summary: Option<ScanSummary>,
+    /// The `scanned_at` of the cached tree that the app shows while the scan runs.
+    pub cached_at: Option<String>,
     pub scan_error: Option<String>,
     pub disk: Option<DiskUsage>,
     /// `None` until the Trash is measured.
@@ -468,6 +470,7 @@ impl Model {
             previews: Vec::new(),
             outcome: None,
             summary: None,
+            cached_at: None,
             scan_error: None,
             disk: None,
             trash: None,
@@ -1615,6 +1618,7 @@ impl Model {
                 Vec::new()
             }
             Event::ScanEnded(state) => {
+                self.cached_at = None;
                 self.scanning = state.scanning;
                 self.root = state.root;
                 self.summary = state.summary;
@@ -1651,10 +1655,21 @@ impl Model {
                 effects
             }
             Event::StateUpdated(state) => {
+                self.cached_at = state.imported.filter(|i| i.cached).map(|i| i.scanned_at);
                 self.scanning = state.scanning;
                 self.root = state.root;
                 self.summary = state.summary;
                 self.scan_error = state.error;
+                if self.cached_at.is_some() {
+                    // The cached tree of the root: the explorer opens it at the top.
+                    let size = self.summary.as_ref().map_or(0, |s| s.total_bytes);
+                    self.crumbs = vec![Crumb {
+                        node: 0,
+                        name: self.root.clone(),
+                        size,
+                    }];
+                    return self.open_top();
+                }
                 if let (Some(root), Some(s)) = (self.crumbs.first_mut(), &self.summary)
                     && root.node == 0
                 {

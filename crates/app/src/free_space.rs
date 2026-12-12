@@ -195,8 +195,8 @@ impl App {
         })
     }
 
-    /// Ends one cleanup of `batch`. After the last one, it measures each volume again and writes
-    /// its `clean_space` row. A batch that recorded no event writes none.
+    /// Ends one cleanup of `batch`. After the last one, it writes the scan cache, measures each
+    /// volume again, and writes its `clean_space` row. A batch that recorded no event writes none.
     pub(crate) fn end_batch_item(&self, batch: &Batch) {
         let run = {
             let mut st = batch.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -206,6 +206,7 @@ impl App {
             }
             st.run
         };
+        self.save_scan_cache();
         let Some(run) = run else { return };
         for (mount, free_before) in &batch.before {
             // The cleaned folders can be gone, so the mount point names the volume now.

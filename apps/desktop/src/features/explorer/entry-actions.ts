@@ -35,7 +35,7 @@ export interface EntryAction {
   primary?: true
 }
 
-export const READ_ONLY = 'A scan export is read-only: its paths are not on this machine'
+export const READ_ONLY = 'A scan export, or the last scan while a new scan runs, is read-only'
 
 function plural(n: number, noun: string): string {
   return `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`

@@ -245,7 +245,10 @@ export type AppState = {
 	error?: string | null,
 	/**  How the last scan ended; null before the first scan and while a scan runs. */
 	outcome?: ScanOutcome | null,
-	/**  The scan export that the results come from; null for a scan of this machine. */
+	/**
+	 *  The scan export or the cached scan that the results come from; null for a finished scan
+	 *  of this machine.
+	 */
 	imported?: ImportedScan | null,
 };
 
@@ -785,12 +788,17 @@ export type HomePath = {
 	portable: string,
 };
 
-/**  A scan export that `open_scan_export` opened: read-only, with what it recorded. */
+/**
+ *  A tree that no operation acts on: a scan export that `open_scan_export` opened, or the last
+ *  scan of the root from the scan cache, shown while a new scan of that root runs.
+ */
 export type ImportedScan = {
-	/**  The scanned folder, as the export recorded it. */
+	/**  The scanned folder, as the file recorded it. */
 	root: string,
-	/**  When the scan ended, RFC 3339 in UTC, as the export recorded it. */
+	/**  When the scan ended, RFC 3339 in UTC, as the file recorded it. The age of a cached scan. */
 	scanned_at: string,
+	/**  True for the cached scan: the running scan replaces it when it ends. */
+	cached: boolean,
 };
 
 export type InstalledApp = {

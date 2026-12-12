@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { GUARDED_TITLE } from '@/features/cleanup/grouping'
 
+import { READ_ONLY } from './entry-actions'
 import {
   ROOT,
   act$,
@@ -141,7 +142,11 @@ describe('the selection of Explorer rows', () => {
 
 describe('the Explorer of a scan export', () => {
   it('turns every action off', async () => {
-    const { host } = await renderExplorer({ root: ROOT, scanned_at: '2026-12-07T10:00:00Z' })
+    const { host } = await renderExplorer({
+      root: ROOT,
+      scanned_at: '2026-12-07T10:00:00Z',
+      cached: false,
+    })
 
     expect(table(host).querySelectorAll('[role="checkbox"]')).toHaveLength(0)
 
@@ -155,6 +160,6 @@ describe('the Explorer of a scan export', () => {
 
     const panel = host.querySelector('[role="region"][aria-label="Selected entry"]')
     expect(panel?.querySelectorAll('button')).toHaveLength(0)
-    expect(panel?.textContent).toContain('A scan export is read-only')
+    expect(panel?.textContent).toContain(READ_ONLY)
   })
 })

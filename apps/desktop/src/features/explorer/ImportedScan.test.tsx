@@ -147,6 +147,7 @@ function links(host: HTMLElement): string[] {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   document.body.replaceChildren()
   vi.clearAllMocks()
 })
@@ -160,7 +161,7 @@ describe('Explorer of a scan export', () => {
   })
 
   it('marks the export and has no action for a path, also for one that exists here', async () => {
-    const host = await render({ root: ROOT, scanned_at: '2026-12-07T10:00:00Z' })
+    const host = await render({ root: ROOT, scanned_at: '2026-12-07T10:00:00Z', cached: false })
     // Wait for the cache list, so a missing link is not only a list that is still loading.
     await vi.waitFor(() => expect(api.listCaches).toHaveBeenCalled())
     await act(async () => {
@@ -174,6 +175,15 @@ describe('Explorer of a scan export', () => {
     )
     expect(buttons(host)).not.toContain('New rule from this folder')
     expect(host.textContent).toContain('src')
+  })
+
+  it('shows the age of the cached scan', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-07T13:00:10Z'), toFake: ['Date'] })
+    const host = await render({ root: ROOT, scanned_at: '2026-12-07T10:00:00Z', cached: true })
+    const note = [...host.querySelectorAll('[role="status"]')].map((n) => n.textContent).join()
+    expect(note).toContain(`The last scan of ${ROOT}, 3 hours ago.`)
+    expect(note).not.toContain('export')
+    expect(buttons(host)).not.toContain('New rule from this folder')
   })
 
   it('says that the export holds the full paths before it saves the file', async () => {

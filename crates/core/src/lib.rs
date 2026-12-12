@@ -46,7 +46,7 @@ pub use clean::{
 };
 pub use config::{
     AlertRule, AlertScope, Config, McpConfig, Method, RulesConfig, ScanConfig, UpdateConfig,
-    config_dir, init as init_config,
+    config_dir, init as init_config, xdg_home,
 };
 pub use containers::{
     ContainerEngine, EngineClis, EngineState, StorageCategory, StorageKind, engine_candidates,
