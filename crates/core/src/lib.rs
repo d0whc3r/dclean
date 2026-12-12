@@ -69,13 +69,13 @@ pub use project::{GroupSource, ProjectGroup};
 pub use protect::deny_reason;
 use rules::load_rules;
 pub use rules::{
-    Disposition, GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule, all_rules,
-    sourced_rules,
+    CACHEDIR_TAG_RULE, Disposition, GLOB_CHARS, Rule, RuleFile, RuleOrigin, Safety, SourcedRule,
+    all_rules, sourced_rules,
 };
 pub use trash::{TrashDir, TrashStatus, empty_trash, trash_dirs, trash_status};
 pub use tree::{
-    NO_PARENT, Node, ReadOp, Throttle, Tree, UNREADABLE_SAMPLE, Unreadable, UnreadableReason, scan,
-    scan_with,
+    Graft, NO_PARENT, Node, ReadOp, Throttle, Tree, UNREADABLE_SAMPLE, Unreadable,
+    UnreadableReason, scan, scan_with_graft,
 };
 pub use user_rules::{
     approve_rule, check_save, delete_rule, parse_rules, proposed_file, read_rules, rule_toml,

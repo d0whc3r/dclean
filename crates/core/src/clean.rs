@@ -105,12 +105,16 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// The candidate at `path`, or `None` when it is gone, smaller than `min_size`, or
-    /// newer than `min_age_days` of the rule. The age counts from the newest mtime of the
-    /// folder and of `marker`.
+    /// The candidate at `path`, or `None` when it or its `marker` is gone, or when it is smaller
+    /// than `min_size` or newer than `min_age_days` of the rule. The age counts from the newest
+    /// mtime of the folder and of `marker`.
     // ponytail: the age reads two mtimes, not the newest file of the project as kondo does; walk the project if this proposes active projects.
     pub fn new(path: PathBuf, size: u64, rule: &Rule, marker: Option<&Path>) -> Option<Self> {
         let meta = std::fs::symlink_metadata(&path).ok()?;
+        // A tree from an earlier walk, such as a graft, can name a marker that is gone since.
+        if marker.is_some_and(|m| std::fs::symlink_metadata(m).is_err()) {
+            return None;
+        }
         if !rule.keeps(size) {
             return None;
         }
@@ -515,6 +519,23 @@ mod tests {
             .into_iter()
             .find(|r| r.id == id)
             .unwrap()
+    }
+
+    #[test]
+    fn candidate_is_dropped_when_its_marker_is_gone() {
+        let dir = std::env::temp_dir().join(format!("dclean-marker-gone-{}", std::process::id()));
+        fs::create_dir_all(dir.join("app/node_modules")).unwrap();
+        fs::write(dir.join("app/package.json"), "{}").unwrap();
+        let mut node = rule("node");
+        node.min_size = 0;
+        let (path, marker) = (dir.join("app/node_modules"), dir.join("app/package.json"));
+        let kept = Candidate::new(path.clone(), 0, &node, Some(&marker)).is_some();
+        fs::remove_file(&marker).unwrap();
+
+        let dropped = Candidate::new(path, 0, &node, Some(&marker)).is_none();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(kept && dropped);
     }
 
     #[test]

@@ -304,6 +304,17 @@ fn free_after_span(m: &Model, room: usize) -> Option<Span<'static>> {
     Some(Span::from(text).bold())
 }
 
+/// The folder that the last scan copied from the scan before it, and the age of that part.
+fn grafted_note(m: &Model) -> Option<String> {
+    let grafted = m.grafted.as_ref()?;
+    let minutes = dclean_app::seconds_since(&grafted.scanned_at, std::time::SystemTime::now())
+        .map_or(0, |seconds| seconds / 60);
+    Some(format!(
+        " {} from the scan of {minutes} min ago ",
+        clean_line(&grafted.path)
+    ))
+}
+
 fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
     let left = if let Some(msg) = &m.message {
         Line::from(format!(" ! {}", clean_line(msg)))
@@ -341,7 +352,11 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
             Tab::Mcp => "e server  t Trash moves  g GUI link  1-9 tab  ? help  q quit",
             Tab::Worktrees => "P check PRs (gh)  j/k move  Enter details  / filter  ? help",
         };
-        Line::from(format!(" {keys}")).dim()
+        let keys = Span::from(format!(" {keys}")).dim();
+        match grafted_note(m) {
+            Some(note) => Line::from(vec![Span::from(note).cyan(), keys]),
+            None => Line::from(keys),
+        }
     };
     let room = usize::from(area.width).saturating_sub(left.width());
     if let Some(disk) = free_after_span(m, room).or_else(|| disk_status_span(m, room)) {
@@ -2579,6 +2594,7 @@ mod tests {
             error: None,
             outcome: None,
             imported,
+            grafted: None,
         };
         let cached = state(
             true,
@@ -2618,6 +2634,23 @@ mod tests {
     }
 
     #[test]
+    fn footer_shows_the_age_of_the_grafted_folder() {
+        let mut m = scanned();
+        let three_min_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(180);
+        m.grafted = Some(dclean_app::Grafted {
+            path: "/home/u/code/web".into(),
+            scanned_at: dclean_app::rfc3339(three_min_ago),
+        });
+
+        let screen = draw(&mut m, 120, 24);
+
+        assert!(
+            screen.contains("/home/u/code/web from the scan of 3 min ago"),
+            "{screen}"
+        );
+    }
+
+    #[test]
     fn scan_stream_ended_cancelled_shows_cancelled() {
         let mut m = Model::new("/home/u".into(), true, false);
         m.update(Action::Rescan);
@@ -2632,6 +2665,7 @@ mod tests {
                 error: None,
                 outcome: Some(ScanOutcome::Cancelled),
                 imported: None,
+                grafted: None,
             },
         )));
         let cancelled = draw(&mut m, 80, 24);
@@ -2643,6 +2677,7 @@ mod tests {
                 error: Some("/home/u: gone".into()),
                 outcome: Some(ScanOutcome::Failed),
                 imported: None,
+                grafted: None,
             },
         )));
         let failed = draw(&mut m, 80, 24);

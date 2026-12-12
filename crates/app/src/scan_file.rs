@@ -241,6 +241,7 @@ pub(crate) fn read<const MAX: usize>(
         names,
         errors: file.unreadable,
         unreadable,
+        links: Vec::new(),
     };
     link(&mut tree)
         .map_err(|why| AppError::new(format!("this scan export is malformed: {why}")))?;

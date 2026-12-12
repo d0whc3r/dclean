@@ -36,7 +36,7 @@ export function Explorer() {
       void navigate({ search: { node: target }, replace: true })
     }
   }, [target, navigate])
-  const { summary, imported, children, crumbs, path: folder, pathOf } = useFolder(node)
+  const { summary, imported, grafted, children, crumbs, path: folder, pathOf } = useFolder(node)
   const [artifactsOnly, setArtifactsOnly] = useState(false)
   const [mode, setMode] = useState<TreemapMode>({ area: 'size', color: 'eco' })
   const [depth, setDepth] = useState(2)
@@ -71,6 +71,7 @@ export function Explorer() {
         crumbs={crumbs}
         folder={folder}
         imported={imported ?? null}
+        grafted={grafted}
         artifactsOnly={artifactsOnly}
         onArtifactsOnly={setArtifactsOnly}
         mode={mode}

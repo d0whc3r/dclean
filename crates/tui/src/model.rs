@@ -383,6 +383,8 @@ pub struct Model {
     pub summary: Option<ScanSummary>,
     /// The `scanned_at` of the cached tree that the app shows while the scan runs.
     pub cached_at: Option<String>,
+    /// The folder that the last scan copied from the scan before it.
+    pub grafted: Option<dclean_app::Grafted>,
     pub scan_error: Option<String>,
     pub disk: Option<DiskUsage>,
     /// `None` until the Trash is measured.
@@ -471,6 +473,7 @@ impl Model {
             outcome: None,
             summary: None,
             cached_at: None,
+            grafted: None,
             scan_error: None,
             disk: None,
             trash: None,
@@ -1622,6 +1625,7 @@ impl Model {
                 self.scanning = state.scanning;
                 self.root = state.root;
                 self.summary = state.summary;
+                self.grafted = state.grafted;
                 self.scan_error = state.error;
                 self.outcome = state.outcome;
                 self.progress = None;
@@ -1659,6 +1663,7 @@ impl Model {
                 self.scanning = state.scanning;
                 self.root = state.root;
                 self.summary = state.summary;
+                self.grafted = state.grafted;
                 self.scan_error = state.error;
                 if self.cached_at.is_some() {
                     // The cached tree of the root: the explorer opens it at the top.
@@ -2207,6 +2212,7 @@ pub(crate) mod tests {
             error: None,
             outcome: Some(ScanOutcome::Finished),
             imported: None,
+            grafted: None,
         })));
         m.update(Action::Loaded(Loaded::Candidates(vec![
             candidate("/home/u/code/web/node_modules", "Node.js", 2 << 30, None),
@@ -2420,6 +2426,7 @@ pub(crate) mod tests {
             error: None,
             outcome: Some(ScanOutcome::Finished),
             imported: None,
+            grafted: None,
         })))
     }
 
@@ -2716,6 +2723,7 @@ pub(crate) mod tests {
             error: None,
             outcome: Some(ScanOutcome::Finished),
             imported: None,
+            grafted: None,
         })));
 
         assert!(effects.is_empty());
@@ -2971,6 +2979,7 @@ pub(crate) mod tests {
             error: None,
             outcome: Some(ScanOutcome::Failed),
             imported: None,
+            grafted: None,
         }))
     }
 

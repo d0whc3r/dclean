@@ -1,6 +1,7 @@
 import type {
   AppState,
   Candidate,
+  Grafted,
   ImportedScan,
   InstalledApp,
   Job,
@@ -112,7 +113,7 @@ export const CANDIDATES: Candidate[] = [
   }),
 ]
 
-function state(imported: ImportedScan | null): AppState {
+function state(imported: ImportedScan | null, grafted: Grafted | null = null): AppState {
   return {
     root: ROOT,
     scanning: false,
@@ -128,6 +129,7 @@ function state(imported: ImportedScan | null): AppState {
     error: null,
     outcome: 'finished',
     imported,
+    grafted,
   }
 }
 
@@ -218,16 +220,21 @@ function jobs(body: Record<string, unknown>, failed: readonly string[]): Job[] {
 
 /**
  * The Explorer of the scan root, in a router that also has the sections its actions open. A job
- * of a path of `failed` is not queued. `at` opens another URL, such as a link with a path, and
- * `answers` adds or replaces the answers of the API; the caller then waits for what it needs.
+ * of a path of `failed` is not queued. `at` opens another URL, such as a link with a path,
+ * `answers` adds or replaces the answers of the API, and `grafted` is the folder that the scan
+ * copied; the caller then waits for what it needs.
  */
 export async function renderExplorer(
   imported: ImportedScan | null = null,
   failed: readonly string[] = [],
-  { at, answers = {} }: { at?: string; answers?: Record<string, Answer> } = {},
+  {
+    at,
+    answers = {},
+    grafted = null,
+  }: { at?: string; answers?: Record<string, Answer>; grafted?: Grafted | null } = {},
 ) {
   const calls = stubApi({
-    get_state: fixed(state(imported)),
+    get_state: fixed(state(imported, grafted)),
     list_children: fixed(CHILDREN),
     node_path: fixed([{ node: 0, name: ROOT }]),
     list_candidates: fixed(imported === null ? CANDIDATES : []),
@@ -267,7 +274,7 @@ export async function renderExplorer(
     history: createMemoryHistory({ initialEntries: [at ?? '/explorer'] }),
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(stateQuery.queryKey, state(imported))
+  client.setQueryData(stateQuery.queryKey, state(imported, grafted))
   const host = document.createElement('div')
   document.body.append(host)
   await act(async () => {

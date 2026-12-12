@@ -1,19 +1,22 @@
-import type { ImportedScan, PathCrumb } from '@dclean/api'
+import type { Grafted, ImportedScan, PathCrumb } from '@dclean/api'
 
 import { NoScan } from '@/features/shell/NoScan'
 
-import { Crumbs, ExplorerOptions, FolderHistoryButtons, FolderRule } from './ExplorerParts'
+import { Crumbs } from './Crumbs'
+import { ExplorerOptions, FolderHistoryButtons, FolderRule } from './ExplorerParts'
 import { ExportScan, ImportedNote, OpenScanExport } from './ScanFile'
 import type { TreemapMode } from './treemap-mode'
 
 /**
  * Back and forward, the path, the folder actions, the view options, Export scan and Open export,
- * and the mark of an open scan export. An export has no folder action.
+ * the mark of an open scan export, and the folder that the scan copied from the scan before it.
+ * An export has no folder action.
  */
 export function ExplorerHeader(props: {
   crumbs: PathCrumb[]
   folder: string | null
   imported: ImportedScan | null
+  grafted: Grafted | null
   artifactsOnly: boolean
   onArtifactsOnly: (value: boolean) => void
   mode: TreemapMode
@@ -44,7 +47,28 @@ export function ExplorerHeader(props: {
         <OpenScanExport />
       </div>
       {props.imported !== null && <ImportedNote imported={props.imported} />}
+      {props.grafted !== null && <GraftedNote grafted={props.grafted} />}
     </>
+  )
+}
+
+/** "3 minutes ago" for an RFC 3339 time. */
+function minutesAgo(time: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(time)) / 60_000))
+  if (minutes === 0) {
+    return 'less than a minute ago'
+  }
+  return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`
+}
+
+/** The folder that the scan copied from the scan before it, and the age of that scan. */
+function GraftedNote({ grafted }: { grafted: Grafted }) {
+  return (
+    <p className="m-0 rounded-lg border border-info/40 bg-info/10 px-4 py-3 text-sm">
+      <span className="measured wrap-anywhere">{grafted.path}</span> comes from the scan of{' '}
+      <time dateTime={grafted.scanned_at}>{minutesAgo(grafted.scanned_at)}</time>: this scan did not
+      read it again. Rescan to read it.
+    </p>
   )
 }
 

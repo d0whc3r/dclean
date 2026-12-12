@@ -1,7 +1,7 @@
 import type { Candidate, InstalledApp } from '@dclean/api'
 import { describe, expect, it } from 'vitest'
 
-import { childPath, entryLink } from './entry-link'
+import { childPath, entryLink, parentFolders } from './entry-link'
 
 function candidate(path: string): Candidate {
   return {
@@ -71,5 +71,32 @@ describe('childPath', () => {
     ]
     expect(childPath(crumbs, 'node_modules')).toBe('/p/app/node_modules')
     expect(childPath([{ node: 0, name: '/' }], 'tmp')).toBe('/tmp')
+  })
+})
+
+describe('parentFolders', () => {
+  it('lists the folders above a Unix path, outermost first', () => {
+    expect(parentFolders('/home/u/w')).toEqual({
+      parents: [
+        { name: '/', path: '/' },
+        { name: 'home', path: '/home' },
+        { name: 'u', path: '/home/u' },
+      ],
+      name: 'w',
+    })
+  })
+
+  it('lists the folders above a Windows path from its drive', () => {
+    expect(parentFolders('C:\\Users\\u')).toEqual({
+      parents: [
+        { name: 'C:', path: 'C:\\' },
+        { name: 'Users', path: 'C:\\Users' },
+      ],
+      name: 'u',
+    })
+  })
+
+  it('has none above the top folder', () => {
+    expect(parentFolders('/')).toEqual({ parents: [], name: '/' })
   })
 })

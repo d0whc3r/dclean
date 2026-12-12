@@ -68,10 +68,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dclean_apps::{AppSize, Roots};
 use dclean_core::{
-    Candidate as Found, Config, EngineClis, Measure, Method, Mounts, Rule, RuleOrigin, SourcedRule,
-    Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at, clean,
-    clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
-    match_candidates, measure_candidates, measure_in, scan_with, sourced_rules, worktree_hints,
+    Candidate as Found, Config, EngineClis, Graft, Measure, Method, Mounts, Rule, RuleOrigin,
+    SourcedRule, Steps, Throttle, Tree, Worktree, artifact_guard, cache_candidates, candidate_at,
+    clean, clean_cmd_command, config_dir, engine_candidates, expand_home, find_worktrees,
+    match_candidates, measure_candidates, measure_in, scan_with_graft, sourced_rules,
+    worktree_hints,
 };
 
 pub use dclean_apps::{
@@ -161,7 +162,31 @@ struct ScanJob {
     engine_clis: Option<EngineClis>,
     git: PathBuf,
     measure: Arc<AppMeasure>,
+    /// The tree of the last scan, when the new root holds its root.
+    widen: Option<Widen>,
 }
+
+/// The tree of the last scan, which the scan of a parent folder copies instead of reading its
+/// root again.
+struct Widen {
+    tree: Tree,
+    part: Graftable,
+}
+
+/// What a scan of a parent folder needs to know of the tree of the last scan.
+#[derive(Clone)]
+struct Graftable {
+    /// When the walk of the oldest part of the tree started: a graft keeps the time of the tree
+    /// that it copied, so a chain of widened scans never makes a part look newer than it is.
+    started: Instant,
+    /// The same time, RFC 3339 in UTC.
+    started_at: String,
+    /// The identity of the root of the tree when its walk started.
+    id: (u64, u64),
+}
+
+/// The oldest walk whose tree a scan of a parent folder copies.
+const GRAFT_MAX_AGE: Duration = Duration::from_secs(10 * 60);
 
 /// Measures a path with the mount table of its operation until the flag is set.
 pub(crate) type AppMeasure = dyn Fn(&Path, &Mounts, &AtomicBool) -> Measure + Send + Sync;
@@ -185,6 +210,11 @@ struct State {
     scan_cache: Option<PathBuf>,
     /// Set when the local `tree` changed since the scan cache was written.
     tree_changed: bool,
+    /// Set while no cleanup changed the `tree` of a scan of this machine: a scan of a parent
+    /// folder can then copy it.
+    graftable: Option<Graftable>,
+    /// The folder that the last scan copied from the scan before it.
+    grafted: Option<Grafted>,
     summary: Option<ScanSummary>,
     /// Project candidates of the last scan, largest first.
     found: Vec<Found>,
@@ -253,6 +283,7 @@ impl State {
             error: self.error.clone(),
             outcome: self.outcome,
             imported: self.imported.clone(),
+            grafted: self.grafted.clone(),
         }
     }
 
@@ -321,6 +352,7 @@ impl State {
     /// Subtracts `freed_bytes` from `node` and every ancestor up to the root so Explorer and the
     /// scan summary stay consistent without a full rescan.
     fn shrink_tree(&mut self, node: Option<u32>, freed_bytes: u64) {
+        self.graftable = None;
         if freed_bytes == 0 {
             return;
         }
@@ -513,6 +545,8 @@ impl App {
                 imported: None,
                 scan_cache: None,
                 tree_changed: false,
+                graftable: None,
+                grafted: None,
                 summary: None,
                 found: Vec::new(),
                 evaluated: Vec::new(),
@@ -688,9 +722,19 @@ impl App {
         st.error = None;
         st.outcome = None;
         st.pending.clear();
-        // The old tree goes first. The scan can load the cached tree of the root, so two trees sit
-        // in memory together only up to the node cap of the scan cache.
-        st.tree = None;
+        // The old tree goes first, unless the new scan copies it: only the tree of the last local
+        // scan, never a cached one, which `graftable` does not name. The scan loads the cached tree
+        // of the root only without a graft, so two trees sit in memory together only up to the
+        // node cap of the scan cache, or during the walk of a widened scan.
+        let old = st.tree.take();
+        let widen = st
+            .graftable
+            .take()
+            .filter(|part| part.started.elapsed() < GRAFT_MAX_AGE)
+            .zip(old.filter(|_| st.imported.is_none()))
+            .filter(|(_, tree)| tree.root != root && tree.root.starts_with(&root))
+            .map(|(part, tree)| Widen { tree, part });
+        st.grafted = None;
         st.gone.clear();
         st.imported = None;
         st.summary = None;
@@ -710,6 +754,7 @@ impl App {
             engine_clis: st.engine_clis.clone(),
             git: st.git.clone(),
             measure: Arc::clone(&st.measure),
+            widen,
         })
     }
 
@@ -725,13 +770,17 @@ impl App {
             engine_clis,
             git,
             measure,
+            widen,
         } = job;
         let work = self
             .0
             .scan_work
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.show_cached_scan(&root, generation);
+        // A widened scan holds the old tree already; it shows no cached tree.
+        if widen.is_none() {
+            self.show_cached_scan(&root, generation);
+        }
         let started = Instant::now();
         let emit = &self.0.emit;
         // The events go out under the state lock, so a scan that a newer one replaced sends
@@ -777,7 +826,12 @@ impl App {
             if config.is_excluded(path) {
                 return;
             }
-            let marker_path = path.parent().map(|p| p.join(marker));
+            // A cache tag is inside its folder; a marker of a project rule is next to it.
+            let marker_path = if rule.id == dclean_core::CACHEDIR_TAG_RULE {
+                Some(path.join(marker))
+            } else {
+                path.parent().map(|p| p.join(marker))
+            };
             let Some(mut c) = Found::new(path.to_path_buf(), size, rule, marker_path.as_deref())
             else {
                 return;
@@ -800,8 +854,30 @@ impl App {
                 Ok(())
             }
         };
+        // The identity of the root before the walk, so a folder replaced during it is not copied
+        // by the next scan, and the start of the walk, from which the age of its tree counts.
+        let walk_started = (Instant::now(), SystemTime::now());
+        let id = std::fs::symlink_metadata(&root)
+            .and_then(|meta| dclean_core::fsmeta::identity(&root, &meta))
+            .ok();
         let scan = || {
-            scan_with(&root, &cancel, &progress, &rules, &on_found).and_then(|tree| {
+            let graft = widen.as_ref().map(|w| Graft {
+                tree: &w.tree,
+                id: w.part.id,
+            });
+            let walk = scan_with_graft(&root, &cancel, &progress, &rules, &on_found, graft);
+            // The old tree goes as soon as the walk ends.
+            let walk = walk.map(|(tree, copied)| {
+                let grafted = widen.filter(|_| copied).map(|w| {
+                    let shown = Grafted {
+                        path: w.tree.root.display().to_string(),
+                        scanned_at: w.part.started_at.clone(),
+                    };
+                    (shown, w.part)
+                });
+                (tree, grafted)
+            });
+            walk.and_then(|(tree, grafted)| {
                 let reading = started.elapsed();
                 let throttle = Throttle::new();
                 let (entries, bytes) = (tree.nodes.len() as u64, tree.nodes[0].size);
@@ -862,7 +938,14 @@ impl App {
                 report(ScanPhase::Caches, 0, 0, &root);
                 let caches = caches_of(&rules, &config, engine_clis, &steps(&caches));
                 cancelled()?;
-                Ok((tree, found, (projects, experiments), caches, worktrees))
+                Ok((
+                    tree,
+                    found,
+                    (projects, experiments),
+                    caches,
+                    worktrees,
+                    grafted,
+                ))
             })
         };
         // Its own pool: a job of another feature on the global pool, such as a duplicate search,
@@ -886,7 +969,7 @@ impl App {
             st.scanning = false;
             st.pending.clear();
             match result {
-                Ok((tree, found, (projects, experiments), caches, worktrees)) => {
+                Ok((tree, found, (projects, experiments), caches, worktrees, grafted)) => {
                     // A rule or config change during the scan makes the caches stale.
                     if st.cache_epoch == cache_epoch {
                         st.caches = caches;
@@ -896,6 +979,16 @@ impl App {
                     st.tree = Some(tree);
                     st.imported = None;
                     st.tree_changed = true;
+                    // The tree is as old as its oldest part.
+                    st.graftable = id.map(|id| match &grafted {
+                        Some((_, part)) => Graftable { id, ..part.clone() },
+                        None => Graftable {
+                            started: walk_started.0,
+                            started_at: rfc3339(walk_started.1),
+                            id,
+                        },
+                    });
+                    st.grafted = grafted.map(|(shown, _)| shown);
                     st.scanned_at = rfc3339(SystemTime::now());
                     st.found = found;
                     st.worktrees = worktrees;
@@ -1036,6 +1129,8 @@ impl App {
             });
             st.scanned_at = scanned_at;
             st.tree = Some(tree);
+            st.graftable = None;
+            st.grafted = None;
             st.gone.clear();
             st.update_summary();
             st.app_state()

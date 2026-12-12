@@ -148,7 +148,23 @@ pub struct Tree {
     pub errors: u64,
     /// The first `UNREADABLE_SAMPLE` of them.
     pub unreadable: Vec<Unreadable>,
+    /// Each file with more than one link, as `(inode, node)`, sorted: a [`Graft`] of this tree
+    /// counts them again.
+    // ponytail: 16 B per hardlinked file kept for a graft; move links into State.graftable and drop them when the graft expires if pnpm-heavy trees show the cost.
+    pub links: Vec<(u64, u32)>,
 }
+
+/// The tree of an earlier scan, which a scan of a parent folder copies instead of reading the
+/// folder `tree.root` again. The scan copies it only when that folder still has the identity
+/// `id`, as [`crate::fsmeta::identity`] gives it. The caller decides if the tree is recent enough.
+#[derive(Clone, Copy)]
+pub struct Graft<'t> {
+    pub tree: &'t Tree,
+    pub id: (u64, u64),
+}
+
+/// The slot of a [`FolderId`] that names the root of the [`Graft`] of a scan.
+const GRAFT: u32 = u32::MAX;
 
 /// The name of `node`, whose name is in `names`.
 fn name_of<'n>(node: &Node, names: &'n str) -> &'n str {
@@ -265,6 +281,9 @@ struct Ctx<'a> {
     throttle: Throttle,
     /// One chunk for each rayon thread, and a last one for a caller outside the pool.
     chunks: Vec<Mutex<Chunk>>,
+    graft: Option<Graft<'a>>,
+    /// Set when the walk copied `graft`.
+    grafted: AtomicBool,
 }
 
 impl<'a> Ctx<'a> {
@@ -285,6 +304,29 @@ impl<'a> Ctx<'a> {
                 current,
             );
         }
+    }
+
+    /// The subtree of the folder `path`, which `meta` describes, when the graft is that folder.
+    /// The unreadable entries of the graft count again, as the walk counts its own.
+    fn graft_at(&self, path: &Path, meta: &Stat) -> Option<Scanned> {
+        let Graft { tree, id } = self.graft?;
+        let root = tree.nodes.first()?;
+        if path != tree.root || meta.identity(path).ok()? != id {
+            return None;
+        }
+        self.grafted.store(true, Ordering::Relaxed);
+        self.entries
+            .fetch_add(tree.nodes.len() as u64, Ordering::Relaxed);
+        self.bytes.fetch_add(root.size, Ordering::Relaxed);
+        self.errors.fetch_add(tree.errors, Ordering::Relaxed);
+        let mut sample = self.unreadable.lock().unwrap();
+        let room = UNREADABLE_SAMPLE.saturating_sub(sample.len());
+        sample.extend(tree.unreadable.iter().take(room).cloned());
+        Some(Scanned {
+            id: (GRAFT, 0),
+            size: root.size,
+            cache_tag: root.cache_tag,
+        })
     }
 
     /// The rule and marker of a folder at `place` when it is an artifact. A tag is only a hint,
@@ -318,27 +360,31 @@ impl<'a> Ctx<'a> {
 /// Scans `root` in parallel. Does not follow symlinks and does not cross mount points: a folder
 /// on another device, or a mount point in the mount table, such as a bind mount.
 pub fn scan(root: &Path) -> std::io::Result<Tree> {
-    scan_with(
+    scan_with_graft(
         root,
         &AtomicBool::new(false),
         &|_, _, _, _| {},
         &[],
         &|_, _, _, _| {},
+        None,
     )
+    .map(|(tree, _)| tree)
 }
 
 /// Like [`scan`], and reports progress through `progress` and each project artifact of `rules`
 /// through `found`. Setting `cancel` stops the scan soon after, with an `Interrupted` error.
-/// Reads the mount table once; a failed read fails the scan with its reason.
-pub fn scan_with(
+/// Reads the mount table once; a failed read fails the scan with its reason. It copies the subtree
+/// of `graft` when the walk reaches its folder; the flag is true when the walk copied it.
+pub fn scan_with_graft(
     root: &Path,
     cancel: &AtomicBool,
     progress: Progress<'_>,
     rules: &[Rule],
     found: FoundHook<'_>,
-) -> std::io::Result<Tree> {
+    graft: Option<Graft<'_>>,
+) -> std::io::Result<(Tree, bool)> {
     let mounts = mount_table(Mounts::read())?;
-    scan_in(root, &mounts, cancel, progress, rules, found)
+    scan_in(root, &mounts, cancel, progress, rules, found, graft)
 }
 
 /// The mount table of a scan from `read`: a failed read fails the scan with its reason, and
@@ -356,18 +402,21 @@ pub(crate) fn scan_at(root: &Path, mounts: &Mounts) -> std::io::Result<Tree> {
         &|_, _, _, _| {},
         &[],
         &|_, _, _, _| {},
+        None,
     )
+    .map(|(tree, _)| tree)
 }
 
-/// Like [`scan_with`], with the mount table `mounts`.
-pub(crate) fn scan_in(
+/// Like [`scan_with_graft`], with the mount table `mounts`.
+pub(crate) fn scan_in<'a>(
     root: &Path,
     mounts: &Mounts,
-    cancel: &AtomicBool,
-    progress: Progress<'_>,
-    rules: &[Rule],
-    found: FoundHook<'_>,
-) -> std::io::Result<Tree> {
+    cancel: &'a AtomicBool,
+    progress: Progress<'a>,
+    rules: &'a [Rule],
+    found: FoundHook<'a>,
+    graft: Option<Graft<'a>>,
+) -> std::io::Result<(Tree, bool)> {
     let meta = Stat::of(&fs::symlink_metadata(root)?);
     let mut ctx = Ctx {
         rules,
@@ -385,6 +434,8 @@ pub(crate) fn scan_in(
         chunks: (0..=rayon::current_num_threads())
             .map(|_| Mutex::default())
             .collect(),
+        graft,
+        grafted: AtomicBool::new(false),
     };
     let root_name = root.display().to_string();
     let root_folder = scan_dir(
@@ -419,8 +470,10 @@ pub(crate) fn scan_in(
             c
         })
         .collect();
-    let (mut nodes, names, links) = lay_out(chunks, root_folder);
-    count_links_once(&mut nodes, links);
+    let copied = ctx.grafted.load(Ordering::Relaxed);
+    let graft = graft.filter(|_| copied).map(|g| g.tree);
+    let (mut nodes, names, links) = lay_out(chunks, root_folder, graft);
+    let links = count_links_once(&mut nodes, links);
     // The last report holds the totals of the whole walk, with each hardlinked file counted once.
     progress(
         ctx.entries.load(Ordering::Relaxed),
@@ -428,13 +481,15 @@ pub(crate) fn scan_in(
         ctx.errors.load(Ordering::Relaxed),
         root,
     );
-    Ok(Tree {
+    let tree = Tree {
         root: root.to_path_buf(),
         nodes,
         names,
         errors: ctx.errors.into_inner(),
         unreadable: ctx.unreadable.into_inner().unwrap(),
-    })
+        links,
+    };
+    Ok((tree, copied))
 }
 
 /// A file with more than one link: its inode and its index in an arena. The scan stays on one
@@ -447,8 +502,9 @@ const _: () = assert!(std::mem::size_of::<Link>() == 16);
 
 /// Keeps the size of each hardlinked file at its first path in pre-order, sets the size of its
 /// other links to 0, and takes that size off their folders. The sort puts the links of one file
-/// together, the first path in pre-order first, so the result is the same on every scan.
-fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
+/// together, the first path in pre-order first, so the result is the same on every scan. Returns
+/// the sorted links.
+fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) -> Vec<Link> {
     links.sort_unstable();
     for pair in links.windows(2) {
         let ((first, _), (key, i)) = (pair[0], pair[1]);
@@ -462,6 +518,7 @@ fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
             parent = nodes[parent as usize].parent;
         }
     }
+    links
 }
 
 /// The nodes that one thread of the walk writes, one folder after the other: the node of a folder,
@@ -622,7 +679,9 @@ fn scan_dir<'a>(
         .into_par_iter()
         .zip(places)
         .map(|((p, n, m), place)| {
-            let subtree = scan_dir(&p, &n, file_name_len(&n), &m, ctx, &place);
+            let subtree = ctx
+                .graft_at(&p, &m)
+                .unwrap_or_else(|| scan_dir(&p, &n, file_name_len(&n), &m, ctx, &place));
             if let Some((rule, marker)) = ctx.artifact(&place, subtree.cache_tag)
                 && !ctx.cancel.load(Ordering::Relaxed)
             {
@@ -642,15 +701,35 @@ fn scan_dir<'a>(
 }
 
 /// Lays out the folders of `chunks` in pre-order from the folder `root`, and returns the nodes,
-/// names, and links of [`Tree`]. Each node and name is copied once.
+/// names, and links of [`Tree`]. Each node and name is copied once, also the nodes of `graft`.
 // ponytail: the chunks and the arena coexist in lay_out (about 2x node and name bytes at peak); free each chunk once it is laid out, or write the arena in place, if peak memory on 10M+ entries matters.
-fn lay_out(chunks: Vec<Chunk>, root: FolderId) -> (Vec<Node>, String, Vec<Link>) {
+fn lay_out(
+    chunks: Vec<Chunk>,
+    root: FolderId,
+    graft: Option<&Tree>,
+) -> (Vec<Node>, String, Vec<Link>) {
     // Exact allocations: a doubling Vec would hold up to twice the bytes it needs.
-    let mut nodes = Vec::with_capacity(chunks.iter().map(|c| c.nodes.len()).sum());
-    let mut names = String::with_capacity(chunks.iter().map(|c| c.names.len()).sum());
-    let mut links = Vec::with_capacity(chunks.iter().map(|c| c.links.len()).sum());
+    let (g_nodes, g_names, g_links) = graft.map_or((0, 0, 0), |t| {
+        (
+            t.nodes.len(),
+            t.names.len() + t.root.as_os_str().len(),
+            t.links.len(),
+        )
+    });
+    let mut nodes =
+        Vec::with_capacity(chunks.iter().map(|c| c.nodes.len()).sum::<usize>() + g_nodes);
+    let mut names =
+        String::with_capacity(chunks.iter().map(|c| c.names.len()).sum::<usize>() + g_names);
+    let mut links =
+        Vec::with_capacity(chunks.iter().map(|c| c.links.len()).sum::<usize>() + g_links);
     let mut stack = vec![(root, NO_PARENT)];
     while let Some(((slot, at), parent)) = stack.pop() {
+        if slot == GRAFT {
+            if let Some(tree) = graft {
+                copy_graft(tree, parent, &mut nodes, &mut names, &mut links);
+            }
+            continue;
+        }
         let chunk = &chunks[slot as usize];
         // The files of a folder follow its node, up to the node of the next folder.
         let files = chunk.nodes[at as usize + 1..]
@@ -688,6 +767,48 @@ fn lay_out(chunks: Vec<Chunk>, root: FolderId) -> (Vec<Node>, String, Vec<Link>)
         parent.descendants += descendants + 1;
     }
     (nodes, names, links)
+}
+
+/// Appends the nodes of `tree` as a subfolder of `parent`, as the walk writes them: each folder
+/// with the size of its own entry, so that [`lay_out`] adds the subtrees again, and each
+/// hardlinked file in its links, so that [`count_links_once`] counts it once in the new tree.
+fn copy_graft(
+    tree: &Tree,
+    parent: u32,
+    nodes: &mut Vec<Node>,
+    names: &mut String,
+    links: &mut Vec<Link>,
+) {
+    let to = nodes.len() as u32;
+    let root = &tree.nodes[0];
+    // The root of the tree has its full path as its name; here it is one folder of the walk.
+    let name = tree
+        .root
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let base = names.len() as u64;
+    names.push_str(&name);
+    let skip = root.name_at + u64::from(root.name_len);
+    names.push_str(&tree.names[skip as usize..]);
+    let shift = base + name.len() as u64;
+    nodes.extend(tree.nodes.iter().enumerate().map(|(k, node)| {
+        let mut node = node.clone();
+        if k == 0 {
+            (node.name_at, node.name_len, node.parent) = (base, file_name_len(&name), parent);
+        } else {
+            (node.name_at, node.parent) = (node.name_at - skip + shift, node.parent + to);
+        }
+        node.descendants = 0;
+        node
+    }));
+    for node in &tree.nodes[1..] {
+        let folder = &mut nodes[(node.parent + to) as usize];
+        folder.size = folder.size.saturating_sub(node.size);
+    }
+    // The tree gave the size of each hardlinked file to its first link in pre-order, which stays
+    // first among its links in the graft, so count_links_once only adds the links outside it.
+    links.extend(tree.links.iter().map(|&(ino, i)| (ino, i + to)));
 }
 
 #[cfg(test)]
@@ -851,7 +972,7 @@ mod tests {
         fs::write(dir.join("a/f"), b"x").unwrap();
 
         let reports = Mutex::new(Vec::new());
-        let tree = scan_with(
+        let tree = scan_with_graft(
             &dir,
             &AtomicBool::new(false),
             &|entries, bytes, _, _| {
@@ -859,15 +980,19 @@ mod tests {
             },
             &[],
             &|_, _, _, _| {},
+            None,
         )
+        .map(|(tree, _)| tree)
         .unwrap();
-        let cancelled = scan_with(
+        let cancelled = scan_with_graft(
             &dir,
             &AtomicBool::new(true),
             &|_, _, _, _| {},
             &[],
             &|_, _, _, _| {},
-        );
+            None,
+        )
+        .map(|(tree, _)| tree);
         fs::remove_dir_all(&dir).unwrap();
 
         // The first folder reports at once; later ones wait for the throttle.
@@ -963,7 +1088,7 @@ mod tests {
         let dir = stream_fixture("stream-match");
         let rules = crate::rules::builtin_rules();
         let hits: Mutex<Vec<Hit>> = Mutex::default();
-        let tree = scan_with(
+        let tree = scan_with_graft(
             &dir,
             &AtomicBool::new(false),
             &|_, _, _, _| {},
@@ -976,7 +1101,9 @@ mod tests {
                     marker.into(),
                 ));
             },
+            None,
         )
+        .map(|(tree, _)| tree)
         .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1018,7 +1145,7 @@ mod tests {
         let (hit_tx, go_rx) = (Mutex::new(hit_tx), Mutex::new(go_rx));
         let scan_dir = dir.clone();
         let scan = std::thread::spawn(move || {
-            scan_with(
+            scan_with_graft(
                 &scan_dir,
                 &AtomicBool::new(false),
                 &|_, _, _, _| {},
@@ -1028,7 +1155,9 @@ mod tests {
                     // The hook blocks the scan until the test has seen the hit.
                     go_rx.lock().unwrap().recv().unwrap();
                 },
+                None,
             )
+            .map(|(tree, _)| tree)
         });
         let first = hit_rx
             .recv_timeout(std::time::Duration::from_secs(10))
@@ -1051,10 +1180,18 @@ mod tests {
         let rules = crate::rules::builtin_rules();
         let cancel = AtomicBool::new(false);
         let hits = AtomicU64::new(0);
-        let result = scan_with(&dir, &cancel, &|_, _, _, _| {}, &rules, &|_, _, _, _| {
-            hits.fetch_add(1, Ordering::Relaxed);
-            cancel.store(true, Ordering::Relaxed);
-        });
+        let result = scan_with_graft(
+            &dir,
+            &cancel,
+            &|_, _, _, _| {},
+            &rules,
+            &|_, _, _, _| {
+                hits.fetch_add(1, Ordering::Relaxed);
+                cancel.store(true, Ordering::Relaxed);
+            },
+            None,
+        )
+        .map(|(tree, _)| tree);
         fs::remove_dir_all(&dir).unwrap();
 
         assert!(hits.load(Ordering::Relaxed) >= 1);
@@ -1222,13 +1359,15 @@ mod tests {
         fs::write(dir.join("a/f"), vec![1u8; 8192]).unwrap();
         fs::write(dir.join("g"), b"x").unwrap();
         let last = Mutex::new((0, 0, 0));
-        let tree = scan_with(
+        let tree = scan_with_graft(
             &dir,
             &AtomicBool::new(false),
             &|entries, bytes, errors, _| *last.lock().unwrap() = (entries, bytes, errors),
             &[],
             &|_, _, _, _| {},
+            None,
         )
+        .map(|(tree, _)| tree)
         .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1244,7 +1383,7 @@ mod tests {
         fs::create_dir_all(dir.join("a")).unwrap();
         fs::write(dir.join("a/f"), b"x").unwrap();
         let reports = AtomicU64::new(0);
-        scan_with(
+        scan_with_graft(
             &dir,
             &AtomicBool::new(false),
             &|_, _, _, _| {
@@ -1252,7 +1391,9 @@ mod tests {
             },
             &[],
             &|_, _, _, _| {},
+            None,
         )
+        .map(|(tree, _)| tree)
         .unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
@@ -1436,11 +1577,125 @@ mod tests {
         let rules = crate::rules::builtin_rules();
         let cancel = AtomicBool::new(false);
 
-        let result = scan_with(&dir, &cancel, &|_, _, _, _| {}, &rules, &|_, _, _, _| {
-            cancel.store(true, Ordering::Relaxed);
-        });
+        let result = scan_with_graft(
+            &dir,
+            &cancel,
+            &|_, _, _, _| {},
+            &rules,
+            &|_, _, _, _| {
+                cancel.store(true, Ordering::Relaxed);
+            },
+            None,
+        )
+        .map(|(tree, _)| tree);
         fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+    }
+
+    /// The graft of `tree`, with the identity that its folder has now.
+    fn graft_of(tree: &Tree) -> Graft<'_> {
+        let meta = fs::symlink_metadata(&tree.root).unwrap();
+        let id = crate::fsmeta::identity(&tree.root, &meta).unwrap();
+        Graft { tree, id }
+    }
+
+    /// Each node of `tree` with its path, and each link with the path of its node.
+    #[expect(clippy::type_complexity, reason = "a plain list to compare in a test")]
+    fn shape(
+        tree: &Tree,
+    ) -> (
+        Vec<(PathBuf, u64, bool, u32, u32, bool)>,
+        Vec<(u64, PathBuf)>,
+    ) {
+        let nodes = (0..tree.nodes.len() as u32)
+            .map(|i| {
+                let n = &tree.nodes[i as usize];
+                (
+                    tree.path(i),
+                    n.size,
+                    n.is_dir,
+                    n.descendants,
+                    n.mtime,
+                    n.cache_tag,
+                )
+            })
+            .collect();
+        let links = tree
+            .links
+            .iter()
+            .map(|&(ino, i)| (ino, tree.path(i)))
+            .collect();
+        (nodes, links)
+    }
+
+    /// `a` with files, and its subfolder `b` with hardlinks inside `b` and from outside it.
+    fn graft_fixture(name: &str) -> PathBuf {
+        let dir = tmp(name);
+        let (a, b) = (dir.join("a"), dir.join("a/b"));
+        fs::create_dir_all(b.join("deep")).unwrap();
+        fs::create_dir_all(a.join("z")).unwrap();
+        fs::write(a.join("top"), vec![1u8; 4096]).unwrap();
+        fs::write(b.join("f"), vec![1u8; 8192]).unwrap();
+        fs::write(b.join("deep/g"), vec![1u8; 4096]).unwrap();
+        fs::write(b.join("in"), vec![1u8; 12288]).unwrap();
+        fs::hard_link(b.join("in"), b.join("deep/in")).unwrap();
+        fs::write(b.join("x"), vec![1u8; 16384]).unwrap();
+        fs::hard_link(b.join("x"), a.join("out")).unwrap();
+        fs::write(b.join("deep/y"), vec![1u8; 20480]).unwrap();
+        fs::hard_link(b.join("deep/y"), a.join("z/later")).unwrap();
+        fs::write(b.join("CACHEDIR.TAG"), CACHEDIR_SIGNATURE).unwrap();
+        dir
+    }
+
+    /// Scans `root` and copies `graft` when the walk reaches its folder.
+    fn scan_grafted(root: &Path, graft: Graft<'_>) -> (Tree, bool) {
+        scan_in(
+            root,
+            &Mounts(Vec::new()),
+            &AtomicBool::new(false),
+            &|_, _, _, _| {},
+            &[],
+            &|_, _, _, _| {},
+            Some(graft),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn scan_grafts_a_known_subtree() {
+        let dir = graft_fixture("graft");
+        let a = dir.join("a");
+        let old = scan_at(&a.join("b"), &Mounts(Vec::new())).unwrap();
+
+        let (grafted, copied) = scan_grafted(&a, graft_of(&old));
+        let full = scan_at(&a, &Mounts(Vec::new())).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(copied);
+        assert_eq!(shape(&grafted), shape(&full));
+        assert_eq!(grafted.errors, full.errors);
+    }
+
+    #[test]
+    fn scan_reads_the_graft_folder_again_when_its_identity_changed() {
+        let dir = graft_fixture("graft-id");
+        let a = dir.join("a");
+        let old = scan_at(&a.join("b"), &Mounts(Vec::new())).unwrap();
+        // A file that only a new read of `b` finds.
+        fs::write(a.join("b/new"), b"x").unwrap();
+        let graft = graft_of(&old);
+        let other = Graft {
+            id: (graft.id.0, graft.id.1 ^ 1),
+            ..graft
+        };
+
+        let (copied, used) = scan_grafted(&a, graft);
+        let (read, read_used) = scan_grafted(&a, other);
+        fs::remove_dir_all(&dir).unwrap();
+
+        let has_new = |t: &Tree| (0..t.nodes.len() as u32).any(|i| t.name(i) == "new");
+        assert_eq!((used, has_new(&copied)), (true, false));
+        assert_eq!((read_used, has_new(&read)), (false, true));
     }
 }

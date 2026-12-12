@@ -250,6 +250,11 @@ export type AppState = {
 	 *  of this machine.
 	 */
 	imported?: ImportedScan | null,
+	/**
+	 *  The folder that the last scan copied from the scan before it; null when it read every
+	 *  folder.
+	 */
+	grafted?: Grafted | null,
 };
 
 export type AppsEnded = {
@@ -678,6 +683,19 @@ export type GitState =
  *  `git` call failed. `reason` says which, for a person.
  */
 { kind: "unknown"; root: string; reason: string };
+
+/**
+ *  A folder of a scan that comes from the scan before it: the scan of a parent folder copies the
+ *  tree of the last scan instead of reading that folder again.
+ */
+export type Grafted = {
+	path: string,
+	/**
+	 *  When the walk of the oldest part of `path` started, RFC 3339 in UTC: the folder shows the
+	 *  disk as it was at that time or later.
+	 */
+	scanned_at: string,
+};
 
 /**  The cleanable bytes of one ecosystem or one project folder in the two scans. */
 export type GroupDelta = {

@@ -35,7 +35,15 @@ export function useFolder(node: number) {
   const here = crumbs.at(-1)
   const path = here === undefined ? null : childPath(crumbs.slice(0, -1), here.name)
   const pathOf = (entry: TreeEntry) => childPath(crumbs, entry.name)
-  return { summary, imported: state?.imported, children, crumbs, path, pathOf }
+  return {
+    summary,
+    imported: state?.imported,
+    grafted: state?.grafted ?? null,
+    children,
+    crumbs,
+    path,
+    pathOf,
+  }
 }
 
 /** The entry of `path` in the last scan, for a link with a path. */

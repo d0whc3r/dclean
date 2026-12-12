@@ -42,6 +42,19 @@ pub struct AppState {
     /// The scan export or the cached scan that the results come from; null for a finished scan
     /// of this machine.
     pub imported: Option<ImportedScan>,
+    /// The folder that the last scan copied from the scan before it; null when it read every
+    /// folder.
+    pub grafted: Option<Grafted>,
+}
+
+/// A folder of a scan that comes from the scan before it: the scan of a parent folder copies the
+/// tree of the last scan instead of reading that folder again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Grafted {
+    pub path: String,
+    /// When the walk of the oldest part of `path` started, RFC 3339 in UTC: the folder shows the
+    /// disk as it was at that time or later.
+    pub scanned_at: String,
 }
 
 /// A tree that no operation acts on: a scan export that `open_scan_export` opened, or the last

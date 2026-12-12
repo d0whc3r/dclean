@@ -1,50 +1,13 @@
-import type { PathCrumb, TreeEntry } from '@dclean/api'
+import type { TreeEntry } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 import { Segmented } from '@dclean/ui/patterns/segmented'
-import { Link } from '@tanstack/react-router'
-import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react'
-import { Fragment } from 'react'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
 
 import { RuleCell, Swatch } from '@/components/data'
 import { NewRuleFromFolder } from '@/features/rules/NewRuleFromFolder'
 
 import { AGES, type TreemapMode } from './treemap-mode'
-
-/** The path of the folder. A click on a folder above notes a new visit with `onCrumb`. */
-export function Crumbs({
-  crumbs,
-  onCrumb,
-}: {
-  crumbs: PathCrumb[]
-  onCrumb: (node: number) => void
-}) {
-  return (
-    <nav aria-label="Path" className="flex min-w-0 flex-wrap items-center gap-1">
-      {crumbs.map((crumb, index) => (
-        <Fragment key={crumb.node}>
-          {index > 0 && (
-            <ChevronRight aria-hidden="true" className="size-3 text-muted-foreground" />
-          )}
-          {index === crumbs.length - 1 ? (
-            <span aria-current="page" className="measured">
-              {crumb.name}
-            </span>
-          ) : (
-            <Link
-              to="/explorer"
-              search={{ node: crumb.node }}
-              onClick={() => onCrumb(crumb.node)}
-              className="measured text-muted-foreground no-underline hover:text-foreground"
-            >
-              {crumb.name}
-            </Link>
-          )}
-        </Fragment>
-      ))}
-    </nav>
-  )
-}
 
 /** Back and forward through the folders that the Explorer showed, also with Alt+Left and Alt+Right. */
 export function FolderHistoryButtons({

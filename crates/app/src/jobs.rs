@@ -460,6 +460,8 @@ impl App {
         if job.action == JobAction::Entry {
             self.save_scan_cache();
         }
+        // Any cleanup can change the folders of the last tree, so a later scan reads them again.
+        self.lock().graftable = None;
         {
             let mut jobs = self.jobs();
             self.set_job(&mut jobs, id, |j| {

@@ -558,3 +558,110 @@ fn scan_own_pool_stop_ends_a_scan_while_another_job_holds_the_global_pool() {
 
     assert_cancelled_in_time(waited, &state);
 }
+
+/// Makes the tree of the last scan `by` older.
+fn age(app: &App, by: Duration) {
+    let mut st = app.lock();
+    let part = st.graftable.as_mut().expect("a tree that a scan can copy");
+    part.started = part.started.checked_sub(by).unwrap();
+}
+
+/// Scans `dir/projects/web`, writes `web/new`, runs `change`, and scans `dir/projects`. Returns
+/// the grafted folder of the second scan and whether that scan has `web/new`.
+fn widen(name: &str, change: impl FnOnce(&App, &Path)) -> (Option<Grafted>, bool) {
+    let (dir, app, _rx) = setup(name);
+    let web = dir.join("projects/web");
+    app.scan(Some(web.display().to_string())).unwrap();
+    std::fs::write(web.join("new"), "x").unwrap();
+    change(&app, &web);
+    let state = app
+        .scan(Some(dir.join("projects").display().to_string()))
+        .unwrap();
+    let has_new = app.entry_at(&web.join("new").display().to_string()).is_ok();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (state.grafted, has_new)
+}
+
+#[test]
+fn widen_grafts_the_last_scan() {
+    let (grafted, has_new) = widen("widen-graft", |_, _| {});
+
+    let grafted = grafted.expect("the scan copies the folder of the last scan");
+    assert!(grafted.path.ends_with("projects/web"), "{}", grafted.path);
+    assert!(grafted.scanned_at.ends_with('Z'), "{}", grafted.scanned_at);
+    assert!(!has_new, "a copied folder is not read again");
+}
+
+#[test]
+fn widen_reads_again_an_old_scan() {
+    let (grafted, has_new) = widen("widen-old", |app, _| {
+        age(app, GRAFT_MAX_AGE + Duration::from_secs(1));
+    });
+
+    assert_eq!((grafted, has_new), (None, true));
+}
+
+#[test]
+fn widen_reads_again_a_replaced_folder() {
+    let (grafted, has_new) = widen("widen-replaced", |_, web| {
+        std::fs::rename(web, web.with_file_name("web-old")).unwrap();
+        std::fs::create_dir(web).unwrap();
+        std::fs::write(web.join("new"), "x").unwrap();
+    });
+
+    assert_eq!((grafted, has_new), (None, true));
+}
+
+#[test]
+fn widen_keeps_the_age_of_the_oldest_part() {
+    let (dir, app, _rx) = setup("widen-chain");
+    let web = dir.join("projects/web");
+    let scan = |path: &Path| app.scan(Some(path.display().to_string())).unwrap();
+    scan(&web);
+    age(&app, Duration::from_secs(6 * 60));
+    let second = scan(&dir.join("projects")).grafted;
+    // The part of `web` is now 12 minutes old, also in the tree of `projects`.
+    age(&app, Duration::from_secs(6 * 60));
+    std::fs::write(web.join("new"), "x").unwrap();
+    let third = scan(&dir).grafted;
+    let has_new = app.entry_at(&web.join("new").display().to_string()).is_ok();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert!(second.is_some(), "the second scan copies the first");
+    assert_eq!((third, has_new), (None, true));
+}
+
+#[test]
+fn widen_reads_again_after_a_cleanup() {
+    let job = |app: &App, path: &Path, action| {
+        let request = JobRequest {
+            path: path.display().to_string(),
+            action,
+        };
+        let id = app.start_jobs(vec![request])[0].id;
+        app.wait_jobs(&[id], |_| {})
+    };
+    let (deleted, deleted_new) = widen("widen-clean", |app, web| {
+        let ended = job(app, &web.join("node_modules"), JobAction::Delete);
+        assert_eq!(ended[0].state, JobState::Done, "{:?}", ended[0]);
+    });
+    // A duplicate job that runs and fails its check: no file reaches the Trash of the user.
+    let (duplicate, duplicate_new) = widen("widen-dup", |app, web| {
+        let (a, b) = (web.join("a"), web.join("b"));
+        std::fs::write(&a, "same").unwrap();
+        std::fs::write(&b, "same").unwrap();
+        app.find_duplicates(vec![web.display().to_string()], vec![], Some(1))
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&a)
+            .unwrap()
+            .set_modified(UNIX_EPOCH)
+            .unwrap();
+        let ended = job(app, &a, JobAction::Duplicate);
+        assert_eq!(ended[0].state, JobState::Failed, "{:?}", ended[0]);
+    });
+
+    assert_eq!((deleted, deleted_new), (None, true));
+    assert_eq!((duplicate, duplicate_new), (None, true));
+}

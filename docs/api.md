@@ -12,6 +12,7 @@ The logic of each operation lives once, in the crate `dclean-app` (`crates/app`)
 - [Operations](#operations)
   - [Rule validation](#rule-validation)
   - [Sizes after a cleanup](#sizes-after-a-cleanup)
+  - [Widen a scan](#widen-a-scan)
 - [History store](#history-store)
   - [Scan comparison](#scan-comparison)
   - [Growth alerts](#growth-alerts)
@@ -33,7 +34,7 @@ The command name is snake_case; the HTTP route is `POST /api/<command>` with the
 | Command | Arguments | Result | What it does |
 | --- | --- | --- | --- |
 | `get_state` | none | `AppState` | The current root, the scan status, and the summary of the last scan. |
-| `start_scan` | `{ root: string \| null }` | `null` | Starts a scan in the background (the config root when `null`). A running scan is cancelled, and the new scan reads the tree only after the old one stopped, so one scan works at a time. The scan reads the mount table once; when the table cannot be read, the scan fails with the reason. Progress comes as events. |
+| `start_scan` | `{ root: string \| null }` | `null` | Starts a scan in the background (the config root when `null`). A running scan is cancelled, and the new scan reads the tree only after the old one stopped, so one scan works at a time. The scan reads the mount table once; when the table cannot be read, the scan fails with the reason. A scan of a folder above the root of the last scan can copy that tree: see [Widen a scan](#widen-a-scan). Progress comes as events. |
 | `cancel_scan` | none | `null` | Stops the running scan in any phase: a running `git` of the artifact guard or of the worktree finder, a container engine CLI, or the `tmutil` snapshot count is killed, and a measure stops. A scan runs on its own thread pool, so another job, such as a duplicate search, cannot delay it or its cancel. When the system cannot make that pool, the scan logs it and runs on the shared pool. `scan_ended` with `outcome: 'cancelled'` follows within about 1 s. |
 | `list_children` | `{ node: number }` | `TreeEntry[]` | The children of a node of the last scan, largest first. Node 0 is the root. A folder that a cleanup removed from disk after the scan is left out. The app remembers the `dev` and `ino` of each child for an `entry` job. |
 | `list_folder` | `{ path: string }` | `FolderEntry[]` | The children of the folder at an absolute path, read from disk now, largest first: the folder of a tool cache or any folder outside the last scan, for the Explorer. A size is the disk usage of the child: no symlink is followed, no mount point is crossed (a folder on another device, or a mount point in the mount table, such as a bind mount), and a hard-linked file counts once; a symlink child or a mount point keeps its own size. A missing path, a symlink, or a file is refused. The app reads the mount table once for each call; when it cannot be read, the call fails with the reason. The app remembers the `dev` and `ino` of each child for an `entry` job. |
@@ -122,6 +123,27 @@ A `clean`, a `run_clean_command`, and a `trash`, `delete`, or `command` job upda
 - A path that is gone or cannot be read before the cleanup is refused as changed since the scan, and frees 0.
 - When a scan starts while the job runs, the job keeps the candidates and the tree of that scan as they are, and records only its freed bytes in the history.
 
+### Widen a scan
+
+A `start_scan` of a folder that holds the root of the last scan grafts the tree of the last scan: the walk copies that subtree from memory instead of reading the old root again. The Explorer starts such a scan from a crumb above the root. The app grafts only when all of these are true:
+
+- The walk of the oldest part of the last tree started less than 10 minutes ago (`GRAFT_MAX_AGE` in `crates/app/src/lib.rs`). A tree that a widened scan built is as old as the part that it copied, so a chain of widened scans never makes a folder look newer.
+- No cleanup ran since then: a `clean`, a `run_clean_command`, or any job (trash, delete, command, entry, duplicate, uninstall, empty Trash). It is not a scan export.
+- The new root is a folder above the old root.
+- The old root has the same `dev` and `ino` that it had when its scan started. The walk compares them with the entry of the old root in the listing of its parent, so a folder that was replaced is read again.
+
+Otherwise the scan reads the old root again. `AppState.grafted` names the grafted folder and the start of the oldest walk that it comes from, and the next scan clears it. The Explorer and the status line of the TUI show the age of that folder.
+
+The limits of a graft:
+
+- The grafted folder shows the disk as it was during the walk that read it: a change after it appears only after a scan that reads the folder again. A project candidate whose marker file is gone since is dropped.
+- A hardlinked file counts once at its first path in the new tree, also when its links are inside and outside the grafted folder.
+- The unreadable entries of the grafted folder count again in the new summary.
+- The `scan_found` previews do not include the artifacts inside the grafted folder; the candidates of the finished scan include them.
+- The old tree stays in memory until the walk ends, so the scan holds two trees for that time.
+- A widened scan shows no cached tree of the [scan cache](#scan-cache) while it runs, and a cached tree is never grafted.
+- A cleanup checks the `dev` and `ino` of each path again before it acts, as for any scan.
+
 ## History store
 
 `history.db` is an SQLite database in the config folder, in WAL mode, so the app, `dclean web`, the CLI, and the MCP server can write at the same time. `PRAGMA user_version` holds the schema version, the number of migrations in `MIGRATIONS` of `crates/app/src/history.rs` that the file has applied. When the file opens, dclean applies the pending migrations in one transaction. dclean holds a lock on `history.db.lock` while it opens and migrates the file, so two processes never migrate at the same time. Before a pending migration, dclean writes a copy of the file to `history.db.bak`, in place of an older copy only when the new copy is complete. A file from before version 6 has no migration: dclean moves it to `history.db.bak` and creates a new database. dclean logs each copy and move to stderr. A file from a newer dclean stays as it is, and the history of that run stays in memory. A failed migration rolls back, so the file keeps its rows and `history.db.bak` stays. When the file cannot open, the app writes the error to stderr and keeps the history of that run in memory.
@@ -192,7 +214,8 @@ The SSE stream sends a `state_updated` snapshot of the current state first, on e
 
 The names are the names of the Rust types; `bindings.ts` is the reference.
 
-- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null, outcome: 'finished' | 'cancelled' | 'failed' | null, imported: ImportedScan | null }`: `outcome` is null before the first scan and while a scan runs. `imported` is set while the results come from a scan export, or from the cached tree of the root while a scan runs.
+- `AppState { root: string, scanning: boolean, summary: ScanSummary | null, error: string | null, outcome: 'finished' | 'cancelled' | 'failed' | null, imported: ImportedScan | null, grafted: Grafted | null }`: `outcome` is null before the first scan and while a scan runs. `imported` is set while the results come from a scan export, or from the cached tree of the root while a scan runs. `grafted` is set when the last scan copied a folder from the scan before it.
+- `Grafted { path, scanned_at }`: the folder that the scan copied from the scan before it, and the start of the oldest walk of that folder (RFC 3339 in UTC). See [Widen a scan](#widen-a-scan).
 - `ImportedScan { root, scanned_at, cached }`: the scanned folder and the end of the scan (RFC 3339 in UTC), as the file recorded them. `cached` is true for the cached tree of the [scan cache](#scan-cache), and `scanned_at` gives its age; it is false for a scan export.
 - `ScanSummary { total_bytes, entries, unreadable, unreadable_paths: Unreadable[], cleanable_bytes, candidates, duration_ms }`. `unreadable` counts the entries that the scan could not read; when it is above 0, the totals are incomplete and lower than the real use. `unreadable_paths` holds the first 50 of them.
 - `Unreadable { path, operation: 'read_dir' | 'metadata' | 'read', reason: 'denied' | 'missing' | 'error' }`. `read_dir` is a folder that could not be listed, `metadata` an entry whose size and type could not be read, and `read` a file whose content `find_duplicates` could not read. `denied` is a permission error, and `missing` an entry that went away during the scan. dclean never raises its privileges: the UI and `dclean scan` tell the user to give Full Disk Access on macOS or read permission on Linux.
