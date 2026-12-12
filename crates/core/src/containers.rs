@@ -104,6 +104,7 @@ impl ContainerEngine {
     pub fn prune_command(&self) -> Result<Command, Error> {
         let args = self.checked_clean_args()?;
         let mut command = Command::new(&args[0]);
+        crate::shell::apply_desktop_path(&mut command);
         command.args(&args[1..]).current_dir(expand_home("~"));
         Ok(command)
     }
@@ -157,7 +158,7 @@ pub struct EngineClis {
 
 impl EngineClis {
     pub fn find() -> Self {
-        let path = std::env::var_os("PATH");
+        let path = crate::shell::executable_path();
         let home = expand_home("~");
         Self {
             docker: find_cli("docker", path.as_deref(), &home),
@@ -199,6 +200,7 @@ struct Target {
 
 fn run(cli: &Path, args: &[&str], cancel: &AtomicBool) -> Result<String, RunError> {
     let mut cmd = Command::new(cli);
+    crate::shell::apply_desktop_path(&mut cmd);
     cmd.args(args);
     run_until(cmd, TIMEOUT, cancel)
 }

@@ -324,7 +324,7 @@ fn find_binary(exe: Option<&Path>, path: Option<&OsStr>, home: &Path) -> String 
 /// [`find_binary`] for this process.
 pub fn dclean_binary() -> String {
     let exe = std::env::current_exe().ok();
-    let path = std::env::var_os("PATH");
+    let path = dclean_core::shell::executable_path();
     find_binary(exe.as_deref(), path.as_deref(), &expand_home("~"))
 }
 

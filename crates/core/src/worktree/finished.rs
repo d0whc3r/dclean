@@ -296,7 +296,7 @@ pub(super) fn why(command: &[&str], e: RunError) -> String {
 
 /// The `gh` program: the first in a folder of PATH or in a usual install folder.
 pub fn find_gh() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH");
+    let path = crate::shell::executable_path();
     crate::containers::find_cli("gh", path.as_deref(), &crate::expand_home("~"))
 }
 

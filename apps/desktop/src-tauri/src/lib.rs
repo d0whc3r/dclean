@@ -633,6 +633,9 @@ fn scan_folder_argument(app: &tauri::App, state: &App) {
 }
 
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    dclean_core::shell::init_desktop_path();
+
     let specta = specta_builder();
 
     #[cfg(debug_assertions)]

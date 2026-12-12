@@ -125,6 +125,7 @@ impl Error {
 /// cannot run a program through `core.fsmonitor`, a hook, `gpg.program` (for
 /// `log.showSignature`), or a pager. A filter driver can still run: see `worktree::status`.
 pub(crate) fn git_command(mut base: std::process::Command) -> std::process::Command {
+    shell::apply_desktop_path(&mut base);
     let config_vars: Vec<std::ffi::OsString> = std::env::vars_os()
         .map(|(key, _)| key)
         .chain(base.get_envs().map(|(key, _)| key.to_os_string()))
