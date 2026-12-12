@@ -242,7 +242,7 @@ impl Walk<'_> {
         if self.cancel.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(entries) = fs::read_dir(path) else {
+        let Ok(entries) = crate::fsmeta::read_dir(path) else {
             self.note(SizeNote::Unreadable);
             return;
         };
@@ -449,7 +449,7 @@ fn snapshot_count(
     mount: &Path,
     tmutil: &dyn Fn(&Path) -> Option<String>,
 ) -> Option<u32> {
-    let entries = |dir: PathBuf| fs::read_dir(dir).ok().map(|d| d.count() as u32);
+    let entries = |dir: PathBuf| crate::fsmeta::read_dir(&dir).ok().map(|d| d.count() as u32);
     match fs_type? {
         "apfs" => Some(
             tmutil(mount)?
@@ -610,6 +610,27 @@ mod tests {
         assert_eq!(m.logical_bytes, 1, "{m:?}");
         assert!(m.notes.contains(&SizeNote::Unreadable), "{m:?}");
         assert!(m.estimated());
+    }
+
+    /// A chain deeper than the serial open depth of `fsmeta::read_dir` (#139).
+    #[test]
+    fn measure_of_a_deep_chain_matches_the_scan() {
+        let dir = temp("deep-chain");
+        let mut folder = dir.clone();
+        for d in 0..40 {
+            folder.push(format!("d{d}"));
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("f"), [1u8; 64]).unwrap();
+        }
+
+        let m = measure(&dir);
+        let tree = crate::tree::scan(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(tree.nodes.len(), 81, "the root, 40 folders, and 40 files");
+        assert_eq!(m.logical_bytes, 40 * 64, "{m:?}");
+        assert_eq!(m.disk_bytes, tree.nodes[0].size, "{m:?}");
+        assert!(!m.notes.contains(&SizeNote::Unreadable), "{m:?}");
     }
 
     #[test]

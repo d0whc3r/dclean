@@ -389,7 +389,7 @@ fn walk(dir: &Path, skip: &Skip, min: u64, config: &Config, log: &Log) -> Vec<Du
     if log.stopped() {
         return Vec::new();
     }
-    let entries = match fs::read_dir(dir) {
+    let entries = match crate::fsmeta::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
             log.unreadable(dir, ReadOp::ReadDir, &e);
