@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.5.0](https://github.com/d0whc3r/dclean/compare/v0.4.0...v0.5.0) (2026-12-12)
+
+
+### Features
+
+* **desktop:** open a folder with dclean from the Linux file manager ([d6a3bc2](https://github.com/d0whc3r/dclean/commit/d6a3bc2b98a4f43d2b595ff1efad4ad338ad6294)), closes [#126](https://github.com/d0whc3r/dclean/issues/126)
+* **explorer:** hatch the cleanable share and add file-count and age modes ([37b3158](https://github.com/d0whc3r/dclean/commit/37b31585e0a83143e2b9cb21724ea4874283242d)), closes [#121](https://github.com/d0whc3r/dclean/issues/121)
+* **release:** publish the dclean-bin AUR package ([6df6c0d](https://github.com/d0whc3r/dclean/commit/6df6c0dfca65eb019ad8bc806792b90cef2bf777)), closes [#127](https://github.com/d0whc3r/dclean/issues/127)
+* report stale agent experiments and scratch folders ([69ccac6](https://github.com/d0whc3r/dclean/commit/69ccac632c46e6ba7e1c6017f70ce5fe4f8b3ed5)), closes [#122](https://github.com/d0whc3r/dclean/issues/122)
+* **scanner:** keep the mtime of each entry in the tree ([875e9f0](https://github.com/d0whc3r/dclean/commit/875e9f03cd09e8483416ac8ae5cfba4354ee2c6b)), closes [#135](https://github.com/d0whc3r/dclean/issues/135)
+* show the free space after the selection for each volume ([57bb8c0](https://github.com/d0whc3r/dclean/commit/57bb8c09e9f84a1e6586674d683db017ba6b0539)), closes [#117](https://github.com/d0whc3r/dclean/issues/117)
+
+
+### Bug Fixes
+
+* **release:** let the Windows desktop build pass the missing CRT PDB warnings ([3642bd9](https://github.com/d0whc3r/dclean/commit/3642bd97853dfdbadf922d2f59798dd2a940754c))
+* **scanner:** count each hardlinked file once at its first path ([1c4f255](https://github.com/d0whc3r/dclean/commit/1c4f255ac0cdc3e297192bce5e829ae0947b1648)), closes [#110](https://github.com/d0whc3r/dclean/issues/110)
+* **scanner:** do not cross a bind mount from the same filesystem ([514856a](https://github.com/d0whc3r/dclean/commit/514856ada3f899cb6832a85e36072b81fb495f8c)), closes [#132](https://github.com/d0whc3r/dclean/issues/132)
+* **scanner:** the size walk and the duplicate listing skip a bind mount ([2b152a2](https://github.com/d0whc3r/dclean/commit/2b152a295aa23a7658bec1f03157bb1b43c756bc)), closes [#138](https://github.com/d0whc3r/dclean/issues/138)
+* the Explorer move to Trash refuses a mount point ([56cc23f](https://github.com/d0whc3r/dclean/commit/56cc23f928d9b8d373cc20b5d0b6df6c7e74a33b)), closes [#136](https://github.com/d0whc3r/dclean/issues/136)
+* the Explorer move to Trash uses the deny list of a cleanup ([c443d6b](https://github.com/d0whc3r/dclean/commit/c443d6bcd38f1da10c1cf6bd8a748bf07780ca54)), closes [#133](https://github.com/d0whc3r/dclean/issues/133)
+
+
+### Performance Improvements
+
+* **scanner:** open deep folders one at a time on macOS ([e95738d](https://github.com/d0whc3r/dclean/commit/e95738d58144412a064bc5104f6af021b6096912)), closes [#134](https://github.com/d0whc3r/dclean/issues/134)
+* **scanner:** read each entry with statx relative to the folder on Linux ([6fe3aae](https://github.com/d0whc3r/dclean/commit/6fe3aaee20223aa5ff87978160bcfec6f31b85dd)), closes [#111](https://github.com/d0whc3r/dclean/issues/111)
+* **scanner:** the size walk and the duplicate listing open deep folders one at a time ([6cee507](https://github.com/d0whc3r/dclean/commit/6cee507596ad34e0decee51219f0fd1d2585ae80)), closes [#139](https://github.com/d0whc3r/dclean/issues/139)
+
 ## [0.4.0](https://github.com/d0whc3r/dclean/compare/v0.3.0...v0.4.0) (2026-12-11)
 
 
