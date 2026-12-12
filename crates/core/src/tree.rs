@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,6 +12,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::Mounts;
+use crate::fsmeta::Stat;
 use crate::rules::{CACHEDIR_TAG_RULE, Rule};
 
 pub const NO_PARENT: u32 = u32::MAX;
@@ -102,9 +104,9 @@ pub const CACHEDIR_SIGNATURE: &[u8; 43] = b"Signature: 8a477f597d28d172789f06886
 /// True when the regular file `path`, which `meta` (not following symlinks) describes,
 /// starts with the `CACHEDIR.TAG` signature. A symlinked tag or a file that was replaced
 /// after `meta` was read is refused.
-fn has_cachedir_signature(path: &Path, meta: &fs::Metadata) -> bool {
+fn has_cachedir_signature(path: &Path, meta: &Stat) -> bool {
     use std::io::Read;
-    if !meta.is_file() {
+    if !meta.is_file {
         return false;
     }
     let Ok(mut file) = fs::File::open(path) else {
@@ -112,7 +114,7 @@ fn has_cachedir_signature(path: &Path, meta: &fs::Metadata) -> bool {
     };
     // The open follows a symlink, so the file must be the same one that the scan saw.
     let same = crate::fsmeta::file_identity(&file)
-        .is_ok_and(|id| crate::fsmeta::identity(path, meta).is_ok_and(|seen| seen == id));
+        .is_ok_and(|id| meta.identity(path).is_ok_and(|seen| seen == id));
     let mut head = [0u8; 43];
     same && file.read_exact(&mut head).is_ok() && &head == CACHEDIR_SIGNATURE
 }
@@ -332,12 +334,12 @@ pub(crate) fn scan_in(
     rules: &[Rule],
     found: FoundHook<'_>,
 ) -> std::io::Result<Tree> {
-    let meta = fs::symlink_metadata(root)?;
+    let meta = Stat::of(&fs::symlink_metadata(root)?);
     let ctx = Ctx {
         rules,
         tag_rule: rules.iter().find(|r| r.id == CACHEDIR_TAG_RULE),
         found,
-        dev: crate::fsmeta::dev(&meta),
+        dev: meta.dev,
         mounts: mounts.below(root)?,
         errors: AtomicU64::new(0),
         unreadable: Mutex::default(),
@@ -404,97 +406,90 @@ fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
     }
 }
 
-/// The `Node::mtime` of `meta`, which the scan has already read: no extra syscall.
-fn mtime(meta: &fs::Metadata) -> u32 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
-}
-
 /// Returns the pre-order subtree of one directory and its hardlinked files, in pre-order. Parent
 /// and link indices are local to it. A file with more than one link counts its full size here;
 /// [`count_links_once`] counts it once after the walk.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
-// ponytail: std::fs stats each entry; use getattrlistbulk (macOS) / statx on a dir fd if the scan is IO-call bound.
+// ponytail: std::fs stats each entry on macOS; use getattrlistbulk if the scan there is IO-call bound.
 fn scan_dir<'a>(
     path: &Path,
     name: Box<str>,
-    meta: &fs::Metadata,
+    meta: &Stat,
     ctx: &Ctx<'a>,
     place: &Place<'a>,
 ) -> (Vec<Node>, Vec<Link>) {
     let mut links = Vec::new();
     let mut nodes = vec![Node {
         name,
-        size: crate::fsmeta::disk_bytes(meta),
+        size: meta.disk_bytes,
         parent: NO_PARENT,
         descendants: 0,
-        mtime: mtime(meta),
+        mtime: meta.mtime,
         is_dir: true,
         cache_tag: false,
     }];
     // Reading a dataless (cloud-only) folder downloads it.
-    if ctx.cancel.load(Ordering::Relaxed) || crate::measure::is_dataless(meta) {
+    if ctx.cancel.load(Ordering::Relaxed) || meta.dataless {
         return (nodes, links);
     }
     let mut subdirs = Vec::new();
 
-    let entries = match crate::fsmeta::read_dir(path) {
-        Ok(entries) => entries,
-        Err(e) => {
-            ctx.unreadable(path, ReadOp::ReadDir, &e);
-            return (nodes, links);
-        }
-    };
-    for entry in entries {
+    // `meta` of a symlinked scan root is not a folder, so only that open follows a symlink.
+    let listed = crate::fsmeta::read_dir_stats(path, meta.is_dir, |entry| {
         // A folder can hold millions of entries.
         if ctx.cancel.load(Ordering::Relaxed) {
-            return (nodes, links);
+            return ControlFlow::Break(());
         }
-        let entry = match entry {
+        let (file_name, meta) = match entry {
             Ok(entry) => entry,
             Err(e) => {
                 ctx.unreadable(path, ReadOp::ReadDir, &e);
-                continue;
+                return ControlFlow::Continue(());
             }
         };
-        // DirEntry::metadata does not follow symlinks.
-        let meta = match entry.metadata() {
+        let meta = match meta {
             Ok(meta) => meta,
             Err(e) => {
-                ctx.unreadable(&entry.path(), ReadOp::Metadata, &e);
-                continue;
+                ctx.unreadable(&path.join(file_name), ReadOp::Metadata, &e);
+                return ControlFlow::Continue(());
             }
         };
-        let name: Box<str> = entry.file_name().to_string_lossy().into();
+        let name: Box<str> = file_name.to_string_lossy().into();
         // Only a folder with an entry named CACHEDIR.TAG pays for the 43-byte read.
-        if &*name == "CACHEDIR.TAG" && has_cachedir_signature(&entry.path(), &meta) {
+        if &*name == "CACHEDIR.TAG" && has_cachedir_signature(&path.join(file_name), &meta) {
             nodes[0].cache_tag = true;
         }
-        if meta.is_dir() {
-            let path = entry.path();
-            if crate::fsmeta::dev(&meta) == ctx.dev && !ctx.mounts.contains(&path) {
+        if meta.is_dir {
+            let path = path.join(file_name);
+            if meta.dev == ctx.dev && !ctx.mounts.contains(&path) {
                 subdirs.push((path, name, meta));
             }
-            continue;
+            return ControlFlow::Continue(());
         }
         // A file on another device is a mount point of one file, a rare case. Its inode can equal
         // an inode of the scan device, so it stays out of the list and counts in full.
-        if let Some(((dev, ino), _)) = crate::fsmeta::hard_link(&meta)
-            && dev == ctx.dev
+        if let Some(ino) = meta.link
+            && meta.dev == ctx.dev
         {
             links.push((ino, nodes.len() as u32));
         }
         nodes.push(Node {
             name,
-            size: crate::fsmeta::disk_bytes(&meta),
+            size: meta.disk_bytes,
             parent: 0,
             descendants: 0,
-            mtime: mtime(&meta),
+            mtime: meta.mtime,
             is_dir: false,
             cache_tag: false,
         });
+        ControlFlow::Continue(())
+    });
+    if let Err(e) = listed {
+        ctx.unreadable(path, ReadOp::ReadDir, &e);
+        return (nodes, links);
+    }
+    if ctx.cancel.load(Ordering::Relaxed) {
+        return (nodes, links);
     }
 
     // Each subfolder counts itself when it is scanned.
@@ -626,7 +621,7 @@ mod tests {
         fs::write(&seen, b"not a tag").unwrap();
         fs::write(&tag, CACHEDIR_SIGNATURE).unwrap();
         // `meta` describes the file that the scan saw; `tag` stands for the file that replaced it.
-        let meta = fs::symlink_metadata(&seen).unwrap();
+        let meta = Stat::of(&fs::symlink_metadata(&seen).unwrap());
 
         let signed = has_cachedir_signature(&tag, &meta);
         fs::remove_dir_all(&dir).unwrap();
