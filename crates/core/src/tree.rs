@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::Mounts;
 use crate::fsmeta::Stat;
+#[cfg(target_os = "macos")]
+use crate::fsmeta::bulk::read_dir_stats;
+#[cfg(not(target_os = "macos"))]
+use crate::fsmeta::read_dir_stats;
 use crate::rules::{CACHEDIR_TAG_RULE, Rule};
 
 pub const NO_PARENT: u32 = u32::MAX;
@@ -447,7 +451,6 @@ fn count_links_once(nodes: &mut [Node], mut links: Vec<Link>) {
 /// more than one link counts its full size here; [`count_links_once`] counts it once after the
 /// walk.
 // ponytail: subtrees are copied once per level when merged (O(n * depth)); build in place if scans of 10M+ entries get slow.
-// ponytail: std::fs stats each entry on macOS; use getattrlistbulk if the scan there is IO-call bound.
 fn scan_dir<'a>(
     path: &Path,
     name: &str,
@@ -475,7 +478,7 @@ fn scan_dir<'a>(
     let mut subdirs = Vec::new();
 
     // `meta` of a symlinked scan root is not a folder, so only that open follows a symlink.
-    let listed = crate::fsmeta::read_dir_stats(path, meta.is_dir, |entry| {
+    let listed = read_dir_stats(path, meta.is_dir, |entry| {
         // A folder can hold millions of entries.
         if ctx.cancel.load(Ordering::Relaxed) {
             return ControlFlow::Break(());

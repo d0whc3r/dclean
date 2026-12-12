@@ -331,7 +331,7 @@ fn fs_type(path: &Path) -> Option<String> {
 }
 
 const UF_COMPRESSED: u32 = 0x20;
-const SF_DATALESS: u32 = 0x4000_0000;
+pub(crate) const SF_DATALESS: u32 = 0x4000_0000;
 
 /// The note of a file from its `st_flags`, size, and bytes on disk: dataless wins over
 /// compressed, and compressed over sparse.

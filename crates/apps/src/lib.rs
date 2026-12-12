@@ -548,7 +548,7 @@ fn confidence(name: &str, app: &InstalledApp) -> Option<Confidence> {
 }
 
 /// The uid of the current user: the owner of `$HOME`, or `u32::MAX` (nobody) without one.
-// ponytail: the owner of $HOME, not geteuid (unsafe_code is forbidden); use rustix::process::geteuid if dclean runs with the HOME of another user.
+// ponytail: the owner of $HOME, not geteuid (unsafe_code is denied); use rustix::process::geteuid if dclean runs with the HOME of another user.
 #[cfg(unix)]
 fn current_uid() -> u32 {
     use std::os::unix::fs::MetadataExt;

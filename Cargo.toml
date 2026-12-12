@@ -38,6 +38,7 @@ getrandom = "0.4"
 rust-embed = { version = "8.14", features = ["interpolate-folder-path", "mime-guess"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
+libc = "0.2"
 dunce = "1"
 winapi-util = "0.1"
 windows-sys = "0.101"
@@ -51,7 +52,9 @@ insta = "=1.49.0"
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `deny`, not `forbid`, so that `crates/core/src/fsmeta/bulk.rs` alone can allow the one
+# `getattrlistbulk` call that rustix does not wrap (#113).
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

@@ -3,9 +3,11 @@
 //! `stat`. Windows reads the identity from an open handle, because std has no stable volume serial
 //! number or file index there.
 
+#[cfg(not(target_os = "macos"))]
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
 use std::io;
+#[cfg(not(target_os = "macos"))]
 use std::ops::ControlFlow;
 use std::path::Path;
 
@@ -59,12 +61,20 @@ const SERIAL_OPEN_DEPTH: usize = 32;
 // ponytail: a fixed depth; measure the open time instead if trees near the limit get slow.
 pub(crate) fn read_dir(path: &Path) -> io::Result<std::fs::ReadDir> {
     #[cfg(target_os = "macos")]
+    return open_dir(path, || std::fs::read_dir(path));
+    #[cfg(not(target_os = "macos"))]
+    std::fs::read_dir(path)
+}
+
+/// Opens the folder `path` with `open`, one deep folder at a time, as [`read_dir`] does.
+#[cfg(target_os = "macos")]
+fn open_dir<T>(path: &Path, open: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     if path.components().count() > SERIAL_OPEN_DEPTH {
         static OPEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = OPEN.lock().unwrap();
-        return std::fs::read_dir(path);
+        return open();
     }
-    std::fs::read_dir(path)
+    open()
 }
 
 /// What the scan reads of one entry, not following a symlink.
@@ -118,17 +128,21 @@ fn mtime_secs(secs: i64) -> u32 {
     u32::try_from(secs.max(0)).unwrap_or(u32::MAX)
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) mod bulk;
+
 /// The bytes of one unit of `st_blocks` and `stx_blocks`.
 #[cfg(unix)]
 const BLOCK: u64 = 512;
 
 /// Lists the folder `path` and reads the [`Stat`] of each entry. `each` gets the name and the
 /// stat of each entry, or the error that ends the listing, and returns `Break` to stop. With
-/// `nofollow`, Linux refuses to open `path` when it is a symlink: the caller passes it for a
-/// folder that it read as a real folder, so a folder swapped for a symlink since then is not
-/// followed. The scan root can be a symlink, and its open follows it. macOS and Windows list with
-/// [`read_dir`] and read each entry with `DirEntry::metadata`, and ignore `nofollow`.
-#[cfg(not(target_os = "linux"))]
+/// `nofollow`, Linux and macOS refuse to open `path` when it is a symlink: the caller passes it
+/// for a folder that it read as a real folder, so a folder swapped for a symlink since then is not
+/// followed. The scan root can be a symlink, and its open follows it. Windows lists with
+/// [`read_dir`] and reads each entry with `DirEntry::metadata`, and ignores `nofollow`. macOS
+/// reads the entries in batches with `getattrlistbulk`, in `bulk::read_dir_stats`.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn read_dir_stats(
     path: &Path,
     _nofollow: bool,
@@ -341,8 +355,11 @@ mod imp {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    use bulk::read_dir_stats;
     use std::ffi::OsString;
     use std::fs;
+    use std::ops::ControlFlow;
 
     #[test]
     fn read_dir_stats_matches_symlink_metadata() {
@@ -379,7 +396,7 @@ mod tests {
         assert_eq!(listed, expected);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn read_dir_stats_does_not_follow_a_folder_swapped_for_a_symlink() {
         let dir = std::env::temp_dir().join(format!("dclean-swap-{}", std::process::id()));

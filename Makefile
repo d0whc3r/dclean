@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help install setup-rust dev dev-web web cli build build-web build-docs screenshots docs-cli docs-cli-check docs-mcp docs-mcp-check clean \
 	format format-js format-rust format-check format-check-js format-check-rust fix \
-	lint lint-js lint-rust lint-rust-windows typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust test-install e2e bench deps audit
+	lint lint-js lint-rust lint-rust-windows lint-rust-macos typecheck check ci ci-js ci-rust ci-rust-lint ci-rust-test test test-js test-rust test-install e2e bench deps audit
 
 help: ## Show the targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -78,6 +78,17 @@ lint-rust: ## Run locked clippy on all workspace targets
 # cargo-xwin downloads the Microsoft CRT and Windows SDK; XWIN_ACCEPT_LICENSE accepts their license.
 lint-rust-windows: ## Run locked clippy for Windows x64 with cargo-xwin
 	XWIN_ACCEPT_LICENSE=1 pnpm run lint:rust:windows
+# The Quality workflow runs on Linux; this check keeps the macOS-only code, such as
+# crates/core/src/fsmeta/bulk.rs, under clippy there. On Linux, cargo-zigbuild and the macOS SDK of
+# the CI image (MACOS_SDK_DIR) compile the C code of the dependencies for macOS.
+LINT_MACOS = clippy --locked --workspace --all-targets --all-features --target aarch64-apple-darwin -- -D warnings
+lint-rust-macos: ## Run locked clippy for macOS arm64
+ifeq ($(shell uname -s),Darwin)
+	cargo $(LINT_MACOS)
+else
+	SDKROOT="$$(find "$${MACOS_SDK_DIR:-/opt/macos-sdk}" -maxdepth 1 -name 'MacOSX*.sdk' -print -quit)" \
+		cargo-zigbuild $(LINT_MACOS)
+endif
 
 typecheck: ## Check TypeScript in the root and the workspace packages
 	pnpm run typecheck
@@ -87,7 +98,7 @@ check: format-check lint typecheck ## Run the daily checks without changes
 ci: ci-js ci-rust ## Run all the checks of the Quality workflow
 ci-js: format-check-js lint-js typecheck test-js build-web build-docs ## Run the JavaScript checks of the Quality workflow
 ci-rust: ci-rust-lint ci-rust-test ## Run the Rust checks of the Quality workflow
-ci-rust-lint: format-check-rust deps audit lint-rust lint-rust-windows ## Run the Rust lint checks of the Quality workflow
+ci-rust-lint: format-check-rust deps audit lint-rust lint-rust-windows lint-rust-macos ## Run the Rust lint checks of the Quality workflow
 ci-rust-test: test-rust test-install docs-cli-check docs-mcp-check ## Run the Rust tests, the install.sh test, and the docs checks of the Quality workflow
 
 test: test-js test-rust ## Run the frontend and Rust tests
