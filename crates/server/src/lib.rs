@@ -581,6 +581,7 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "list_folders" => reply(dclean_app::list_folders(
             args::<FolderArgs>(value)?.path.as_deref(),
         )?),
+        "list_volumes" => reply(dclean_app::list_volumes()?),
         "scan_roots" => reply(app.scan_roots()),
         "add_scan_root" => reply(app.add_scan_root(&args::<PathArgs>(value)?.path)?),
         "remove_scan_root" => reply(app.remove_scan_root(&args::<PathArgs>(value)?.path)?),

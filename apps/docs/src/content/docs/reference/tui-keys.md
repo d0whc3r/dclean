@@ -20,6 +20,7 @@ This page lists every key of `dclean tui`. Press `?` in the terminal UI to see a
 | `/` | Filter the list. `eco:js` keeps one ecosystem. The Overview has no filter. |
 | `s` | Sort by size or by name. |
 | `r` | Scan the folder again. |
+| `v` | List the mounted volumes, with their free space. `j` and `k` move, `Enter` scans the selected volume, and `Esc` closes the list. |
 | `J` | Move to the Jobs panel, or back to the list. |
 | `c` | In the Jobs panel, cancel the selected job. |
 | `U` | Restart after an update, when the footer says that a new version is ready. |

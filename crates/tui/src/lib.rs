@@ -541,6 +541,7 @@ fn load(app: &App, load: Load) -> Loaded {
         Load::Caches => app.list_caches().map(Loaded::Caches),
         Load::Worktrees => Ok(Loaded::Worktrees(app.list_worktrees())),
         Load::WorktreePrs => app.check_worktree_prs().map(Loaded::Worktrees),
+        Load::Volumes => dclean_app::list_volumes().map(Loaded::Volumes),
         Load::Rules => app.list_rules().map(Loaded::Rules),
         Load::History => app.history(&filter).map(Loaded::History),
         Load::Disk => app.disk_usage(None).map(Loaded::Disk),

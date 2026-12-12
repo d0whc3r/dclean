@@ -12,6 +12,7 @@ use dclean_app::{
     InstalledApp, ItemList, Job, JobRequest, McpCall, McpClient, McpStats, McpStatus, McpWritePlan,
     OrphanReport, PathCrumb, PausedDuplicates, Plan, RuleDetails, RuleImportCheck, RuleTest,
     RuleView, ScanDiff, ScanRoot, SelectionExport, SelectionSize, StaleExperiment, TreeEntry,
+    Volume,
 };
 use dclean_core::{GitReport, McpConfig, Method, Rule, TrashStatus, Worktree};
 use serde::{Deserialize, Serialize};
@@ -463,6 +464,11 @@ async fn list_folders(app: State<'_, App>, path: Option<String>) -> Result<Folde
 }
 
 #[tauri::command]
+async fn list_volumes(app: State<'_, App>) -> Result<Vec<Volume>, AppError> {
+    blocking(&app, |_| dclean_app::list_volumes()).await
+}
+
+#[tauri::command]
 async fn scan_roots(app: State<'_, App>) -> Result<Vec<ScanRoot>, AppError> {
     blocking(&app, |a| Ok(a.scan_roots())).await
 }
@@ -555,6 +561,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             open_rule_docs,
             rule_details,
             list_folders,
+            list_volumes,
             scan_roots,
             add_scan_root,
             remove_scan_root,

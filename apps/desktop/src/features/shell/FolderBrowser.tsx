@@ -1,10 +1,15 @@
 import { api } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUp, Folder } from 'lucide-react'
+import { ArrowUp, Folder, HardDrive } from 'lucide-react'
 import { useState } from 'react'
 
-/** Browses the folders of the server for `dclean web`, which has no native folder dialog. */
+import { formatBytes } from '@/lib/format'
+
+/**
+ * Browses the folders of the server for `dclean web`, which has no native folder dialog. The
+ * mounted volumes go above the folders, and a click opens the mount point of one.
+ */
 export function FolderBrowser({
   start,
   onPick,
@@ -17,6 +22,13 @@ export function FolderBrowser({
     queryKey: ['folders', path],
     queryFn: () => api.listFolders(path),
     retry: false,
+  })
+  const volumes = useQuery({
+    queryKey: ['volumes'],
+    queryFn: api.listVolumes,
+    retry: false,
+    // A drive can mount or unmount between two opens of the browser.
+    staleTime: 0,
   })
   const data = list.data
 
@@ -35,6 +47,32 @@ export function FolderBrowser({
         </Button>
         <span className="min-w-0 truncate measured text-sm">{data?.path ?? path ?? '~'}</span>
       </div>
+      {volumes.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {volumes.error.message}
+        </p>
+      )}
+      {volumes.data !== undefined && volumes.data.length > 0 && (
+        <ul className="max-h-32 overflow-y-auto rounded-md border" aria-label="Volumes">
+          {volumes.data.map((volume) => (
+            <li key={volume.mount}>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-2 py-1 text-left text-sm hover:bg-muted"
+                title={volume.mount}
+                aria-current={data?.path === volume.mount ? 'location' : undefined}
+                onClick={() => setPath(volume.mount)}
+              >
+                <HardDrive aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{volume.name}</span>
+                <span className="shrink-0 measured text-muted-foreground">
+                  {formatBytes(volume.free_bytes)} free of {formatBytes(volume.total_bytes)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {list.isError && (
         <p role="alert" className="text-sm text-destructive">
           {list.error.message}

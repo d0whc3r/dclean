@@ -37,7 +37,7 @@ sidebar:
 |trash   /home/u/code/web/node_modules  ok, 2.1 GiB freed                                                    |
 |trash   /home/u/code/web/node_modules  queued                                                               |
 +------------------------------------------------------------------------------------------------------------+
- j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit  [#       ] / 412.0 GiB free, 17% used
+ Enter open  r rescan  v volumes  E empty Trash  J jobs  ? help  q quit  [#       ] / 412.0 GiB free, 17% used
 ```
 
 ## Start the terminal UI
@@ -98,6 +98,7 @@ The Jobs panel shows each cleanup while it runs. Press `J` to move to the panel,
 | `/`              | Filter the list. `eco:js` keeps one ecosystem.    |
 | `s`              | Sort by size or by name.                          |
 | `r`              | Scan again.                                       |
+| `v`              | Pick a mounted volume and scan it.                |
 | `Esc`            | Close a dialog, clear the filter, or stop a scan. |
 | `?`              | Show all the keys.                                |
 | `q`, `Ctrl+C`    | Quit.                                             |

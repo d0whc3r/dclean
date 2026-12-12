@@ -56,6 +56,7 @@ import type {
   StaleExperiment,
   TrashStatus,
   TreeEntry,
+  Volume,
   Worktree,
 } from './bindings.ts'
 import { ApiError, kindOf, messageOf } from './errors.ts'
@@ -336,6 +337,8 @@ export const api = {
   /** The newest `limit` MCP tool calls, newest first. */
   mcpCalls: (limit = 100) => call<McpCall[]>('mcp_calls', { limit }),
   listFolders: (path: string | null) => call<FolderList>('list_folders', { path }),
+  /** The mounted volumes, with their size and free space, for the folder browser. */
+  listVolumes: () => call<Volume[]>('list_volumes'),
   scanRoots: () => call<ScanRoot[]>('scan_roots'),
   addScanRoot: (path: string) => call<ScanRoot[]>('add_scan_root', { path }),
   removeScanRoot: (path: string) => call<ScanRoot[]>('remove_scan_root', { path }),

@@ -63,22 +63,49 @@ impl Mounts {
     }
 }
 
+/// The mount points that a person can pick to scan, sorted: the mount table without the pseudo
+/// filesystems and the system volumes. On Windows, the drive letters that exist.
+pub fn volumes() -> Result<Vec<PathBuf>, Error> {
+    #[cfg(target_os = "linux")]
+    let mut points = volumes_of_mountinfo(&read_mountinfo()?);
+    #[cfg(target_os = "macos")]
+    let mut points = volumes_of_mount_output(&run_mount()?);
+    #[cfg(windows)]
+    let mut points: Vec<PathBuf> = ('A'..='Z')
+        .map(|letter| PathBuf::from(format!("{letter}:\\")))
+        .filter(|drive| drive.exists())
+        .collect();
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let mut points: Vec<PathBuf> = Vec::new();
+    points.sort();
+    points.dedup();
+    Ok(points)
+}
+
+#[cfg(target_os = "linux")]
+fn read_mountinfo() -> Result<Vec<u8>, Error> {
+    const MOUNTINFO: &str = "/proc/self/mountinfo";
+    std::fs::read(MOUNTINFO)
+        .map_err(|e| Error::Other(format!("cannot read the mount table: {MOUNTINFO}: {e}")))
+}
+
 #[cfg(target_os = "linux")]
 fn read_table() -> Result<Vec<PathBuf>, Error> {
-    const MOUNTINFO: &str = "/proc/self/mountinfo";
-    let text = std::fs::read(MOUNTINFO)
-        .map_err(|e| Error::Other(format!("cannot read the mount table: {MOUNTINFO}: {e}")))?;
-    Ok(parse_mountinfo(&text))
+    Ok(parse_mountinfo(&read_mountinfo()?))
+}
+
+#[cfg(target_os = "macos")]
+fn run_mount() -> Result<String, Error> {
+    crate::run_with_timeout(
+        std::process::Command::new("/sbin/mount"),
+        std::time::Duration::from_secs(10),
+    )
+    .map_err(|e| Error::Other(format!("cannot read the mount table: /sbin/mount: {e:?}")))
 }
 
 #[cfg(target_os = "macos")]
 fn read_table() -> Result<Vec<PathBuf>, Error> {
-    let out = crate::run_with_timeout(
-        std::process::Command::new("/sbin/mount"),
-        std::time::Duration::from_secs(10),
-    )
-    .map_err(|e| Error::Other(format!("cannot read the mount table: /sbin/mount: {e:?}")))?;
-    Ok(parse_mount_output(&out))
+    Ok(parse_mount_output(&run_mount()?))
 }
 
 // ponytail: Windows has no mount table here. The scan treats a mount point as a symlink, and the
@@ -93,10 +120,38 @@ fn read_table() -> Result<Vec<PathBuf>, Error> {
 /// the kernel (`\040` for a space) decoded.
 #[cfg(any(target_os = "linux", all(test, unix)))]
 fn parse_mountinfo(text: &[u8]) -> Vec<PathBuf> {
+    mountinfo_entries(text).map(|(point, _)| point).collect()
+}
+
+/// The mount point and the filesystem type of each line of `/proc/self/mountinfo`. The type is
+/// the field after the `-` that ends the optional fields.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn mountinfo_entries(text: &[u8]) -> impl Iterator<Item = (PathBuf, &[u8])> {
     use std::os::unix::ffi::OsStrExt;
-    text.split(|&b| b == b'\n')
-        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
-        .map(|field| PathBuf::from(std::ffi::OsStr::from_bytes(&unescape(field))))
+    text.split(|&b| b == b'\n').filter_map(|line| {
+        let mut fields = line.split(|&b| b == b' ');
+        let point = fields.nth(4)?;
+        let fstype = fields.skip_while(|f| *f != b"-").nth(1).unwrap_or_default();
+        let point = PathBuf::from(std::ffi::OsStr::from_bytes(&unescape(point)));
+        Some((point, fstype))
+    })
+}
+
+/// The volumes of `/proc/self/mountinfo`: no kernel or runtime folder (`/proc`, `/sys`, `/dev`,
+/// `/run`, the snap packages of `/snap`) and no automount, snap image, or container layer. The
+/// removable drives of udisks2 below `/run/media` stay, and `/` always stays, also when it is the
+/// overlay root of a container.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn volumes_of_mountinfo(text: &[u8]) -> Vec<PathBuf> {
+    const SYSTEM: [&str; 5] = ["/proc", "/sys", "/dev", "/run", "/snap"];
+    const PSEUDO: [&[u8]; 4] = [b"autofs", b"squashfs", b"overlay", b"nsfs"];
+    mountinfo_entries(text)
+        .filter(|(point, fstype)| {
+            point == Path::new("/")
+                || point.starts_with("/run/media")
+                || !(SYSTEM.iter().any(|s| point.starts_with(s)) || PSEUDO.contains(fstype))
+        })
+        .map(|(point, _)| point)
         .collect()
 }
 
@@ -129,12 +184,32 @@ fn unescape(field: &[u8]) -> Vec<u8> {
 /// and parentheses, so the path starts at the first " on /" and ends at the last " (".
 #[cfg(any(target_os = "macos", test))]
 fn parse_mount_output(out: &str) -> Vec<PathBuf> {
-    out.lines()
-        .filter_map(|line| {
-            let (_, rest) = line.split_once(" on /")?;
-            let (path, _) = rest.rsplit_once(" (")?;
-            Some(Path::new("/").join(path))
+    mount_output_entries(out).map(|(point, _)| point).collect()
+}
+
+/// The mount point and the options, such as `apfs, local, nobrowse`, of each line of the output
+/// of `/sbin/mount`.
+#[cfg(any(target_os = "macos", test))]
+fn mount_output_entries(out: &str) -> impl Iterator<Item = (PathBuf, &str)> {
+    out.lines().filter_map(|line| {
+        let (_, rest) = line.split_once(" on /")?;
+        let (path, options) = rest.rsplit_once(" (")?;
+        let options = options.strip_suffix(')').unwrap_or(options);
+        Some((Path::new("/").join(path), options))
+    })
+}
+
+/// The volumes of the output of `/sbin/mount`: the volumes that Finder shows, without
+/// `nobrowse`, and the data volume `/System/Volumes/Data`, which holds the user folders. The
+/// scan does not cross from `/` into it, so it is a volume of its own.
+#[cfg(any(target_os = "macos", test))]
+fn volumes_of_mount_output(out: &str) -> Vec<PathBuf> {
+    const DATA: &str = "/System/Volumes/Data";
+    mount_output_entries(out)
+        .filter(|(point, options)| {
+            point == Path::new(DATA) || !options.split(", ").any(|o| o == "nobrowse")
         })
+        .map(|(point, _)| point)
         .collect()
 }
 
@@ -189,6 +264,59 @@ mod tests {
         let mounts = Mounts::read().unwrap();
 
         assert!(mounts.0.iter().any(|m| m == Path::new("/")), "{mounts:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn volumes_of_mountinfo_leave_out_pseudo_filesystems() {
+        let text = b"22 1 8:1 / / rw shared:1 - ext4 /dev/sda1 rw\n\
+            21 1 0:4 / / rw - overlay overlay rw\n\
+            23 22 0:5 / /proc rw - proc proc rw\n\
+            24 22 0:6 / /sys rw - sysfs sysfs rw\n\
+            25 22 0:7 / /dev/shm rw - tmpfs tmpfs rw\n\
+            26 22 0:8 / /run/user/1000 rw - tmpfs tmpfs rw\n\
+            27 22 0:9 / /tmp rw - tmpfs tmpfs rw\n\
+            28 22 0:10 / /misc rw - autofs systemd-1 rw\n\
+            29 22 7:1 / /snap/core/1 ro - squashfs /dev/loop1 ro\n\
+            30 22 0:11 / /var/lib/docker/overlay2/x/merged rw - overlay overlay rw\n\
+            36 22 8:2 / /media/my\\040disk rw shared:2 - ext4 /dev/sdb1 rw\n\
+            37 26 8:3 / /run/media/me/USB rw - ext4 /dev/sdc1 rw\n";
+
+        let volumes = volumes_of_mountinfo(text);
+
+        assert_eq!(
+            volumes,
+            [
+                PathBuf::from("/"),
+                PathBuf::from("/"),
+                PathBuf::from("/tmp"),
+                PathBuf::from("/media/my disk"),
+                PathBuf::from("/run/media/me/USB"),
+            ]
+        );
+    }
+
+    #[test]
+    fn volumes_of_macos_mount_output_keep_the_data_volume_and_browsable_volumes() {
+        let out = "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n\
+            devfs on /dev (devfs, local, nobrowse)\n\
+            /dev/disk3s6 on /System/Volumes/VM (apfs, local, noexec, journaled, noatime, nobrowse)\n\
+            /dev/disk3s2 on /System/Volumes/Preboot (apfs, local, journaled, nobrowse)\n\
+            /dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect, root data)\n\
+            map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)\n\
+            /dev/disk3s3 on /Volumes/Recovery (apfs, local, journaled, nobrowse)\n\
+            /dev/disk5s1 on /Volumes/My Disk (apfs, local, nodev, nosuid, journaled)\n";
+
+        let volumes = volumes_of_mount_output(out);
+
+        assert_eq!(
+            volumes,
+            [
+                PathBuf::from("/"),
+                PathBuf::from("/System/Volumes/Data"),
+                PathBuf::from("/Volumes/My Disk"),
+            ]
+        );
     }
 
     #[test]

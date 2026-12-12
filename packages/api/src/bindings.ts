@@ -72,6 +72,7 @@ export const commands = {
 	openRuleDocs: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_rule_docs", { id }, options)),
 	ruleDetails: (id: string, options?: InvokeOptions) => typedError<RuleDetails, AppError>(__TAURI_INVOKE("rule_details", { id }, options)),
 	listFolders: (path: string | null, options?: InvokeOptions) => typedError<FolderList, AppError>(__TAURI_INVOKE("list_folders", { path }, options)),
+	listVolumes: (options?: InvokeOptions) => typedError<Volume[], AppError>(__TAURI_INVOKE("list_volumes", undefined, options)),
 	scanRoots: (options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("scan_roots", undefined, options)),
 	addScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("add_scan_root", { path }, options)),
 	removeScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("remove_scan_root", { path }, options)),
@@ -1656,6 +1657,17 @@ export type UpdateConfig = {
 	 *  offer a restart; the other commands print a notice.
 	 */
 	auto?: boolean,
+};
+
+/**  A mounted volume in [`list_volumes`]. */
+export type Volume = {
+	/**  The mount point, such as `/`, `/Volumes/Backup`, or `C:\`. */
+	mount: string,
+	/**  The last name of the mount point, `/` for the root, or the drive, such as `C:`. */
+	name: string,
+	total_bytes: number,
+	/**  The bytes that the user can write, as in `disk_usage`. */
+	free_bytes: number,
 };
 
 /**  The free space of one volume now and after the cleanup of its selected items. */

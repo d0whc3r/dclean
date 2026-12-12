@@ -82,7 +82,7 @@ pub use dclean_core::{
 };
 pub use editor::edit_in_editor;
 pub use exclusions::{Exclusion, ExclusionEntry, ExclusionList, PathState};
-pub use folders::{Folder, FolderList, list_folders};
+pub use folders::{Folder, FolderList, Volume, list_folders, list_volumes};
 pub use free_space::{FreeAfter, VolumeFree};
 pub use gui_link::GuiLink;
 use ipc::GuiState;
@@ -1672,9 +1672,16 @@ fn statvfs_mount(resolved: &ResolvedMount, original: &Path) -> Result<DiskUsage,
 /// [`disk_usage_of`], for a measure before and after a clean.
 pub(crate) fn free_bytes_of(path: &Path) -> Result<(String, u64), AppError> {
     let resolved = resolve_mount(path)?;
-    let vfs = fs4::statvfs(&resolved.canonical)
+    let (_, free) = space_of(&resolved.canonical)
         .map_err(|e| AppError::new(format!("{}: {e}", path.display())))?;
-    Ok((resolved.mount, vfs.available_space()))
+    Ok((resolved.mount, free))
+}
+
+/// The total bytes of the volume of `path`, and its free bytes: the space that the user can
+/// write, from statvfs or GetDiskFreeSpaceEx.
+pub(crate) fn space_of(path: &Path) -> std::io::Result<(u64, u64)> {
+    let vfs = fs4::statvfs(path)?;
+    Ok((vfs.total_space(), vfs.available_space()))
 }
 
 /// Total, used, and free bytes of the volume of `path`, from statvfs or GetDiskFreeSpaceEx, and

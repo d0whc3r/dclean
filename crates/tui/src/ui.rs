@@ -124,6 +124,9 @@ pub fn render(frame: &mut Frame, m: &mut Model) {
     if m.help {
         render_help(frame, m, area);
     }
+    if m.volumes.is_some() {
+        render_volumes(frame, m, area);
+    }
     if m.confirm.is_some() {
         render_confirm(frame, m, area);
     }
@@ -308,7 +311,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
             Tab::Overview => {
-                "j/k move  Enter open  r rescan  E empty Trash  J jobs  ? help  q quit"
+                "Enter open  r rescan  v volumes  E empty Trash  J jobs  ? help  q quit"
             }
             Tab::Explorer => {
                 "1-9 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
@@ -1558,7 +1561,7 @@ const HELP: [(&str, &str); 23] = [
     ("y, Y", "copy as agent prompt, as paths"),
     ("/", "filter; eco:js keeps one ecosystem"),
     ("s", "sort by size or name"),
-    ("r", "scan again"),
+    ("r, v", "scan again, pick a volume to scan"),
     ("J, c", "focus the jobs, cancel a job"),
     ("S, u", "apps: system apps, uninstall"),
     ("o, t", "rules: origin filter, test"),
@@ -1570,6 +1573,38 @@ const HELP: [(&str, &str); 23] = [
     ("q, Ctrl+C", "quit"),
     ("mouse", "click a tab or row, scroll"),
 ];
+
+/// The list of the mounted volumes: Enter scans the selected one.
+fn render_volumes(frame: &mut Frame, m: &Model, area: Rect) {
+    let Some(volumes) = &m.volumes else { return };
+    let rect = popup(area, 72, volumes.len() as u16 + 2);
+    let rows = usize::from(rect.height.saturating_sub(2));
+    let lines: Vec<Line> = volumes
+        .iter()
+        .enumerate()
+        .skip(offset(m.volume_selected, rect.height.saturating_sub(2)))
+        .take(rows)
+        .map(|(i, v)| {
+            let line = Line::from(format!(
+                " {:<20} {:>10} free of {:<10} {}",
+                clean_line(&v.name),
+                format_size(v.free_bytes),
+                format_size(v.total_bytes),
+                clean_line(&v.mount),
+            ));
+            if i == m.volume_selected {
+                line.reversed()
+            } else {
+                line
+            }
+        })
+        .collect();
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Paragraph::new(lines).block(m.block(" Volumes (Enter scans, Esc closes) ")),
+        rect,
+    );
+}
 
 fn render_help(frame: &mut Frame, m: &Model, area: Rect) {
     let lines: Vec<Line> = HELP
@@ -1821,6 +1856,54 @@ mod tests {
         let mut m = full();
         m.update(Action::Help);
         assert!(draw(&mut m, 80, 24).contains(dclean_app::DOCS_URL));
+    }
+
+    #[test]
+    fn volumes_list_shows_each_volume_and_marks_the_selected_one() {
+        let mut m = full();
+        m.update(Action::Loaded(Loaded::Volumes(vec![
+            crate::model::tests::volume("/", "/"),
+            crate::model::tests::volume("/Volumes/Backup", "Backup"),
+        ])));
+        m.update(Action::Down);
+
+        let screen = draw(&mut m, 80, 24);
+
+        assert!(
+            screen.contains("Volumes (Enter scans, Esc closes)"),
+            "{screen}"
+        );
+        assert!(screen.contains("Backup"), "{screen}");
+        assert!(screen.contains("100.0 GiB free of 500.0 GiB"), "{screen}");
+        assert_eq!(m.volume_selected, 1);
+    }
+
+    #[test]
+    fn volumes_list_draws_only_the_selected_row_reversed() {
+        let mut m = full();
+        m.update(Action::Loaded(Loaded::Volumes(vec![
+            crate::model::tests::volume("/", "/"),
+            crate::model::tests::volume("/Volumes/Backup", "Backup"),
+        ])));
+        m.update(Action::Down);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+        terminal.draw(|f| render(f, &mut m)).expect("draw");
+        let buffer = terminal.backend().buffer();
+        let (w, h) = (buffer.area.width, buffer.area.height);
+        // The cell where `/Volumes/Backup` starts, the mount point of the selected row.
+        let at = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                "/Volumes/Backup"
+                    .chars()
+                    .zip(x..w)
+                    .all(|(c, cx)| buffer[(cx, y)].symbol() == c.to_string())
+            })
+            .expect("the Backup row");
+        let reversed = |(x, y): (u16, u16)| buffer[(x, y)].modifier.contains(Modifier::REVERSED);
+
+        assert!(reversed(at), "the selected row");
+        assert!(!reversed((at.0, at.1 - 1)), "the row of / above it");
     }
 
     #[test]

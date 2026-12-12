@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use dclean_app::{
     Alert, AlertCheck, Analysis, AppsProgress, Candidate, DiskUsage, Event, ExcludeKind,
     HistoryEntry, Job, JobAction, JobRequest, RuleDetails, RuleTest, RuleView, ScanOutcome,
-    ScanProgress, ScanSummary, SelectionSize, TreeEntry,
+    ScanProgress, ScanSummary, SelectionSize, TreeEntry, Volume,
 };
 use dclean_apps::{AppSize, InstalledApp, Plan, Scope};
 use dclean_core::{GitReport, McpConfig, RuleOrigin, Safety, TrashStatus, Worktree};
@@ -190,6 +190,8 @@ pub enum Load {
     Worktrees,
     /// The worktrees after `check_worktree_prs`, which runs `gh`.
     WorktreePrs,
+    /// The mounted volumes, for the volume list.
+    Volumes,
 }
 
 /// The result of a [`Load`].
@@ -213,6 +215,7 @@ pub enum Loaded {
     Plan(Plan),
     Mcp(Box<McpPage>),
     Worktrees(Vec<Worktree>),
+    Volumes(Vec<Volume>),
     Selection(Vec<JobRequest>, SelectionSize),
     /// The copied text of a selection, and the line for the status bar.
     Copied {
@@ -337,6 +340,8 @@ pub enum Action {
     Copy(CopyText),
     /// Reads the pull requests of the worktrees with `gh`.
     CheckPrs,
+    /// Opens the list of the mounted volumes, to scan one.
+    Volumes,
     Mcp(McpSwitch),
     /// A character typed into the filter or a confirmation.
     Input(char),
@@ -432,6 +437,9 @@ pub struct Model {
     /// Rule ids that only clean via `clean_cmd` and reject Trash/Delete by path.
     pub command_only_rules: BTreeSet<String>,
     pub confirm: Option<Confirm>,
+    /// The list of the mounted volumes, open while `Some`; Enter scans the selected one.
+    pub volumes: Option<Vec<Volume>>,
+    pub volume_selected: usize,
     pub help: bool,
     /// The details pane below 100 columns, opened with Enter.
     pub details: bool,
@@ -495,6 +503,8 @@ impl Model {
             alerts: Vec::new(),
             command_only_rules: BTreeSet::new(),
             confirm: None,
+            volumes: None,
+            volume_selected: 0,
             help: false,
             details: false,
             message: None,
@@ -887,6 +897,7 @@ impl Model {
             KeyCode::Char('/') => Action::Filter,
             KeyCode::Char('s') => Action::Sort,
             KeyCode::Char('r') => Action::Rescan,
+            KeyCode::Char('v') => Action::Volumes,
             KeyCode::Char('J') => Action::Jobs,
             KeyCode::Char('c') => Action::CancelJob,
             KeyCode::Char('?') => Action::Help,
@@ -971,6 +982,14 @@ impl Model {
             }
             self.set_sel(0);
             return Vec::new();
+        }
+        if self.volumes.is_some()
+            && !matches!(
+                action,
+                Action::Tick | Action::PollDisk | Action::App(_) | Action::Loaded(_)
+            )
+        {
+            return self.update_volumes(action);
         }
         if self.help
             && !matches!(
@@ -1095,11 +1114,8 @@ impl Model {
                 };
                 self.sort_lists();
             }
-            Action::Rescan => {
-                self.scanning = true;
-                self.previews.clear();
-                return vec![Effect::Scan(Some(self.root.clone()))];
-            }
+            Action::Rescan => return self.scan(self.root.clone()),
+            Action::Volumes => return vec![Effect::Load(Load::Volumes)],
             Action::Jobs => {
                 self.jobs_focus = !self.jobs_focus && !self.jobs.is_empty();
                 self.job_selected = self.job_selected.min(self.jobs.len().saturating_sub(1));
@@ -1447,6 +1463,41 @@ impl Model {
         self.confirm = Some(Confirm::new(Pending::MixedJobs(requests), bytes));
     }
 
+    /// Starts a scan of `root`.
+    fn scan(&mut self, root: String) -> Vec<Effect> {
+        self.scanning = true;
+        self.previews.clear();
+        vec![Effect::Scan(Some(root))]
+    }
+
+    /// Handles a key while the volume list is open: move, scan the selected volume, or close.
+    fn update_volumes(&mut self, action: Action) -> Vec<Effect> {
+        let count = self.volumes.as_ref().map_or(0, Vec::len);
+        match action {
+            Action::Up => self.volume_selected = self.volume_selected.saturating_sub(1),
+            Action::Down => {
+                self.volume_selected = (self.volume_selected + 1).min(count.saturating_sub(1));
+            }
+            Action::Enter => {
+                let picked = self.volumes.take().and_then(|mut list| {
+                    (self.volume_selected < list.len())
+                        .then(|| list.swap_remove(self.volume_selected).mount)
+                });
+                if let Some(mount) = picked {
+                    self.root = mount.clone();
+                    return self.scan(mount);
+                }
+            }
+            Action::Esc | Action::Volumes => self.volumes = None,
+            Action::Quit => {
+                self.volumes = None;
+                return self.step(Action::Quit);
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
     fn update_confirm(&mut self, action: Action) -> Vec<Effect> {
         let Some(confirm) = &mut self.confirm else {
             return Vec::new();
@@ -1696,6 +1747,13 @@ impl Model {
             }
             Loaded::History(h) => self.history = Some(h),
             Loaded::Disk(d) => self.disk = Some(d),
+            Loaded::Volumes(list) if list.is_empty() => {
+                self.message = Some("no volumes found".into());
+            }
+            Loaded::Volumes(list) => {
+                self.volumes = Some(list);
+                self.volume_selected = 0;
+            }
             Loaded::Trash(t) => self.trash = Some(t),
             Loaded::Analysis(a) => {
                 self.stale_projects = a
@@ -2162,6 +2220,66 @@ pub(crate) mod tests {
             }
         }
         effects
+    }
+
+    pub fn volume(mount: &str, name: &str) -> Volume {
+        Volume {
+            mount: mount.into(),
+            name: name.into(),
+            total_bytes: 500 << 30,
+            free_bytes: 100 << 30,
+        }
+    }
+
+    #[test]
+    fn tui_volumes_v_lists_the_volumes_and_enter_scans_the_selected_one() {
+        let mut m = scanned();
+
+        let read = press(&mut m, "v");
+        m.update(Action::Loaded(Loaded::Volumes(vec![
+            volume("/", "/"),
+            volume("/Volumes/Backup", "Backup"),
+        ])));
+        let moved = press(&mut m, "jd");
+        let scan = m.update(Action::Enter);
+
+        assert_eq!(read, [Effect::Load(Load::Volumes)]);
+        assert!(moved.is_empty(), "the picker takes the keys: {moved:?}");
+        assert_eq!(scan, [Effect::Scan(Some("/Volumes/Backup".into()))]);
+        assert!(m.volumes.is_none() && m.scanning && m.confirm.is_none());
+    }
+
+    #[test]
+    fn tui_volumes_j_past_the_last_volume_stays_on_the_last() {
+        let mut m = scanned();
+        m.update(Action::Loaded(Loaded::Volumes(vec![
+            volume("/", "/"),
+            volume("/Volumes/Backup", "Backup"),
+        ])));
+
+        press(&mut m, "jjj");
+
+        assert_eq!(m.volume_selected, 1);
+    }
+
+    #[test]
+    fn tui_volumes_an_empty_list_says_no_volumes_found() {
+        let mut m = scanned();
+
+        m.update(Action::Loaded(Loaded::Volumes(Vec::new())));
+
+        assert!(m.volumes.is_none());
+        assert_eq!(m.message.as_deref(), Some("no volumes found"));
+    }
+
+    #[test]
+    fn tui_volumes_esc_closes_the_list_without_a_scan() {
+        let mut m = scanned();
+        m.update(Action::Loaded(Loaded::Volumes(vec![volume("/", "/")])));
+
+        let effects = m.update(Action::Esc);
+
+        assert!(effects.is_empty() && m.volumes.is_none() && !m.scanning);
     }
 
     #[test]
