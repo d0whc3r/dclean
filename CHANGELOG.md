@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/d0whc3r/dclean/compare/v0.5.0...v0.5.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* resolve desktop commands using the macOS login shell PATH ([767d9a0](https://github.com/d0whc3r/dclean/commit/767d9a0b4aa12fb664f02ead6c90910bf85671fb))
+
 ## [0.5.0](https://github.com/d0whc3r/dclean/compare/v0.4.0...v0.5.0) (2026-12-12)
 
 
