@@ -51,6 +51,8 @@ The UI scans the folder first. Without a folder, it scans [the start folder](/dc
 
 ## Update the terminal UI
 
+Press `U` to check for and install an update manually, even when automatic checks are off.
+
 At start, `dclean tui` checks the latest GitHub release. When a newer version exists, it downloads the CLI in the background and replaces its binary. The footer then shows `dclean X is ready: press U to restart`. Press `U` to restore the terminal and start the new version with the same arguments. While a scan or a cleanup job runs, `U` does not restart, and the footer says why. To switch the check off, set [`[update] auto = false`](/dclean/reference/config/#update).
 
 ## Options

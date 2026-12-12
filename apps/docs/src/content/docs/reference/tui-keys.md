@@ -23,7 +23,7 @@ This page lists every key of `dclean tui`. Press `?` in the terminal UI to see a
 | `v` | List the mounted volumes, with their free space. `j` and `k` move, `Enter` scans the selected volume, and `Esc` closes the list. |
 | `J` | Move to the Jobs panel, or back to the list. |
 | `c` | In the Jobs panel, cancel the selected job. |
-| `U` | Restart after an update, when the footer says that a new version is ready. |
+| `U` | Check for and install an update. Press again to restart when the footer says it is ready. |
 | `?` | Show the keys. Any key closes the list. |
 | `Esc` | Close the details, leave the Jobs panel, clear the filter, or stop a scan. |
 | `q`, `Ctrl+C` | Quit. If a job still runs, the UI asks first. |

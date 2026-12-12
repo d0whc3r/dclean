@@ -12,7 +12,19 @@ Each dclean client checks the latest GitHub release when it starts, and updates 
 auto = false
 ```
 
+## Contents
+
+- [The desktop app](#the-desktop-app)
+- [dclean web](#dclean-web)
+- [The terminal UI](#the-terminal-ui)
+- [The other CLI commands](#the-other-cli-commands)
+- [Update the CLI by hand](#update-the-cli-by-hand)
+
 ## The desktop app
+
+Choose **dclean → Check for Updates…** on macOS or **Help → Check for Updates…** on Windows and Linux. This checks for and installs a newer release even when automatic updates are off. If you dismissed the restart notice, choose the same menu item to see it again.
+
+If macOS opens a read-only copy of dclean, quit the app. In Finder, move `dclean.app` from Downloads to Applications and open it there. Then check for updates again.
 
 At start, the app checks the latest release. When a newer version exists, it downloads and installs it in the background. Then a toast shows **dclean X is ready.** with **Restart**. Click **Restart** to start the new version. The toast stays until you close it.
 
@@ -25,6 +37,8 @@ At start, `dclean web` checks the latest release. When a newer version exists, i
 **Restart** starts the new version on the same port with the same session token, and the page reloads. While a scan or a cleanup job runs, the server refuses the restart with the status 409. Wait for it to end, and then click **Restart** again.
 
 ## The terminal UI
+
+Press `U` to check for and install an update, even with automatic updates off. If a check is running, `U` shows its progress. Once the update is ready, press `U` again to restart.
 
 At start, `dclean tui` checks the latest release. When a newer version exists, it downloads the CLI in the background and replaces its own binary. Then the footer shows `dclean X is ready: press U to restart`.
 
