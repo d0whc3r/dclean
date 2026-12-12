@@ -78,9 +78,7 @@ lint-rust: ## Run locked clippy on all workspace targets
 # cargo-xwin downloads the Microsoft CRT and Windows SDK; XWIN_ACCEPT_LICENSE accepts their license.
 lint-rust-windows: ## Run locked clippy for Windows x64 with cargo-xwin
 	XWIN_ACCEPT_LICENSE=1 pnpm run lint:rust:windows
-# The Quality workflow runs on Linux; this check keeps the macOS-only code, such as
-# crates/core/src/fsmeta/bulk.rs, under clippy there. On Linux, cargo-zigbuild and the macOS SDK of
-# the CI image (MACOS_SDK_DIR) compile the C code of the dependencies for macOS.
+# On Linux this target needs cargo-zigbuild and the macOS SDK in MACOS_SDK_DIR.
 LINT_MACOS = clippy --locked --workspace --all-targets --all-features --target aarch64-apple-darwin -- -D warnings
 lint-rust-macos: ## Run locked clippy for macOS arm64
 ifeq ($(shell uname -s),Darwin)
@@ -98,7 +96,8 @@ check: format-check lint typecheck ## Run the daily checks without changes
 ci: ci-js ci-rust ## Run all the checks of the Quality workflow
 ci-js: format-check-js lint-js typecheck test-js build-web build-docs ## Run the JavaScript checks of the Quality workflow
 ci-rust: ci-rust-lint ci-rust-test ## Run the Rust checks of the Quality workflow
-ci-rust-lint: format-check-rust deps audit lint-rust lint-rust-windows lint-rust-macos ## Run the Rust lint checks of the Quality workflow
+# Keep the platform SDKs out of routine checks. Release cross-compiles both targets on Linux.
+ci-rust-lint: format-check-rust deps audit lint-rust ## Run the native Rust lint checks of the Quality workflow
 ci-rust-test: test-rust test-install docs-cli-check docs-mcp-check ## Run the Rust tests, the install.sh test, and the docs checks of the Quality workflow
 
 test: test-js test-rust ## Run the frontend and Rust tests

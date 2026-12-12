@@ -48,15 +48,13 @@ jobs:
       - name: Install the system packages
         run: |
           sudo apt-get update
-          xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
-          xargs sudo apt-get install -y --no-install-recommends < .github/ci/chromium-packages.txt
-          sudo apt-get install -y --no-install-recommends lld llvm
+          cat .github/ci/{tauri,chromium}-packages.txt | xargs sudo apt-get install -y --no-install-recommends
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: quality
       - name: Read the Rust quality tools
         id: rust-tools
-        run: echo "tools=$(paste -sd, .config/rust-tools.txt)" >> "$GITHUB_OUTPUT"
+        run: echo "tools=$(grep -v '^cargo-xwin@' .config/rust-tools.txt | paste -sd, -)" >> "$GITHUB_OUTPUT"
       # Prebuilt binaries at the versions of .config/rust-tools.txt, so CI does not compile them.
       - name: Install Rust quality tools
         uses: taiki-e/install-action@v2

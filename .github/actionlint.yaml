@@ -1,2 +1,3 @@
 self-hosted-runner:
-  labels: [dclean, oci]
+  # actionlint 1.7.12 does not yet recognize the hosted Ubuntu 26.04 label.
+  labels: [dclean, oci, ubuntu-26.04]
