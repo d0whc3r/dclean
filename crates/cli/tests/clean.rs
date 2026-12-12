@@ -163,8 +163,10 @@ fn dry_run_free_after() {
         "{line}"
     );
     let trashed = text(&trash.stdout);
+    // The size in the parentheses is the reclaimable size, which depends on the block size of the filesystem.
     assert!(
-        trashed.contains("; 1 moved to the Trash (8.0 KiB): frees space when the Trash is emptied"),
+        trashed.contains("; 1 moved to the Trash (")
+            && trashed.contains("): frees space when the Trash is emptied"),
         "{trashed}"
     );
     let plan: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
