@@ -44,6 +44,27 @@ pub fn changed(meta: &Metadata) -> (i64, i64) {
     imp::changed(meta)
 }
 
+/// The depth in path components from which `read_dir` opens one folder at a time.
+#[cfg(target_os = "macos")]
+const SERIAL_OPEN_DEPTH: usize = 32;
+
+/// Opens the folder `path` for listing. macOS builds the path of each opened entry under one kernel
+/// lock, in a time that grows with the depth, and a thread that waits for that lock spins. On 100
+/// chains of 250 folders, the open took 94% of the CPU of a scan, and 14 threads used 25 times the
+/// CPU of one thread with no faster wall time (#134). One open of a deep folder at a time lets the
+/// other threads wait asleep, and the listing and the `stat` of the entries stay parallel. A
+/// shallow folder holds the kernel lock for a short time, so its opens stay parallel and fast.
+// ponytail: a fixed depth; measure the open time instead if trees near the limit get slow.
+pub(crate) fn read_dir(path: &Path) -> io::Result<std::fs::ReadDir> {
+    #[cfg(target_os = "macos")]
+    if path.components().count() > SERIAL_OPEN_DEPTH {
+        static OPEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = OPEN.lock().unwrap();
+        return std::fs::read_dir(path);
+    }
+    std::fs::read_dir(path)
+}
+
 #[cfg(unix)]
 mod imp {
     use std::fs::{File, Metadata};

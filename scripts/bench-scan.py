@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scan a fixture tree of fixed size with the release dclean and print wall time, CPU time, and peak memory.
+"""Scan fixture trees of fixed size with the release dclean and print wall time, CPU time, and peak memory.
 
 Run it with `make bench`, which builds target/release/dclean first. It needs os.wait4, so it runs on macOS and Linux.
 """
@@ -21,6 +21,8 @@ PROJECTS = 25  # each project holds about 4,000 files and 220 folders
 FANOUT = 10  # folders on each of the two levels under src/ and the artifact folder
 SRC_FILES = 25  # files in each leaf folder of src/
 ARTIFACT_FILES = 15  # files in each leaf folder of node_modules/ or target/
+CHAINS = 100  # the deep fixture: chains of nested folders (issue #134)
+DEPTH = 250  # folders in each chain, with one file in each folder
 
 
 class Counts:
@@ -68,6 +70,32 @@ def build_fixture(root):
     return counts
 
 
+def build_deep(root):
+    """Make CHAINS chains of DEPTH nested folders with one file in each folder."""
+    counts = Counts()
+    for c in range(CHAINS):
+        folder = root / f"chain{c}"
+        for d in range(DEPTH):
+            make_dir(folder, counts)
+            write_file(folder / "f", 64, counts)
+            folder = folder / "d"
+    return counts
+
+
+def build_flat(root):
+    """Make the same number of folders and files as build_deep, each folder one level under a chain folder."""
+    counts = Counts()
+    for c in range(CHAINS):
+        chain = root / f"chain{c}"
+        make_dir(chain, counts)
+        write_file(chain / "f", 64, counts)
+        for d in range(1, DEPTH):
+            folder = chain / f"d{d}"
+            make_dir(folder, counts)
+            write_file(folder / "f", 64, counts)
+    return counts
+
+
 def isolate(tmp):
     """Return a minimal env in which dclean measures only the fixture tree.
 
@@ -100,28 +128,41 @@ def scan(fixture, env):
     return wall, usage.ru_utime + usage.ru_stime, peak
 
 
+def bench(name, tmp, build, env):
+    """Build one fixture, scan it once to warm the file system cache, then print each round and the median.
+
+    The lines of the default fixture carry no name, so they read as before the deep and flat fixtures came.
+    """
+    fixture = tmp / name
+    fixture.mkdir()
+    counts = build(fixture)
+    prefix, label = ("", "") if name == "default" else (f"{name} ", f" {name}")
+    print(f"{prefix}fixture: {counts.folders} folders, {counts.files} files, {counts.bytes} bytes")
+    scan(fixture, env)  # warm-up: fills the file system cache
+    walls, cpus, peaks = [], [], []
+    for n in range(1, ROUNDS + 1):
+        wall, cpu, peak = scan(fixture, env)
+        walls.append(wall)
+        cpus.append(cpu)
+        peaks.append(peak)
+        print(f"round {n}: wall {wall:.3f} s, cpu {cpu:.3f} s, peak memory {peak:.1f} MiB")
+    print(
+        f"median of {ROUNDS} rounds{label}: wall {statistics.median(walls):.3f} s, "
+        f"cpu {statistics.median(cpus):.3f} s, peak memory {max(peaks):.1f} MiB"
+    )
+    shutil.rmtree(fixture)
+
+
 def main():
     if not DCLEAN.is_file():
         sys.exit(f"{DCLEAN} is missing: run `cargo build --release -p dclean` or `make bench`")
     tmp = Path(tempfile.mkdtemp(prefix="dclean-bench-"))
     try:
-        fixture = tmp / "tree"
-        fixture.mkdir()
-        counts = build_fixture(fixture)
-        print(f"fixture: {counts.folders} folders, {counts.files} files, {counts.bytes} bytes")
         env = isolate(tmp)
-        scan(fixture, env)  # warm-up: fills the file system cache
-        walls, cpus, peaks = [], [], []
-        for n in range(1, ROUNDS + 1):
-            wall, cpu, peak = scan(fixture, env)
-            walls.append(wall)
-            cpus.append(cpu)
-            peaks.append(peak)
-            print(f"round {n}: wall {wall:.3f} s, cpu {cpu:.3f} s, peak memory {peak:.1f} MiB")
-        print(
-            f"median of {ROUNDS} rounds: wall {statistics.median(walls):.3f} s, "
-            f"cpu {statistics.median(cpus):.3f} s, peak memory {max(peaks):.1f} MiB"
-        )
+        bench("default", tmp, build_fixture, env)
+        # The deep and flat fixtures hold the same number of entries, so their cpu times compare directly.
+        bench("deep", tmp, build_deep, env)
+        bench("flat", tmp, build_flat, env)
     finally:
         shutil.rmtree(tmp)
 

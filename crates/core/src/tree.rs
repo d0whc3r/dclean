@@ -418,7 +418,7 @@ fn scan_dir<'a>(
     }
     let mut subdirs = Vec::new();
 
-    let entries = match fs::read_dir(path) {
+    let entries = match crate::fsmeta::read_dir(path) {
         Ok(entries) => entries,
         Err(e) => {
             ctx.unreadable(path, ReadOp::ReadDir, &e);
@@ -559,6 +559,30 @@ mod tests {
             .unwrap();
         let sum: u64 = tree.children(a).map(|i| tree.nodes[i as usize].size).sum();
         assert!(tree.nodes[a as usize].size >= sum);
+    }
+
+    #[test]
+    fn scan_of_a_deep_chain_reaches_the_serial_open() {
+        // 40 levels below the temp folder pass the depth from which macOS opens one folder at a time.
+        let dir = std::env::temp_dir().join(format!("dclean-deep-chain-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut folder = dir.clone();
+        for _ in 0..40 {
+            folder.push("d");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("f"), b"x").unwrap();
+        }
+        let depth = folder.components().count();
+
+        let tree = scan_at(&dir, &Mounts(Vec::new()));
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(
+            depth > 32,
+            "the chain must reach the serial open, depth {depth}"
+        );
+        // The root, 40 folders, and 40 files.
+        assert_eq!(tree.unwrap().nodes.len(), 81);
     }
 
     #[test]

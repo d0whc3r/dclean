@@ -102,7 +102,7 @@ test-mounts: ## Test the mount-point rules with real mounts in a user namespace 
 	sh scripts/test-mounts.sh
 e2e: ## Build the UI and the CLI, then run the Playwright journeys against `dclean web`
 	pnpm run e2e
-bench: ## Build the release CLI, then scan a fixture tree and print wall time, CPU time, and peak memory
+bench: ## Build the release CLI, then scan the default, deep, and flat fixture trees and print wall time, CPU time, and peak memory
 	cargo build --locked --release -p dclean
 	python3 scripts/bench-scan.py
 
