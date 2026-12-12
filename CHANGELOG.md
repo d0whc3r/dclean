@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/d0whc3r/dclean/compare/v0.6.0...v0.6.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **desktop:** fit the Cleanup list and inspector to the window height ([a42963e](https://github.com/d0whc3r/dclean/commit/a42963e38c7026de3b0da44776159a3ff1b8958c))
+
 ## [0.6.0](https://github.com/d0whc3r/dclean/compare/v0.5.1...v0.6.0) (2026-12-12)
 
 
