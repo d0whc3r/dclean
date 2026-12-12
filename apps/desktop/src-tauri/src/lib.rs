@@ -632,6 +632,26 @@ fn scan_folder_argument(app: &tauri::App, state: &App) {
     }
 }
 
+const CHECK_UPDATES: &str = "check-for-updates";
+
+fn desktop_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+
+    let menu = Menu::default(app)?;
+    // The first macOS submenu is the application menu. Its first item is About.
+    #[cfg(target_os = "macos")]
+    let parent = menu.items()?.into_iter().next();
+    #[cfg(not(target_os = "macos"))]
+    let parent = menu.get(tauri::menu::HELP_SUBMENU_ID);
+    let item = MenuItem::with_id(app, CHECK_UPDATES, "Check for Updates…", true, None::<&str>)?;
+    let submenu = parent
+        .as_ref()
+        .and_then(|item| item.as_submenu())
+        .ok_or_else(|| std::io::Error::other("missing default update menu"))?;
+    submenu.insert(&item, 1)?;
+    Ok(menu)
+}
+
 pub fn run() {
     #[cfg(target_os = "macos")]
     dclean_core::shell::init_desktop_path();
@@ -644,6 +664,14 @@ pub fn run() {
     }
 
     let result = tauri::Builder::default()
+        .menu(desktop_menu)
+        .on_menu_event(|app, event| {
+            if event.id() == CHECK_UPDATES
+                && let Err(error) = tauri::Emitter::emit(app, CHECK_UPDATES, ())
+            {
+                eprintln!("dclean: cannot request an update: {error}");
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())

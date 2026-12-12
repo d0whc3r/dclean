@@ -2,6 +2,7 @@
 // desktop app, HTTP and Server-Sent Events when `dclean web` serves the UI (docs/api.md).
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { resourceDir } from '@tauri-apps/api/path'
 import { open, save } from '@tauri-apps/plugin-dialog'
 
 import type {
@@ -165,6 +166,14 @@ async function call<T>(command: string, args: Record<string, unknown> = {}): Pro
 
 type EventType = Event['type']
 type EventData<K extends EventType> = Extract<Event, { type: K }>['data']
+
+export function onUpdateMenu(request: () => void): Promise<() => void> {
+  return listen('check-for-updates', request)
+}
+
+export async function isTranslocated(): Promise<boolean> {
+  return (await resourceDir()).includes('/AppTranslocation/')
+}
 
 const APP_EVENT = 'app_event'
 let events: EventSource | null = null

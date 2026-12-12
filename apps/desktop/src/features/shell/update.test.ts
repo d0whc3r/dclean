@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { offerUpdate } from './update'
+import { offerUpdate, watchUpdateMenu } from './update'
 
 const whenUpdateReady = vi.hoisted(() => vi.fn())
 type ToastOptions = { action: { label: string; onClick: () => void } }
 const toast = vi.hoisted(() => vi.fn<(text: string, options?: ToastOptions) => void>())
-vi.mock('@dclean/api', () => ({ whenUpdateReady }))
+const installDesktopUpdate = vi.hoisted(() => vi.fn())
+const onUpdateMenu = vi.hoisted(() => vi.fn<(request: () => void) => Promise<() => void>>())
+const isTauri = vi.hoisted(() => vi.fn())
+vi.mock('@dclean/api', () => ({ whenUpdateReady, isTauri, installDesktopUpdate, onUpdateMenu }))
 vi.mock('sonner', () => ({ toast }))
 
 afterEach(() => {
@@ -51,7 +54,30 @@ describe('offerUpdate', () => {
     expect(toast.mock.calls[2]?.[0]).toBe('dclean 0.2.0 is ready.')
   })
 
-  it('only logs a failed update', async () => {
+  it('reports the manual check and removes the native menu listener', async () => {
+    isTauri.mockReturnValue(true)
+    const stop = vi.fn<() => void>()
+    onUpdateMenu.mockResolvedValue(stop)
+    installDesktopUpdate.mockResolvedValue(null)
+    const cleanup = watchUpdateMenu()
+    onUpdateMenu.mock.calls[0]?.[0]()
+    await vi.waitFor(() => expect(toast.mock.calls.at(-1)?.[0]).toBe('dclean is up to date.'))
+    cleanup?.()
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+  })
+
+  it('shows a desktop failure with the reason', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    isTauri.mockReturnValue(true)
+    whenUpdateReady.mockRejectedValue(new Error('read-only copy'))
+    await offerUpdate()
+    expect(toast).toHaveBeenCalledWith(
+      'Cannot update dclean',
+      expect.objectContaining({ description: 'read-only copy' }),
+    )
+  })
+
+  it('only logs a failed web update', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     whenUpdateReady.mockRejectedValue(new Error('offline'))
     await offerUpdate()

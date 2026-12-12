@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import { useMeasuredStep, WidthStepContext } from '@/lib/width-step'
 
 import { Shell } from './Shell'
-import { offerUpdate } from './update'
+import { offerUpdate, watchUpdateMenu } from './update'
 
 const TOAST_MS = 6000
 
@@ -14,6 +14,7 @@ export function AppShell() {
   // After the mount of the Toaster, which drops a toast sent before it listens.
   useEffect(() => {
     void offerUpdate()
+    return watchUpdateMenu()
   }, [])
   // The main content takes the whole width of the window, so this box measures its width step.
   const width = useMeasuredStep()

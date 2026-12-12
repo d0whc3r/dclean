@@ -170,8 +170,13 @@ function mockConfig(auto: boolean) {
   }))
 }
 
+function mockBundle(path = '/Applications/dclean.app/Contents/Resources') {
+  vi.doMock('@tauri-apps/api/path', () => ({ resourceDir: () => Promise.resolve(path) }))
+}
+
 describe('whenUpdateReady', () => {
   afterEach(() => {
+    vi.doUnmock('@tauri-apps/api/path')
     vi.doUnmock('@tauri-apps/plugin-updater')
     vi.doUnmock('@tauri-apps/api/core')
     vi.unstubAllGlobals()
@@ -205,8 +210,14 @@ describe('whenUpdateReady', () => {
       return Promise.resolve()
     })
     mockConfig(true)
+    mockBundle()
+    const close = vi.fn(() => Promise.resolve())
     vi.doMock('@tauri-apps/plugin-updater', () => ({
-      check: vi.fn().mockResolvedValue({ version: '0.2.0', downloadAndInstall }),
+      check: vi.fn().mockResolvedValue({
+        version: '0.2.0',
+        downloadAndInstall,
+        close,
+      }),
     }))
     vi.resetModules()
     const { whenUpdateReady } = await import('./update.ts')
@@ -217,10 +228,48 @@ describe('whenUpdateReady', () => {
     expect(onReady.mock.calls[0]?.[0]).toMatchObject({ version: '0.2.0' })
   })
 
+  it('shares one manual install with startup and keeps the restart available', async () => {
+    Reflect.set(window, '__TAURI_INTERNALS__', {})
+    mockConfig(true)
+    const downloadAndInstall = vi.fn(() => Promise.resolve())
+    const check = vi.fn().mockResolvedValue({
+      version: '1.0.0',
+      downloadAndInstall,
+      close: vi.fn(() => Promise.resolve()),
+    })
+    vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
+    mockBundle()
+    vi.resetModules()
+    const { installDesktopUpdate, whenUpdateReady } = await import('./update.ts')
+    const onReady = vi.fn<(update: ReadyUpdate) => void>()
+    await Promise.all([whenUpdateReady(onReady), installDesktopUpdate()])
+    expect(await installDesktopUpdate()).toEqual(onReady.mock.calls[0]?.[0])
+    expect(check).toHaveBeenCalledOnce()
+    expect(downloadAndInstall).toHaveBeenCalledOnce()
+  })
+
+  it('explains a translocated bundle before downloading and allows a retry', async () => {
+    const downloadAndInstall = vi.fn()
+    const close = vi.fn(() => Promise.resolve())
+    const check = vi
+      .fn()
+      .mockResolvedValueOnce({ version: '1.0.0', downloadAndInstall, close })
+      .mockResolvedValueOnce(null)
+    vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
+    mockBundle('/private/var/folders/a/AppTranslocation/id/d/dclean.app/Contents/Resources')
+    vi.resetModules()
+    const { installDesktopUpdate } = await import('./update.ts')
+    await expect(installDesktopUpdate()).rejects.toThrow('Applications in Finder')
+    expect(downloadAndInstall).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledOnce()
+    await expect(installDesktopUpdate()).resolves.toBeNull()
+  })
+
   it('in the desktop app, does not check when [update] auto is off', async () => {
     Reflect.set(window, '__TAURI_INTERNALS__', {})
     const check = vi.fn()
     mockConfig(false)
+    check.mockResolvedValue(null)
     vi.doMock('@tauri-apps/plugin-updater', () => ({ check }))
     vi.resetModules()
     const { whenUpdateReady } = await import('./update.ts')
@@ -228,5 +277,8 @@ describe('whenUpdateReady', () => {
     await whenUpdateReady(vi.fn<(update: ReadyUpdate) => void>())
 
     expect(check).not.toHaveBeenCalled()
+    const { installDesktopUpdate } = await import('./update.ts')
+    await expect(installDesktopUpdate()).resolves.toBeNull()
+    expect(check).toHaveBeenCalledOnce()
   })
 })

@@ -1,7 +1,7 @@
 import { relaunch } from '@tauri-apps/plugin-process'
 import { check } from '@tauri-apps/plugin-updater'
 
-import { api, isTauri } from './client.ts'
+import { api, isTranslocated, isTauri } from './client.ts'
 
 /** A newer release that is installed and waits for a restart. */
 export interface ReadyUpdate {
@@ -24,12 +24,10 @@ export async function whenUpdateReady(onReady: (update: ReadyUpdate) => void): P
     if (config.update?.auto === false) {
       return
     }
-    const update = await check()
-    if (update === null) {
-      return
+    const update = await installDesktopUpdate()
+    if (update) {
+      onReady(update)
     }
-    await update.downloadAndInstall()
-    onReady({ version: update.version, restart: relaunch })
     return
   }
   let done = false
@@ -45,6 +43,47 @@ export async function whenUpdateReady(onReady: (update: ReadyUpdate) => void): P
   const version = await api.updateStatus()
   if (version !== null) {
     ready(version)
+  }
+}
+
+// Startup and the native menu can overlap. Keep the installed version until relaunch.
+let pending: Promise<ReadyUpdate | null> | undefined
+
+export async function installDesktopUpdate(): Promise<ReadyUpdate | null> {
+  if (pending) {
+    return pending
+  }
+  pending = checkDesktopUpdate()
+  let installed = false
+  try {
+    const ready = await pending
+    installed = ready !== null
+    return ready
+  } finally {
+    if (!installed) {
+      pending = undefined
+    }
+  }
+}
+
+async function checkDesktopUpdate(): Promise<ReadyUpdate | null> {
+  const update = await check({ timeout: 30000 })
+  if (!update) {
+    return null
+  }
+  try {
+    // macOS runs quarantined downloads from a read-only copy of the bundle.
+    if (await isTranslocated()) {
+      throw new Error(
+        'macOS opened a read-only copy. Quit dclean, move dclean.app to Applications in Finder, then reopen it.',
+      )
+    }
+    await update.downloadAndInstall()
+    return { version: update.version, restart: relaunch }
+  } finally {
+    await update.close().catch((error: unknown) => {
+      console.error('Cannot release the updater resource', error)
+    })
   }
 }
 
