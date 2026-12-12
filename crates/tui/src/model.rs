@@ -153,6 +153,7 @@ pub enum Effect {
     MeasureSelection(Vec<JobRequest>),
     /// Writes `[mcp]` in config.toml.
     SetMcp(McpConfig),
+    InstallUpdate,
     /// Starts the binary that a newer release installed in place of this process.
     Restart,
     /// Builds the text of the candidates at these paths, and writes it to a file in the folder,
@@ -170,6 +171,14 @@ pub enum CopyText {
     Prompt,
     /// One path in each line.
     Paths,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateState {
+    Idle,
+    Automatic,
+    Manual,
+    Ready(String),
 }
 
 /// A read of the app; its result comes back as [`Loaded`].
@@ -197,6 +206,7 @@ pub enum Load {
 /// The result of a [`Load`].
 #[derive(Debug, Clone)]
 pub enum Loaded {
+    Update(Result<Option<String>, String>),
     Candidates(Vec<Candidate>),
     Caches(Vec<Candidate>),
     Rules(Vec<RuleView>),
@@ -324,8 +334,7 @@ pub enum Action {
     Jobs,
     CancelJob,
     Help,
-    /// Restarts into the newer release that replaced the binary.
-    Restart,
+    Update,
     Esc,
     RuleOrigin,
     ApproveRule,
@@ -448,8 +457,7 @@ pub struct Model {
     /// The details pane below 100 columns, opened with Enter.
     pub details: bool,
     pub message: Option<String>,
-    /// The version that replaced the binary of this process and waits for a restart.
-    pub update_ready: Option<String>,
+    pub update_state: UpdateState,
     pub spinner: usize,
     pub ascii: bool,
     pub color: bool,
@@ -514,7 +522,7 @@ impl Model {
             help: false,
             details: false,
             message: None,
-            update_ready: None,
+            update_state: UpdateState::Idle,
             spinner: 0,
             ascii,
             color,
@@ -877,7 +885,7 @@ impl Model {
             KeyCode::Char('D') if rules => Action::DeleteRule,
             KeyCode::Char('n') if explorer => Action::NewRule,
             KeyCode::Char('q') => Action::Quit,
-            KeyCode::Char('U') => Action::Restart,
+            KeyCode::Char('U') => Action::Update,
             KeyCode::Char(c @ '1'..='9') => Action::Tab(Tab::ALL[c as usize - '1' as usize]),
             KeyCode::Tab => Action::NextTab,
             KeyCode::BackTab => Action::PrevTab,
@@ -1132,8 +1140,16 @@ impl Model {
                 }
             }
             Action::Help => self.help = true,
-            Action::Restart if self.update_ready.is_some() => return vec![Effect::Restart],
-            Action::Restart => {}
+            Action::Update => match self.update_state {
+                UpdateState::Ready(_) => return vec![Effect::Restart],
+                UpdateState::Idle => {
+                    self.update_state = UpdateState::Manual;
+                    return vec![Effect::InstallUpdate];
+                }
+                UpdateState::Automatic | UpdateState::Manual => {
+                    self.update_state = UpdateState::Manual
+                }
+            },
             Action::Esc if self.details => self.details = false,
             Action::Esc if self.jobs_focus => self.jobs_focus = false,
             Action::Esc if !self.filter.is_empty() => {
@@ -1683,7 +1699,7 @@ impl Model {
                 Vec::new()
             }
             Event::UpdateReady(version) => {
-                self.update_ready = Some(version);
+                self.update_state = UpdateState::Ready(version);
                 Vec::new()
             }
             Event::JobUpdated(job) => {
@@ -1739,6 +1755,16 @@ impl Model {
 
     fn loaded(&mut self, loaded: Loaded) {
         match loaded {
+            Loaded::Update(result) => {
+                let manual = self.update_state == UpdateState::Manual;
+                self.update_state = UpdateState::Idle;
+                match result {
+                    Ok(Some(version)) => self.update_state = UpdateState::Ready(version),
+                    Ok(None) if manual => self.message = Some("dclean is up to date".into()),
+                    Ok(None) => {}
+                    Err(reason) => self.message = Some(format!("Update failed: {reason}")),
+                }
+            }
             Loaded::Candidates(c) => {
                 self.candidates = c;
                 if let Some(summary) = &mut self.summary {
@@ -2034,11 +2060,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn update_manual_request_joins_the_startup_check() {
+        let mut m = Model::new("/home/u".into(), true, false);
+        m.update_state = UpdateState::Automatic;
+        assert!(press(&mut m, "U").is_empty());
+        m.update(Action::Loaded(Loaded::Update(Ok(None))));
+        assert_eq!(m.message.as_deref(), Some("dclean is up to date"));
+        assert_eq!(press(&mut m, "U"), [Effect::InstallUpdate]);
+    }
+
+    #[test]
     fn update_restart_needs_an_installed_update() {
         let mut m = Model::new("/home/u".into(), true, false);
-        assert!(press(&mut m, "U").is_empty(), "no update is ready");
-        m.update(Action::App(Event::UpdateReady("9.9.9".into())));
-        assert_eq!(m.update_ready.as_deref(), Some("9.9.9"));
+        assert_eq!(press(&mut m, "U"), [Effect::InstallUpdate]);
+        assert!(press(&mut m, "U").is_empty());
+        m.update(Action::Loaded(Loaded::Update(Err("offline".into()))));
+        assert_eq!(m.message.as_deref(), Some("Update failed: offline"));
+        assert_eq!(press(&mut m, "U"), [Effect::InstallUpdate]);
+        m.update(Action::Loaded(Loaded::Update(Ok(Some("9.9.9".into())))));
+        assert_eq!(m.update_state, UpdateState::Ready("9.9.9".into()));
         assert_eq!(press(&mut m, "U"), [Effect::Restart]);
     }
 

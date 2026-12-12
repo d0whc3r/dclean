@@ -145,6 +145,7 @@ impl Session {
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
+        let auto_update = config.update.auto;
         let rules_config = config.rules.clone();
         let app = App::new(
             config,
@@ -169,7 +170,10 @@ impl Session {
         perform(Effect::Scan(root), &app, &tx);
         perform(Effect::Load(Load::Disk), &app, &tx);
         perform(Effect::Load(Load::Trash), &app, &tx);
-        app.start_update();
+        if auto_update {
+            model.update_state = model::UpdateState::Automatic;
+            perform(Effect::InstallUpdate, &app, &tx);
+        }
         Self { model, app, rx, tx }
     }
 
@@ -299,6 +303,8 @@ fn event_loop(
 /// back as [`Msg::Loaded`], and the jobs and the scan send their own events.
 fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
     let app = app.clone();
+    let update = effect == Effect::InstallUpdate;
+    let result_tx = tx;
     let tx = tx.clone();
     let spawned = thread::Builder::new()
         .name("dclean-tui-effect".into())
@@ -370,10 +376,16 @@ fn perform(effect: Effect, app: &App, tx: &Sender<Msg>) {
                     Ok(size) => send(Loaded::Selection(requests, size)),
                     Err(e) => error(e),
                 },
+                Effect::InstallUpdate => {
+                    send(Loaded::Update(app.install_update().map_err(|e| e.message)))
+                }
                 Effect::Load(l) => send(load(&app, l)),
             }
         });
     if let Err(e) = spawned {
+        if update {
+            let _ = result_tx.send(Msg::Loaded(Loaded::Update(Err(e.to_string()))));
+        }
         eprintln!("dclean: cannot start a thread: {e}");
     }
 }

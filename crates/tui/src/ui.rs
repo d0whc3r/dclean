@@ -18,7 +18,9 @@ use ratatui::widgets::{Block, Cell, Clear, Paragraph, Row, Table, Wrap};
 
 use crate::apps::{at_least, scope_word, size_text};
 use crate::mcp::mcp_text;
-use crate::model::{CleanupRow, Confirm, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab};
+use crate::model::{
+    CleanupRow, Confirm, DELETE_WORD, GroupBy, Model, Pending, Sort, Tab, UpdateState,
+};
 use crate::overview::{OverviewRow, sparkline};
 use crate::rules::origin_word;
 use crate::worktrees::{worktree_lines, worktrees_table};
@@ -325,7 +327,9 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
             " /{}_  Enter keep  Esc clear",
             clean_line(&m.filter)
         ))
-    } else if let Some(version) = &m.update_ready {
+    } else if m.update_state == UpdateState::Manual {
+        Line::from(" Checking for updates…")
+    } else if let UpdateState::Ready(version) = &m.update_state {
         Line::from(format!(
             " dclean {} is ready: press U to restart",
             clean_line(version)
@@ -336,7 +340,7 @@ fn render_footer(frame: &mut Frame, m: &Model, area: Rect) {
         let keys = match m.tab {
             _ if m.jobs_focus => "j/k move  c cancel job  J or Esc back",
             Tab::Overview => {
-                "Enter open  r rescan  v volumes  E empty Trash  J jobs  ? help  q quit"
+                "Enter open  r rescan  v volumes  E empty Trash  J jobs  U update  ? help  q quit"
             }
             Tab::Explorer => {
                 "1-9 tab  j/k move  Enter open  h back  n new rule  s sort  / filter  ? help"
@@ -1610,7 +1614,7 @@ const HELP: [(&str, &str); 23] = [
     ("n", "explorer: rule from folder"),
     ("e, t, g", "mcp: server, Trash, GUI link"),
     ("Esc", "close, or stop the scan"),
-    ("?, U", "this help, restart after an update"),
+    ("?, U", "help, update or restart"),
     ("q, Ctrl+C", "quit"),
     ("mouse", "click a tab or row, scroll"),
 ];

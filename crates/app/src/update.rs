@@ -238,7 +238,7 @@ fn swap(staged: &Path, target: &Path) -> io::Result<()> {
 impl App {
     /// When `[update] auto` is on, checks for a newer release on a thread, installs it over the
     /// binary of this process, and sends [`Event::UpdateReady`]. Returns false when it is off.
-    /// For `dclean web` and the TUI.
+    /// For `dclean web`. The TUI schedules its own update effect.
     pub fn start_update(&self) -> bool {
         if !self.lock().config.update.auto {
             return false;
@@ -246,12 +246,8 @@ impl App {
         let app = self.clone();
         let spawned = thread::Builder::new()
             .name("dclean-update".into())
-            .spawn(move || match install_newer() {
-                Ok(Some(installed)) => {
-                    let version = installed.version.clone();
-                    *app.0.update.lock().unwrap_or_else(|e| e.into_inner()) = Some(installed);
-                    (app.0.emit)(Event::UpdateReady(version));
-                }
+            .spawn(move || match app.install_update() {
+                Ok(Some(version)) => (app.0.emit)(Event::UpdateReady(version)),
                 Ok(None) => {}
                 Err(e) => eprintln!("dclean: the automatic update failed: {}", e.message),
             });
@@ -259,6 +255,20 @@ impl App {
             eprintln!("dclean: cannot start the automatic update: {e}");
         }
         true
+    }
+
+    /// Checks and installs on the caller's worker thread. The installed path survives until restart.
+    pub fn install_update(&self) -> Result<Option<String>, AppError> {
+        let Some(tag) = newer_tag()? else {
+            return Ok(None);
+        };
+        let version = tag_version(&tag)?.to_string();
+        let exe = install(&tag)?;
+        *self.0.update.lock().unwrap_or_else(|e| e.into_inner()) = Some(Installed {
+            version: version.clone(),
+            exe,
+        });
+        Ok(Some(version))
     }
 
     /// The version that replaced the binary of this process and waits for a restart.
@@ -290,17 +300,6 @@ impl App {
         }
         Ok(installed.exe)
     }
-}
-
-fn install_newer() -> Result<Option<Installed>, AppError> {
-    let Some(tag) = newer_tag()? else {
-        return Ok(None);
-    };
-    let exe = install(&tag)?;
-    Ok(Some(Installed {
-        version: tag_version(&tag)?.to_string(),
-        exe,
-    }))
 }
 
 /// Replaces this process with `exe`, with the same arguments and `env` added. Returns only when
