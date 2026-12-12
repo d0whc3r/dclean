@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/d0whc3r/dclean/compare/v0.5.1...v0.6.0) (2026-12-12)
+
+
+### Features
+
+* **desktop:** check for updates from the native menu and explain read-only macOS launches ([b498136](https://github.com/d0whc3r/dclean/commit/b498136b4932747e7c103bc0db800ded09c67a1d))
+* **tui:** install updates with U and restart when ready ([d479eb5](https://github.com/d0whc3r/dclean/commit/d479eb55b1b355b9c0e129dc9c00267be49175b8))
+
 ## [0.5.1](https://github.com/d0whc3r/dclean/compare/v0.5.0...v0.5.1) (2026-12-12)
 
 
