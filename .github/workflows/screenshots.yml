@@ -16,10 +16,17 @@ env:
 
 jobs:
   screenshots:
-    runs-on: [self-hosted, linux, x64, dclean, oci]
+    # ponytail: GitHub-hosted while the self-hosted runner is not registered in the public repository.
+    # Set runs-on back to [self-hosted, linux, x64, dclean, oci] when it is online again, and drop the apt step.
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # The packages of .github/ci/Containerfile that the GitHub-hosted image lacks.
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          cat .github/ci/{tauri,chromium}-packages.txt | xargs sudo apt-get install -y --no-install-recommends
       - uses: pnpm/setup@v3
         with:
           cache: true

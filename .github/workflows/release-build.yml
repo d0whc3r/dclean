@@ -47,26 +47,10 @@ jobs:
         run: |
           sudo apt-get update
           xargs sudo apt-get install -y --no-install-recommends < .github/ci/tauri-packages.txt
-      - &pnpm
-        uses: pnpm/setup@v3
+      # The Rust build cache of the previous release keeps the dependencies compiled.
+      - uses: ./.github/actions/rust-setup
         with:
-          cache: true
-          require-lockfile: true
-      - name: Install the Rust toolchain
-        run: rustup show active-toolchain
-      - &sccache
-        name: Configure sccache
-        id: sccache
-        run: |
-          if command -v sccache >/dev/null 2>&1 && { [[ -n "${SCCACHE_BUCKET:-}" ]] || [[ -n "${SCCACHE_DIR:-}" ]] || [[ -d /cache/sccache && -w /cache/sccache ]]; }; then
-            if [[ -z "${SCCACHE_BUCKET:-}" && -z "${SCCACHE_DIR:-}" ]]; then
-              echo "SCCACHE_DIR=/cache/sccache" >> "$GITHUB_ENV"
-            fi
-            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
+          cache-key: release-linux
       - &zig
         name: Install cargo-zigbuild and Zig
         run: |
@@ -105,27 +89,31 @@ jobs:
         run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
       - &sccache-stats
         name: Show sccache stats
-        if: steps.sccache.outputs.enabled == 'true'
+        if: env.RUSTC_WRAPPER == 'sccache'
         run: sccache --show-stats
 
+  # One job for each arch, so the two builds run in parallel.
   macos:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: write
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     env:
+      TARGET: ${{ matrix.target }}
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       # The Apple SDK license allows the SDK only on Apple hardware. This mirror is a third party.
       MACOS_SDK_URL: https://github.com/joseluisq/macosx-sdks/releases/download/14.5/MacOSX14.5.sdk.tar.xz
     steps:
       - *checkout
       - *apt
-      - *pnpm
-      - name: Install Rust targets
-        run: |
-          rustup show active-toolchain
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - *sccache
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: release-${{ matrix.target }}
+      - name: Install the Rust target
+        run: rustup target add "$TARGET"
       - *zig
       # rcodesign signs the app on Linux, where Apple codesign does not run.
       - name: Install rcodesign
@@ -165,12 +153,10 @@ jobs:
           trap 'command rm -f -- "$MACOS_SIGNING_P12_FILE" "$MACOS_SIGNING_P12_PASSWORD_FILE"' EXIT
           echo "$MACOS_SIGNING_P12" | base64 --decode > "$MACOS_SIGNING_P12_FILE"
           printf '%s' "$MACOS_SIGNING_P12_PASSWORD" > "$MACOS_SIGNING_P12_PASSWORD_FILE"
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo zigbuild --locked --release --target "$target" -p dclean
-            .github/scripts/package.sh "$TAG" "$target" "target/$target/release"
-            pnpm run tauri build --runner cargo-zigbuild --target "$target" --no-bundle
-            .github/scripts/bundle-macos.sh "target/$target/release/dclean-desktop" "$TAG" "$target" dist
-          done
+          cargo zigbuild --locked --release --target "$TARGET" -p dclean
+          .github/scripts/package.sh "$TAG" "$TARGET" "target/$TARGET/release"
+          pnpm run tauri build --runner cargo-zigbuild --target "$TARGET" --no-bundle
+          .github/scripts/bundle-macos.sh "target/$TARGET/release/dclean-desktop" "$TAG" "$TARGET" dist
       - *upload
       - *sccache-stats
 
@@ -191,18 +177,27 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang lld llvm nsis
-      - *pnpm
-      - name: Install the Rust toolchain
-        run: rustup show active-toolchain
-      - *sccache
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: release-windows
+      - name: Read the cargo-xwin version
+        id: xwin
+        run: echo "version=$(sed -n 's/^cargo-xwin@//p' .config/rust-tools.txt)" >> "$GITHUB_OUTPUT"
       - name: Install cargo-xwin
+        env:
+          XWIN_VERSION: ${{ steps.xwin.outputs.version }}
         run: |
           if command -v cargo-xwin >/dev/null 2>&1; then
             exit 0
           fi
           python3 -m venv "$RUNNER_TEMP/xwin"
-          "$RUNNER_TEMP/xwin/bin/pip" install cargo-xwin
+          "$RUNNER_TEMP/xwin/bin/pip" install "cargo-xwin==$XWIN_VERSION"
           echo "$RUNNER_TEMP/xwin/bin" >> "$GITHUB_PATH"
+      # The download of the Microsoft CRT and Windows SDK takes up to 9 minutes; the cache keeps it.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/cargo-xwin
+          key: cargo-xwin-${{ steps.xwin.outputs.version }}
       - *build-web
       - name: Build and pack the CLI
         run: |

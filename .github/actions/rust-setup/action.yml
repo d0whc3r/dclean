@@ -1,5 +1,5 @@
 name: Rust setup
-description: pnpm, the Rust toolchain, the linker, and the build cache of the Quality job.
+description: pnpm, the Rust toolchain, the linker, and the build cache of the Quality and Release jobs.
 
 inputs:
   cache-key:
@@ -9,9 +9,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # Each save is a new cache entry, so only main saves the store, and a pull request only restores it.
     - uses: pnpm/setup@v3
       with:
         cache: true
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
         require-lockfile: true
     # tauri::generate_context! embeds frontendDist at compile time. The Rust checks need only a page there.
     - name: Write a placeholder frontend build
