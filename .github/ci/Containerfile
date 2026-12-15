@@ -8,8 +8,8 @@ FROM ${RUNNER_BASE}
 ARG RUST_TOOLCHAIN=1.100.1
 ARG RCODESIGN_VERSION=0.29.0
 ARG RCODESIGN_SHA256=dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
-ARG SCCACHE_VERSION=0.20.1
-ARG SCCACHE_SHA256=c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9
+ARG SCCACHE_VERSION=0.21.0
+ARG SCCACHE_SHA256=178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80
 # The Apple SDK license allows the SDK only on Apple hardware. This mirror is a third party.
 ARG MACOS_SDK_URL=https://github.com/joseluisq/macosx-sdks/releases/download/14.5/MacOSX14.5.sdk.tar.xz
 
