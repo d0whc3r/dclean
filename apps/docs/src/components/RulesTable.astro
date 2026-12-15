@@ -2,7 +2,6 @@
 // The built-in rules, read from crates/core/src/rules/*.toml at build time, so this table never drifts.
 import { parse } from 'smol-toml'
 
-
 interface Rule {
   id: string
   name: string
@@ -24,7 +23,9 @@ const files = import.meta.glob<string>('../../../../crates/core/src/rules/*.toml
   eager: true,
 })
 // The Rust tests check the shape of the rule files.
-const rule = Object.values(files).flatMap((text) => (parse(text) as unknown as { rule: Rule[] }).rule)
+const rule = Object.values(files).flatMap(
+  (text) => (parse(text) as unknown as { rule: Rule[] }).rule,
+)
 const rules = rule.filter((r) => (kind === 'project') === (r.markers ?? []).length > 0)
 const code = (items: string[] | undefined): string => (items ?? []).join(', ')
 ---
@@ -41,19 +42,17 @@ const code = (items: string[] | undefined): string => (items ?? []).join(', ')
     </tr>
   </thead>
   <tbody>
-    {
-      rules.map((r) => (
-        <tr>
-          <td>
-            <code>{r.id}</code>
-          </td>
-          <td>{r.name}</td>
-          <td>{r.safety}</td>
-          {kind === 'project' ? <td>{code(r.markers)}</td> : null}
-          <td>{code(kind === 'project' ? r.dirs : r.paths)}</td>
-          <td>{r.clean_cmd === undefined ? '' : <code>{r.clean_cmd}</code>}</td>
-        </tr>
-      ))
-    }
+    {rules.map((r) => (
+      <tr>
+        <td>
+          <code>{r.id}</code>
+        </td>
+        <td>{r.name}</td>
+        <td>{r.safety}</td>
+        {kind === 'project' ? <td>{code(r.markers)}</td> : null}
+        <td>{code(kind === 'project' ? r.dirs : r.paths)}</td>
+        <td>{r.clean_cmd === undefined ? '' : <code>{r.clean_cmd}</code>}</td>
+      </tr>
+    ))}
   </tbody>
 </table>

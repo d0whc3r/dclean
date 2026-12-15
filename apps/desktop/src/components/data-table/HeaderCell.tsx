@@ -59,6 +59,7 @@ function ResizeHandle<T extends RowData>({ header }: { header: Header<Features, 
     }
   }
   return (
+    // oxlint-disable jsx-a11y/no-noninteractive-tabindex -- A movable ARIA separator needs keyboard focus.
     <div
       role="separator"
       tabIndex={0}
@@ -76,6 +77,7 @@ function ResizeHandle<T extends RowData>({ header }: { header: Header<Features, 
         column.getIsResizing() && 'after:bg-info',
       )}
     />
+    // oxlint-enable jsx-a11y/no-noninteractive-tabindex
   )
 }
 
