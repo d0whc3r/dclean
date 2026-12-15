@@ -3,8 +3,8 @@ import type { ExcludeKind, ExclusionChange } from '@dclean/api'
 import { Toaster } from '@dclean/ui/components/sonner'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
-import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useBulkExclude, useExclude } from './clean-actions'
 
@@ -35,23 +35,14 @@ function Harness({ paths }: { paths: string[] }) {
   )
 }
 
-async function settle() {
-  for (let i = 0; i < 10; i++) {
-    // oxlint-disable-next-line no-await-in-loop
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0)
-      })
-    })
-  }
-}
+let root: Root
 
 function render(paths: string[]) {
   const client = new QueryClient()
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   const host = document.createElement('div')
   document.body.append(host)
-  const root = createRoot(host)
+  root = createRoot(host)
   act(() => {
     root.render(
       <QueryClientProvider client={client}>
@@ -59,7 +50,7 @@ function render(paths: string[]) {
       </QueryClientProvider>,
     )
   })
-  return { invalidate, unmount: () => act(() => root.unmount()) }
+  return { invalidate }
 }
 
 function button(name: string): HTMLButtonElement | null {
@@ -78,13 +69,23 @@ async function press(target: HTMLButtonElement | null) {
   if (target === null) {
     throw new TypeError('the button is missing')
   }
-  act(() => target.click())
-  await settle()
+  await act(async () => {
+    target.click()
+    await vi.advanceTimersByTimeAsync(10)
+  })
 }
 
 const text = () => document.body.textContent ?? ''
 
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
 afterEach(() => {
+  act(() => root.unmount())
+  // Sonner can leave a toast removal timer pending after the toaster unmounts.
+  vi.clearAllTimers()
+  vi.useRealTimers()
   vi.resetAllMocks()
   document.body.innerHTML = ''
 })
@@ -109,7 +110,6 @@ describe('Undo after Protect or Ignore', () => {
     expect(text()).toContain('Undone: 1 project is no longer protected.')
     expect(text()).toContain('A rescan shows their candidates again.')
     expect(view.invalidate).toHaveBeenCalled()
-    view.unmount()
   })
 
   it('shows the reason of a stale undo and still refreshes the views', async () => {
@@ -126,14 +126,13 @@ describe('Undo after Protect or Ignore', () => {
       'Undo did not run: the ignored and protected paths changed after this action',
     )
     expect(view.invalidate).toHaveBeenCalled()
-    view.unmount()
   })
 
   it('names the paths of a partial batch and undoes only the added ones', async () => {
     const change: ExclusionChange = { kind: 'protect', added: ['/p/a', '/p/b'], epoch: 7 }
     api.excludePaths.mockResolvedValue(change)
     api.undoExclusions.mockResolvedValue(null)
-    const view = render(['/p/a', '/p/b', '/p/pre', '/p/a'])
+    render(['/p/a', '/p/b', '/p/pre', '/p/a'])
 
     await press(button('Many'))
     expect(api.excludePaths).toHaveBeenCalledWith(['/p/a', '/p/b', '/p/pre'], 'protect')
@@ -141,28 +140,25 @@ describe('Undo after Protect or Ignore', () => {
     expect(text()).toContain(message)
     await press(undoButton(message))
     expect(api.undoExclusions).toHaveBeenCalledWith(change)
-    view.unmount()
   })
 
   it('says only that a batch was already listed when it added nothing', async () => {
     api.excludePaths.mockResolvedValue({ kind: 'protect', added: [], epoch: 2 })
-    const view = render(['/p/a', '/p/b'])
+    render(['/p/a', '/p/b'])
 
     await press(button('Many'))
     const message = '2 projects were already protected.'
     expect(text()).toContain(message)
     expect(text()).not.toContain('Protected 0 projects.')
     expect(undoButton(message)).toBeNull()
-    view.unmount()
   })
 
   it('offers no Undo when the path was already listed', async () => {
     api.excludePaths.mockResolvedValue({ kind: 'protect', added: [], epoch: 2 })
-    const view = render(['/p/web'])
+    render(['/p/web'])
 
     await press(button('One'))
     expect(text()).toContain('web is already protected.')
     expect(undoButton('web is already protected.')).toBeNull()
-    view.unmount()
   })
 })
