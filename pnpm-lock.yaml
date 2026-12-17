@@ -193,8 +193,8 @@ catalogs:
       specifier: 19.3.0
       version: 19.3.0
     lucide-react:
-      specifier: 1.92.0
-      version: 1.92.0
+      specifier: 1.94.0
+      version: 1.94.0
     react:
       specifier: 19.3.1
       version: 19.3.1
@@ -272,7 +272,7 @@ importers:
         version: 3.15.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -410,7 +410,7 @@ importers:
         version: 2.1.1
       lucide-react:
         specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       shadcn:
         specifier: 4.24.1
         version: 4.24.1(supports-color@10.2.2)
@@ -3521,8 +3521,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.92.0:
-    resolution: {integrity: sha512-132BJrvYBJKRNpi7NKbtgc/Lop5ZUIHf4QgbAObkyl3BJm14dozoOuTwxqjOitOqmaPL826wo3705qgeJmbiDQ==}
+  lucide-react@1.94.0:
+    resolution: {integrity: sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -7736,7 +7736,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.92.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
