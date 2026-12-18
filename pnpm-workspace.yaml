@@ -3,12 +3,17 @@ packages:
   - packages/*
 
 catalog:
+  '@fontsource/atkinson-hyperlegible-mono': '5.3.1'
+  '@fontsource/host-grotesk': '5.3.1'
+  '@playwright/test': '1.66.1'
   '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': '19.3.0'
-  'lucide-react': 1.92.0
+  'happy-dom': '21.0.4'
+  'lucide-react': 1.94.0
   'react': '19.3.1'
   'react-dom': '19.3.1'
+  'sonner': '2.0.8'
   'typescript': '7.0.2'
   'vitest': '5.1.2'
 

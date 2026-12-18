@@ -15,13 +15,13 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
-    "@fontsource/atkinson-hyperlegible-mono": "5.3.1",
-    "@fontsource/host-grotesk": "5.3.1",
+    "@fontsource/atkinson-hyperlegible-mono": "catalog:",
+    "@fontsource/host-grotesk": "catalog:",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "catalog:",
     "shadcn": "4.24.1",
-    "sonner": "2.0.8",
+    "sonner": "catalog:",
     "tailwind-merge": "3.7.3",
     "tw-animate-css": "1.5.0"
   },
