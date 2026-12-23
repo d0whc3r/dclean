@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "1.10.0",
     "@fontsource/atkinson-hyperlegible-mono": "catalog:",
     "@fontsource/host-grotesk": "catalog:",
     "class-variance-authority": "0.7.1",
