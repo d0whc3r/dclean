@@ -422,7 +422,7 @@ pub fn remove_worktree(wt: &Worktree, steps: &Steps<'_>) -> Result<String, Error
         return Err(Error::Changed(wt.path.clone()));
     }
     let entry = list(&wt.git_dir, steps)
-        .map_err(&refuse)?
+        .map_err(refuse)?
         .into_iter()
         .find(|e| e.path == wt.path)
         .ok_or_else(|| refuse("git worktree list no longer lists it".into()))?;

@@ -117,7 +117,7 @@ pub(super) fn delta(current: u64, previous: u64) -> Delta {
         previous,
         change,
         #[expect(clippy::cast_precision_loss, reason = "a percent needs no exact bytes")]
-        percent: (previous > 0).then(|| change as f64 * 100.0 / previous as f64),
+        percent: (previous > 0).then_some(change as f64 * 100.0 / previous as f64),
     }
 }
 
