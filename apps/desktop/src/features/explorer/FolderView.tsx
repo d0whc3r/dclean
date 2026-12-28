@@ -16,6 +16,7 @@ import { useExplorerFolder } from './use-explorer-folder'
  */
 export function FolderView({
   entries,
+  gone,
   here,
   mode,
   readOnly,
@@ -24,6 +25,8 @@ export function FolderView({
   tiles,
 }: {
   entries: TreeEntry[]
+  /** The names of the entries that left the folder and keep their row in the list. */
+  gone: ReadonlySet<string>
   here: string
   mode: Parameters<typeof Treemap>[0]['mode']
   readOnly: boolean
@@ -38,8 +41,9 @@ export function FolderView({
     onUp: () => void
   }
 }) {
-  const folder = useExplorerFolder({ entries, readOnly, infoOf, onOpen })
+  const folder = useExplorerFolder({ entries, gone, readOnly, infoOf, onOpen })
   const { current, currentInfo, menu, actionsOf } = folder
+  const live = entries.filter((entry) => !gone.has(entry.name))
 
   return (
     <>
@@ -47,7 +51,7 @@ export function FolderView({
         <div className="grid gap-4">
           <Card className="p-3">
             <Treemap
-              entries={entries}
+              entries={live}
               label={`Treemap of the folders in ${here} by ${mode.area === 'files' ? 'file count' : 'size'}`}
               mode={mode}
               {...tiles}
@@ -56,7 +60,7 @@ export function FolderView({
               onMenu={folder.openMenu}
             />
             <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <TreemapKey mode={mode} entries={entries} />
+              <TreemapKey mode={mode} entries={live} />
             </div>
           </Card>
           {currentInfo !== null && (
@@ -70,6 +74,7 @@ export function FolderView({
         <Card className="overflow-hidden p-0">
           <ExplorerList
             entries={entries}
+            gone={gone}
             active={folder.active}
             onActive={folder.setActive}
             onOpen={onOpen}

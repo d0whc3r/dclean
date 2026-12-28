@@ -14,7 +14,14 @@ import { RuleTabs } from './RuleTabs'
  * The rules table with its filters and selection, New rule, Import TOML, Export selected, the
  * proposals banner, the details of a rule, and the editor.
  */
-export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
+export function RuleWorkspace({
+  rules,
+  keepKey,
+}: {
+  rules: RuleView[]
+  /** Keeps the rows in place until it changes; see `useDataTable`. */
+  keepKey: string | null
+}) {
   const [filter, setFilter] = useState<RuleFilter>(NO_FILTER)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [selection, setSelection] = useState<ComponentProps<typeof RuleTabs>['selection']>({})
@@ -48,6 +55,7 @@ export function RuleWorkspace({ rules }: { rules: RuleView[] }) {
       )}
       <RuleTabs
         rules={rules}
+        keepKey={keepKey}
         filter={filter}
         onFilter={setFilter}
         onEdit={onEdit}

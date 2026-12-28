@@ -5,7 +5,8 @@ import { useCallback, useRef } from 'react'
 
 import { useFillHeight } from '@/components/data-table/fill-height'
 
-import { CheckoutRow, GroupedCandidateRow, GroupHeaderRow } from './GroupedRows'
+import { GroupedCandidateRow } from './GroupedCandidateRow'
+import { CheckoutRow, GroupHeaderRow } from './GroupedRows'
 import {
   type CandidateGroup,
   type GroupedRow,
@@ -45,6 +46,8 @@ function rowKey(row: GroupedRow): string {
 
 interface GroupedCandidateTableProps {
   groups: readonly CandidateGroup[]
+  /** The paths of the rows that left the list and keep their place. */
+  gone: ReadonlySet<string>
   collapsed: ReadonlySet<string>
   selection: Readonly<RowSelectionState>
   current: string | null
@@ -61,6 +64,7 @@ interface GroupedCandidateTableProps {
  */
 export function GroupedCandidateTable({
   groups,
+  gone,
   collapsed,
   selection,
   current,
@@ -138,6 +142,7 @@ export function GroupedCandidateTable({
               <GroupedCandidateRow
                 key={rowKey(row)}
                 candidate={candidate}
+                gone={gone.has(candidate.path)}
                 selected={Object.hasOwn(selection, candidate.path)}
                 isCurrent={candidate.path === current}
                 largestItem={largestItem}

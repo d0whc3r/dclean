@@ -4,6 +4,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { LinkedFilter } from '@/components/LinkedFilter'
 import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
+import { useKeepKey } from '@/lib/scan-events'
 import { throwWhenEmpty } from '@/lib/section-queries'
 
 import { rulesQuery } from './queries'
@@ -12,7 +13,9 @@ import { SafetyLevels } from './SafetyLevels'
 
 /** The rules that say when a folder is a cache or a build artifact, and their editor. */
 export function Rules() {
-  const rules = useQuery({ ...rulesQuery, throwOnError: throwWhenEmpty }).data
+  const query = useQuery({ ...rulesQuery, throwOnError: throwWhenEmpty })
+  const rules = query.data
+  const keepKey = useKeepKey(query)
   const { q } = useSearch({ from: '/rules' })
   const navigate = useNavigate({ from: '/rules' })
   if (rules === undefined) {
@@ -35,6 +38,7 @@ export function Rules() {
       {/* A new link opens the tab of its rule. */}
       <RuleWorkspace
         key={q}
+        keepKey={keepKey}
         rules={q === undefined ? rules : rules.filter((rule) => rule.id === q)}
       />
       <p className="text-xs text-muted-foreground">

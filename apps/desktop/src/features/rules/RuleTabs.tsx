@@ -30,6 +30,7 @@ function TabLabel({ label, count }: { label: string; count: number }) {
  */
 export function RuleTabs({
   rules,
+  keepKey,
   filter,
   onFilter,
   onEdit,
@@ -38,6 +39,8 @@ export function RuleTabs({
   onDetails,
 }: Selection & {
   rules: RuleView[]
+  /** Keeps the rows in place until it changes; see `useDataTable`. */
+  keepKey: string | null
   filter: RuleFilter
   onFilter: (filter: RuleFilter) => void
   onEdit: OnEdit
@@ -51,6 +54,9 @@ export function RuleTabs({
     filters: <RuleFilters rules={rules} filter={filter} onChange={onFilter} />,
     filtersActive: Object.values(filter).some((value) => value !== ''),
     onClearFilters: () => onFilter(NO_FILTER),
+    keepKey: keepKey === null ? null : JSON.stringify([keepKey, filter]),
+    goneNote: (rule: RuleView) =>
+      rules.some(({ id }) => id === rule.id) ? 'No longer in this list' : 'Removed',
   }
 
   return (

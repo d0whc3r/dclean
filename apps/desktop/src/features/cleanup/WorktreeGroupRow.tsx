@@ -29,15 +29,18 @@ function groupLabel(row: Row<Features, Worktree>): string {
  */
 export function WorktreeGroupRow({
   row,
+  gone,
   selection,
   onSelection,
 }: {
   row: Row<Features, Worktree>
+  /** The ids of the removed worktrees, which the header does not count. */
+  gone: ReadonlySet<string>
   selection: RowSelectionState
   onSelection: (next: RowSelectionState) => void
 }) {
   'use no memo'
-  const leaves = row.getLeafRows()
+  const leaves = row.getLeafRows().filter((leaf) => !gone.has(leaf.id))
   const finished = leaves.filter((leaf) => leaf.getCanSelect())
   const picked = finished.filter((leaf) => Object.hasOwn(selection, leaf.id)).length
   const counts: Record<Safety, number> = { safe: 0, caution: 0, dangerous: 0 }

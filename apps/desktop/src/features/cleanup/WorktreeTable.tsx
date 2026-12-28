@@ -29,10 +29,13 @@ const PINNING = { start: ['select'], end: [] }
  */
 export function WorktreeTable({
   rows,
+  keepKey,
   selection,
   onSelection,
 }: {
   rows: Worktree[]
+  /** Keeps the rows in place until it changes; see `useDataTable`. */
+  keepKey: string | null
   selection: RowSelectionState
   onSelection: (next: RowSelectionState) => void
 }) {
@@ -47,6 +50,8 @@ export function WorktreeTable({
     getRowId: (w) => w.path,
     initialSort: SORT_BY_STATE,
     pinning: PINNING,
+    keepKey,
+    goneNote: () => 'Removed',
     options: {
       enableRowSelection: (row) => row.original.cleanable,
       // The grouped column keeps its place, and a new scan keeps the groups open or closed.
@@ -58,7 +63,7 @@ export function WorktreeTable({
       onExpandedChange: setExpanded,
     },
   })
-  if (rows.length === 0) {
+  if (rows.length === 0 && model.kept.gone.size === 0) {
     return (
       <EmptyState icon={GitBranch} title="No linked worktrees">
         The last scan found no linked Git worktree. A worktree that <code>git worktree add</code>{' '}
@@ -74,7 +79,12 @@ export function WorktreeTable({
         model={model}
         rowHeight={56}
         renderGroup={(row) => (
-          <WorktreeGroupRow row={row} selection={selection} onSelection={onSelection} />
+          <WorktreeGroupRow
+            row={row}
+            gone={model.kept.gone}
+            selection={selection}
+            onSelection={onSelection}
+          />
         )}
       />
     </>

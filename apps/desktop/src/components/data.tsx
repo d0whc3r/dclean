@@ -46,7 +46,7 @@ export function PathText({ path, className }: { path: string; className?: string
 }
 
 /** The classes that show the whole path while the focus is in its table row. */
-const ON_FOCUS = 'group-focus-within/row:inline group-focus-within/row:whitespace-normal'
+const ON_FOCUS = 'group-has-focus-visible/row:inline group-has-focus-visible/row:whitespace-normal'
 
 /** `text` with its first `dim` characters dimmed. */
 function Dimmed({ text, dim }: { text: string; dim: number }) {
@@ -61,7 +61,7 @@ function Dimmed({ text, dim }: { text: string; dim: number }) {
 /**
  * A path on one line for a table cell. A long path shortens in the middle: the start shortens and
  * the last two names stay whole. The tooltip holds the whole path, and the whole path shows while
- * the focus is in the row; `focusable` lets a row without a control take that focus. A `prefix`
+ * the keyboard focus is in the row, and a click never makes the row taller; `focusable` lets a row without a control take that focus. A `prefix`
  * that the rows share is dimmed.
  */
 export function ShortPath({
@@ -81,7 +81,7 @@ export function ShortPath({
       title={path}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a row without a control needs a focus stop to show its whole path.
       tabIndex={focusable ? 0 : undefined}
-      className="flex min-w-0 font-mono text-[0.9em] text-foreground/80 group-focus-within/row:block group-focus-within/row:wrap-anywhere"
+      className="flex min-w-0 font-mono text-[0.9em] text-foreground/80 group-has-focus-visible/row:block group-has-focus-visible/row:wrap-anywhere"
     >
       {/* The start shrinks to its ellipsis, never to a lone letter; the last two names shorten
           only in a cell narrower than they are. */}
@@ -95,7 +95,7 @@ export function ShortPath({
           ON_FOCUS,
         )}
       >
-        <span className="min-w-0 truncate group-focus-within/row:inline">
+        <span className="min-w-0 truncate group-has-focus-visible/row:inline">
           <Dimmed text={dir} dim={Math.min(Math.max(shared - head.length, 0), dir.length)} />
         </span>
         <b className="shrink-0 font-medium text-foreground">{name}</b>

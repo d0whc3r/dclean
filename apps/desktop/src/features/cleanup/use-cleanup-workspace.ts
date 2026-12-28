@@ -55,11 +55,12 @@ export function useCleanupWorkspace(candidates: Candidate[], linked: string | nu
   )
 
   const model = useCandidateTable(candidates, onCurrent, sharedPrefix, staleProjects)
-  const { table } = model
-  const rows = table.getRowModel().rows
-  const visible = rows.map((row) => row.original)
-  const visiblePrefix = commonPathPrefix(visible.map((candidate) => candidate.path))
-  const groups = groupBy === 'flat' ? [] : buildGroups(visible, groupBy)
+  const { table, kept } = model
+  const listed = table.getRowModel().rows.map((row) => row.original)
+  const live = (item: Candidate) => !kept.gone.has(item.path)
+  const visible = listed.filter((candidate) => live(candidate))
+  const visiblePrefix = commonPathPrefix(listed.map((candidate) => candidate.path))
+  const groups = groupBy === 'flat' ? [] : buildGroups(listed, groupBy, kept)
   const allCollapsed = groups.length > 0 && groups.every((group) => collapsed.has(group.key))
   const staleCount = visible.filter(
     (candidate) =>
@@ -67,8 +68,13 @@ export function useCleanupWorkspace(candidates: Candidate[], linked: string | nu
       (staleProjects.get(candidate.project) ?? 0) >= STALE_DAYS_THRESHOLD,
   ).length
 
-  const item = candidates.find((candidate) => candidate.path === current) ?? rows[0]?.original
-  const picked = table.getSelectedRowModel().rows.map((row) => row.original)
+  // The inspector never moves on to another item by itself, so its buttons keep their target.
+  const shown = current !== null && kept.first.has(current) ? current : listed[0]?.path
+  const item =
+    candidates.find((candidate) => candidate.path === current) ??
+    candidates.find((candidate) => candidate.path === shown)
+  const selected = table.getSelectedRowModel().rows.map((row) => row.original)
+  const picked = selected.filter((candidate) => live(candidate))
 
   function onGroupByChange(next: GroupBy) {
     setGroupBy(next)

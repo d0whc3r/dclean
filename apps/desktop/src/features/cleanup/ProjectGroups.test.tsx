@@ -85,6 +85,7 @@ function render(): HTMLDivElement {
       <QueryClientProvider client={new QueryClient()}>
         <GroupedCandidateTable
           groups={buildGroups(ITEMS, 'project')}
+          gone={new Set()}
           collapsed={new Set()}
           selection={{}}
           current={null}

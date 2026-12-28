@@ -6,6 +6,7 @@ import { Fragment } from 'react'
 import { SectionPending } from '@/features/shell/NoScan'
 
 import { ExplorerFolder, MissingFolder } from './ExplorerFolder'
+import { useKeptEntries } from './kept-entries'
 import { useEntryInfo, useLiveFolder } from './queries'
 
 /** Each folder from `/` to `path`, with its name and its path. */
@@ -40,7 +41,8 @@ function asTreeEntry(entry: FolderEntry, node: number): TreeEntry {
 export function LiveFolder({ path }: { path: string }) {
   const navigate = useNavigate({ from: '/explorer' })
   const folder = useLiveFolder(path)
-  const live = folder.data ?? []
+  const kept = useKeptEntries(folder, path)
+  const live = kept.rows
   const entries = live.map((entry, node) => asTreeEntry(entry, node))
   const pathOf = (entry: TreeEntry) => live[entry.node]?.path ?? `${path}/${entry.name}`
   const infoOf = useEntryInfo(pathOf, false)
@@ -96,6 +98,7 @@ export function LiveFolder({ path }: { path: string }) {
         <ExplorerFolder
           key={path}
           entries={entries}
+          gone={kept.gone}
           here={crumbs.at(-1)?.name ?? path}
           // A live child has no file count, mtime, or finding, so the tiles show the size only.
           mode={{ area: 'size', color: 'eco' }}

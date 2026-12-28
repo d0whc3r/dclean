@@ -5,6 +5,7 @@ import { LinkedFilter } from '@/components/LinkedFilter'
 import { ViewHead } from '@/components/ViewHead'
 import { useStartJobs } from '@/lib/job-queries'
 import { cachesLinkNote, keepsCache } from '@/lib/links'
+import { useKeepKey } from '@/lib/scan-events'
 
 import { CachesPending, NoCaches } from './CacheStates'
 import { CacheTable } from './CacheTable'
@@ -15,6 +16,7 @@ export function Caches() {
   const caches = useCaches()
   const refresh = useRefreshCaches()
   const start = useStartJobs()
+  const read = useKeepKey(caches)
   const search = useSearch({ from: '/caches' })
   const navigate = useNavigate({ from: '/caches' })
   const shown = caches.data?.filter((cache) => keepsCache(cache, search))
@@ -40,6 +42,8 @@ export function Caches() {
             onTrash={(path) => start.mutate([{ path, action: 'trash' }])}
             onRun={(path) => start.mutate([{ path, action: 'command' }])}
             onExplore={(path) => void navigate({ to: '/explorer', search: { path } })}
+            // Refresh shows the caches as they are now, without the cleaned ones.
+            keepKey={read === null || refresh.isPending ? null : `${read} ${note ?? ''}`}
             refreshing={refresh.isPending}
             onRefresh={() => refresh.mutate()}
           />

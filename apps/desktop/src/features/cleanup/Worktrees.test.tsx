@@ -5,6 +5,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { expectGone, expectLive, placeOf, rowWith } from '@/components/data-table/gone-row'
+
 import { Worktrees } from './Worktrees'
 
 const api = vi.hoisted(() => ({
@@ -224,6 +226,27 @@ function press(label: string) {
 }
 
 describe('Worktree groups', () => {
+  it('keeps a removed worktree in its place, disabled, and out of the group total', async () => {
+    const big = { ...DONE, path: '/p/big', size: 2 * 1024 ** 2 }
+    await render([big, DONE])
+    const place = placeOf('/p/done')
+    api.cleanWorktrees.mockResolvedValue([
+      { path: big.path, ok: true, freed_bytes: big.size, error: null },
+    ])
+    api.listWorktrees.mockResolvedValue([DONE])
+    act(() => box('/p/big').click())
+    act(() => button('Remove 1 selected').click())
+    act(() => button('Remove worktrees').click())
+    await until(() => expectGone(rowWith('/p/big'), 'Removed'))
+
+    expect(placeOf('/p/done')).toBe(place)
+    expectLive(rowWith('/p/done'))
+    expect(document.querySelector('[role="row"][aria-expanded]')?.textContent).toContain(
+      '1 worktree',
+    )
+    expect(document.body.textContent).not.toContain('1 selected')
+  })
+
   it('starts grouped by repository, with each worktree under the header of its group', async () => {
     await render([DONE, WIP, OTHER])
     expect(document.querySelector('[aria-label="Group by"]')?.textContent).toContain(

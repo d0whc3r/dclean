@@ -1,5 +1,6 @@
 import { SafetyToggle, type Safety } from '@dclean/ui/patterns/safety'
 
+import { countLive } from '@/components/data-table/kept-rows'
 import { FilterBar, FilterItem } from '@/components/filters/FilterBar'
 import { FilterSelect } from '@/components/filters/FilterSelect'
 import { ecoName } from '@/lib/ecosystems'
@@ -22,7 +23,7 @@ export interface CleanupFiltersProps extends CleanupToolbarActionsProps {
  */
 export function CleanupFilters(props: CleanupFiltersProps) {
   'use no memo'
-  const { table } = props.model
+  const { table, kept } = props.model
   const safety = table.getColumn(FILTER_COLUMN.safety)
   const ecosystem = table.getColumn(FILTER_COLUMN.ecosystem)
   const minBytes = table.getColumn(FILTER_COLUMN.minBytes)
@@ -58,8 +59,8 @@ export function CleanupFilters(props: CleanupFiltersProps) {
         onQuery={(query) => table.setGlobalFilter(query)}
         active={safetyActive || ecosystemChosen !== '' || minChosen !== 0}
         onClearAll={props.onClearAll}
-        shown={table.getFilteredRowModel().rows.length}
-        total={table.getCoreRowModel().rows.length}
+        shown={countLive(table.getFilteredRowModel().rows, kept.gone)}
+        total={countLive(table.getCoreRowModel().rows, kept.gone)}
         actions={<CleanupToolbarActions {...props} />}
       >
         <FilterItem

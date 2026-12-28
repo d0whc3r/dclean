@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { ViewHead } from '@/components/ViewHead'
 import { SectionPending } from '@/features/shell/NoScan'
+import { useKeepKey } from '@/lib/scan-events'
 
 import { ConfirmChange } from './ConfirmChange'
 import { ExclusionFilters } from './ExclusionFilters'
@@ -21,7 +22,9 @@ const EMPTY: Exclusion = { path: '', kind: 'protect' }
 
 /** The protected and ignored paths, with add, edit, remove, and swap. */
 export function Protected() {
-  const list = useExclusions()
+  const read = useExclusions()
+  const list = read.data
+  const keepKey = useKeepKey(read)
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<KindFilter>('all')
   const [state, setState] = useState<StateFilter>('all')
@@ -77,7 +80,8 @@ export function Protected() {
       />
       <ExclusionTable
         entries={shown}
-        saved={list.entries.length}
+        saved={list.entries}
+        keepKey={keepKey === null ? null : JSON.stringify([keepKey, query, kind, state])}
         busy={save.isPending}
         onEdit={(entry) => {
           setEditing({ path: entry.path, kind: entry.kind })

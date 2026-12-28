@@ -56,6 +56,7 @@ export function CandidateTable({
           ) : (
             <GroupedCandidateTable
               groups={groups}
+              gone={model.kept.gone}
               collapsed={collapsed}
               selection={selection}
               current={current}

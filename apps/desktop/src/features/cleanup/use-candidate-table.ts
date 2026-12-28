@@ -7,6 +7,7 @@ import { useDataTable, type DataTableModel } from '@/components/data-table/useDa
 import { candidateColumns } from './candidate-columns'
 import { queryFilter } from './filters'
 import { bulkSelectable } from './grouping'
+import { useCandidatesKeepKey } from './queries'
 import { setFilters, setRowSelection, useCleanupView } from './view'
 
 const SORT_BY_SIZE = [{ id: 'size', desc: true }]
@@ -36,6 +37,7 @@ export function useCandidateTable(
     getRowId: (row) => row.path,
     initialSort: SORT_BY_SIZE,
     pinning: PINNING,
+    keepKey: useCandidatesKeepKey(),
     options: {
       globalFilterFn: queryFilter,
       enableRowSelection: (row) => bulkSelectable(row.original),

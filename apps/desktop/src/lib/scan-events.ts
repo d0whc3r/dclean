@@ -1,6 +1,6 @@
 import { api, type AppState, type Candidate, type ScanProgress } from '@dclean/api'
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { stateQuery } from './section-queries.ts'
 
@@ -18,10 +18,36 @@ export const scanStoppingQuery = queryOptions<boolean>({
   staleTime: Infinity,
 })
 
+/** The number of times that a scan replaced the results, or an export did. */
+const scanReadsQuery = queryOptions<number>({
+  queryKey: ['scan_reads'],
+  queryFn: ({ client }) => client.getQueryData<number>(['scan_reads']) ?? 0,
+  staleTime: Infinity,
+})
+
+/** Marks the results as replaced. Call it before the queries read them again. */
+export function countScanRead(queryClient: QueryClient): void {
+  queryClient.setQueryData(scanReadsQuery.queryKey, (reads = 0) => reads + 1)
+}
+
+/**
+ * The key of a list that keeps its rows in place (`useKeptRows`): it changes when a scan replaces
+ * the results, and it is null until `query` has read them, so only a change after that keeps rows.
+ */
+export function useKeepKey(query: { isFetching: boolean }): string | null {
+  const reads = useQuery(scanReadsQuery).data ?? 0
+  const [settled, setSettled] = useState<number | null>(null)
+  if (settled !== reads && !query.isFetching) {
+    setSettled(reads)
+  }
+  return settled === reads ? String(reads) : null
+}
+
 /** Clears the progress and the pending Stop, and reads every query again except the state. */
 function finishScan(queryClient: QueryClient): void {
   queryClient.setQueryData(scanProgressQuery.queryKey, null)
   queryClient.setQueryData(scanStoppingQuery.queryKey, false)
+  countScanRead(queryClient)
   void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'state' })
 }
 
@@ -101,6 +127,7 @@ export function useScanEvents(): ScanProgress | null {
       finishScan(queryClient)
     }
     if (!wasScanning.current && scanning) {
+      countScanRead(queryClient)
       // The candidates of the last scan are gone: read the previews of this one.
       void queryClient.invalidateQueries({ queryKey: ['candidates'] })
       // The tree of the last scan is gone too: read the cached tree of this one, if any.

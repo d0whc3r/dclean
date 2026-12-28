@@ -5,6 +5,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { expectGone, expectLive, placeOf, rowWith } from '@/components/data-table/gone-row'
+
 import { RuleTable } from './RuleTable'
 
 const api = vi.hoisted(() => ({
@@ -76,6 +78,8 @@ function show(rules: RuleView[]) {
           filters={null}
           filtersActive={false}
           onClearFilters={() => {}}
+          keepKey="0"
+          goneNote={() => 'Removed'}
         />
       </QueryClientProvider>,
     )
@@ -128,4 +132,18 @@ it('keeps the Delete dialog of a rule open when its row leaves the table', () =>
   show([CARGO])
 
   expect(document.body.textContent).toContain('Delete the rule Rule myzig (myzig)?')
+})
+
+it('keeps a deleted rule in its place, disabled', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const after = rule('zz-after')
+  show([CARGO, MYZIG, after])
+  const place = placeOf('Rule zz-after')
+  show([CARGO, after])
+
+  expect(placeOf('Rule zz-after')).toBe(place)
+  expectGone(rowWith('Rule myzig'), 'Removed')
+  expectLive(rowWith('Rule zz-after'))
 })

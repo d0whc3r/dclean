@@ -11,11 +11,14 @@ import { useEntryActions } from './use-entry-actions'
  */
 export function useExplorerFolder({
   entries,
+  gone,
   readOnly,
   infoOf,
   onOpen,
 }: {
   entries: TreeEntry[]
+  /** The names of the entries that left the folder: no action reaches them. */
+  gone: ReadonlySet<string>
   readOnly: boolean
   infoOf: (entry: TreeEntry) => EntryInfo
   onOpen: (entry: TreeEntry) => void
@@ -63,12 +66,14 @@ export function useExplorerFolder({
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     setMenu({ node: entry.node, anchor })
   }
-  const menuEntry = entries.find((entry) => entry.node === menu?.node)
-  const current = entries[active]
+  const live = entries.filter((entry) => !gone.has(entry.name))
+  const menuEntry = live.find((entry) => entry.node === menu?.node)
+  const row = entries[active]
+  const current = row === undefined || gone.has(row.name) ? undefined : row
   const picked = readOnly
     ? []
     : selectedFindings(
-        entries.filter((entry) => selected.has(entry.node)).map((entry) => infoOf(entry)),
+        live.filter((entry) => selected.has(entry.node)).map((entry) => infoOf(entry)),
       )
 
   return {

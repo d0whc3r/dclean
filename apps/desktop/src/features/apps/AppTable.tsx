@@ -16,6 +16,7 @@ const SORT_BY_TOTAL = [{ id: 'total', desc: true }]
 export function AppTable({
   apps,
   measured,
+  keepKey,
   filter,
   onFilter,
   current,
@@ -25,6 +26,8 @@ export function AppTable({
   apps: AppRow[]
   /** The sizes are measured. */
   measured: boolean
+  /** Keeps the rows in place until it changes; see `useDataTable`. */
+  keepKey: string | null
   filter: AppFilter
   onFilter: (filter: AppFilter) => void
   /** The path of the open app. */
@@ -39,8 +42,9 @@ export function AppTable({
     columns,
     getRowId: (app) => app.path,
     initialSort: SORT_BY_TOTAL,
+    keepKey,
   })
-  const shown = model.table.getFilteredRowModel().rows
+  const shown = model.table.getFilteredRowModel().rows.filter((row) => !model.kept.gone.has(row.id))
   const total = shown.reduce((sum, row) => sum + (row.original.total ?? 0), 0)
   return (
     <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4">

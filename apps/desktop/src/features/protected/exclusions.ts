@@ -5,19 +5,20 @@ import {
   type ExclusionEntry,
   type PathState,
 } from '@dclean/api'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { useUndoExclusion } from '@/features/cleanup/clean-actions'
 import { throwWhenEmpty } from '@/lib/section-queries'
 
-/** The saved paths and their epoch; `undefined` until the first read. */
+export const exclusionsQuery = queryOptions({
+  queryKey: ['exclusions'],
+  queryFn: () => api.listExclusions(),
+})
+
+/** The saved paths and their epoch; no data until the first read. */
 export function useExclusions() {
-  return useQuery({
-    queryKey: ['exclusions'],
-    queryFn: () => api.listExclusions(),
-    throwOnError: throwWhenEmpty,
-  }).data
+  return useQuery({ ...exclusionsQuery, throwOnError: throwWhenEmpty })
 }
 
 export const KIND_LABEL: Record<ExcludeKind, string> = { protect: 'Protected', ignore: 'Ignored' }

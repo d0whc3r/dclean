@@ -286,14 +286,14 @@ export async function renderExplorer(
     await router.load()
   })
   if (at !== undefined) {
-    return { host, calls, router }
+    return { host, calls, router, client }
   }
   await vi.waitFor(() => expect(host.querySelector('[role="row"][data-index]')).not.toBeNull())
   // The candidates arrive after the folder.
   if (imported === null) {
     await vi.waitFor(() => expect(host.textContent).toContain('Rust (Cargo)'))
   }
-  return { host, calls, router }
+  return { host, calls, router, client }
 }
 
 /** The grid row of `name`. */

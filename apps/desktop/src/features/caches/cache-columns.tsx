@@ -108,7 +108,7 @@ export function cacheColumns(actions: CacheActions): DataColumn<Candidate>[] {
       id: 'job',
       header: 'Status',
       // A job is rare and short-lived, so this column hides first.
-      meta: { label: 'Status', priority: 4 },
+      meta: { label: 'Status', priority: 4, floats: true },
       size: 176,
       minSize: 96,
       maxSize: 400,

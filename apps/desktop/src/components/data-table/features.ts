@@ -37,6 +37,11 @@ export interface ColumnLayout {
   priority?: number
   /** The column takes the free width, and its size is its minimum. It does not resize. */
   grow?: boolean
+  /**
+   * A value that comes and goes, such as the state of a job. When the column folds, the value floats
+   * over the end of the `grow` column instead of on a second line, so it never changes the height.
+   */
+  floats?: boolean
 }
 
 /** The TanStack Table features of every DataTable. */

@@ -2,6 +2,7 @@ import type { Candidate, GroupSource } from '@dclean/api'
 import type { Safety } from '@dclean/ui/patterns/safety'
 import type { RowSelectionState } from '@tanstack/react-table'
 
+import type { KeptRows } from '@/components/data-table/kept-rows'
 import { ecoName } from '@/lib/ecosystems'
 
 export type GroupBy = 'flat' | 'project' | 'ecosystem' | 'rule'
@@ -50,6 +51,8 @@ export function xcodeRefusal(candidate: Candidate): string | null {
 export interface CheckoutGroup {
   path: string
   items: Candidate[]
+  /** The items that are still there; `totalSize` counts only them. */
+  live: Candidate[]
   totalSize: number
 }
 
@@ -63,6 +66,8 @@ export interface CandidateGroup {
   source: GroupSource | null
   reason: string | null
   items: Candidate[]
+  /** The items that are still there; the selection, the size, and the counts take only them. */
+  live: Candidate[]
   totalSize: number
   safetyCounts: Record<Safety, number>
   /** For a project group with Git, each checkout in the order found. */
@@ -115,15 +120,23 @@ function groupMeta(candidate: Candidate, mode: Exclude<GroupBy, 'flat'>): GroupM
   }
 }
 
+const NOTHING_KEPT: Pick<KeptRows<Candidate>, 'gone' | 'first'> = {
+  gone: new Set(),
+  first: new Map(),
+}
+
 /**
  * Groups `candidates` by `mode`, preserving the candidate order inside each group and sorting
- * groups by aggregate size descending.
+ * groups by aggregate size descending. A gone candidate of `kept` keeps its row, and the groups
+ * keep the order of the sizes that the user first saw.
  */
 export function buildGroups(
   candidates: readonly Candidate[],
   mode: Exclude<GroupBy, 'flat'>,
+  kept: Pick<KeptRows<Candidate>, 'gone' | 'first'> = NOTHING_KEPT,
 ): CandidateGroup[] {
   const map = new Map<string, CandidateGroup>()
+  const firstSize = new Map<string, number>()
   for (const candidate of candidates) {
     const meta = groupMeta(candidate, mode)
     let group = map.get(meta.key)
@@ -131,6 +144,7 @@ export function buildGroups(
       group = {
         ...meta,
         items: [],
+        live: [],
         totalSize: 0,
         safetyCounts: { safe: 0, caution: 0, dangerous: 0 },
         checkouts: [],
@@ -138,21 +152,33 @@ export function buildGroups(
       map.set(meta.key, group)
     }
     group.items.push(candidate)
-    group.totalSize += candidate.size
-    group.safetyCounts[candidate.safety] += 1
+    firstSize.set(
+      meta.key,
+      (firstSize.get(meta.key) ?? 0) + (kept.first.get(candidate.path) ?? candidate).size,
+    )
+    const gone = kept.gone.has(candidate.path)
+    if (!gone) {
+      group.live.push(candidate)
+      group.totalSize += candidate.size
+      group.safetyCounts[candidate.safety] += 1
+    }
     const path = mode === 'project' ? candidate.group.checkout : null
     if (path != null) {
       let checkout = group.checkouts.find((c) => c.path === path)
       if (checkout === undefined) {
-        checkout = { path, items: [], totalSize: 0 }
+        checkout = { path, items: [], live: [], totalSize: 0 }
         group.checkouts.push(checkout)
       }
       checkout.items.push(candidate)
-      checkout.totalSize += candidate.size
+      if (!gone) {
+        checkout.live.push(candidate)
+        checkout.totalSize += candidate.size
+      }
     }
   }
   return [...map.values()].toSorted(
-    (a, b) => b.totalSize - a.totalSize || a.label.localeCompare(b.label),
+    (a, b) =>
+      (firstSize.get(b.key) ?? 0) - (firstSize.get(a.key) ?? 0) || a.label.localeCompare(b.label),
   )
 }
 
@@ -193,7 +219,7 @@ export function groupCheckState(
   group: CandidateGroup,
   selection: Readonly<RowSelectionState>,
 ): GroupCheckState {
-  const items = group.items.filter((item) => bulkSelectable(item))
+  const items = group.live.filter((item) => bulkSelectable(item))
   const selected = items.filter((item) => Object.hasOwn(selection, item.path)).length
   if (selected === 0) {
     return 'unchecked'
@@ -208,7 +234,7 @@ export function toggleGroupSelection(
 ): RowSelectionState {
   const next: RowSelectionState = { ...selection }
   const deselectAll = groupCheckState(group, selection) === 'checked'
-  for (const item of group.items.filter((candidate) => bulkSelectable(candidate))) {
+  for (const item of group.live.filter((candidate) => bulkSelectable(candidate))) {
     if (deselectAll) {
       delete next[item.path]
     } else {

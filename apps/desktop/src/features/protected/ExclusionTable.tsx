@@ -9,9 +9,12 @@ import {
   TableHeader,
   TableRow,
 } from '@dclean/ui/components/table'
+import { cn } from '@dclean/ui/lib/utils'
 import { ListFilter, ShieldCheck } from 'lucide-react'
 
 import { EmptyState, PathText } from '@/components/data'
+import { GONE_CELL, GoneNote } from '@/components/data-table/GoneNote'
+import { useKeptRows } from '@/components/data-table/kept-rows'
 
 import { type Change, KIND_LABEL, other, SCOPE, STATE_LABEL } from './exclusions'
 
@@ -25,29 +28,51 @@ interface RowProps {
 export function ExclusionTable({
   entries,
   saved,
+  keepKey,
   ...props
-}: RowProps & { entries: ExclusionEntry[]; saved: number }) {
+}: RowProps & {
+  entries: ExclusionEntry[]
+  /** Every saved path, also the ones that the filters hide. */
+  saved: ExclusionEntry[]
+  /** Keeps the rows in place until it changes; see `useKeptRows`. */
+  keepKey: string | null
+}) {
+  const id = (entry: ExclusionEntry) => rowId(entry, saved)
+  const { rows, gone } = useKeptRows(entries, id, keepKey)
   return (
     <Card className="p-0">
       <CardContent className="p-0">
-        {entries.length === 0 ? (
+        {rows.length === 0 ? (
           <EmptyState
-            icon={saved === 0 ? ShieldCheck : ListFilter}
-            title={saved === 0 ? 'Nothing is protected or ignored' : 'No path matches the filters'}
+            icon={saved.length === 0 ? ShieldCheck : ListFilter}
+            title={
+              saved.length === 0 ? 'Nothing is protected or ignored' : 'No path matches the filters'
+            }
           >
-            {saved === 0
+            {saved.length === 0
               ? 'Add a path above, or use Protect or Ignore in Cleanup.'
               : 'Clear the filters to see every path.'}
           </EmptyState>
         ) : (
-          <Rows entries={entries} {...props} />
+          <Rows entries={rows} saved={saved} gone={gone} {...props} />
         )}
       </CardContent>
     </Card>
   )
 }
 
-function Rows({ entries, ...props }: RowProps & { entries: ExclusionEntry[] }) {
+/** The id of a row: its path, so a swap of kind keeps the row. A config can hold a path in both kinds. */
+function rowId({ kind, path }: ExclusionEntry, saved: ExclusionEntry[]): string {
+  return saved.filter((entry) => entry.path === path).length > 1 ? `${kind} ${path}` : path
+}
+
+interface RowsProps extends RowProps {
+  entries: readonly ExclusionEntry[]
+  saved: ExclusionEntry[]
+  gone: ReadonlySet<string>
+}
+
+function Rows({ entries, saved, gone, ...props }: RowsProps) {
   return (
     <Table>
       <TableHeader>
@@ -63,19 +88,35 @@ function Rows({ entries, ...props }: RowProps & { entries: ExclusionEntry[] }) {
       </TableHeader>
       <TableBody>
         {entries.map((entry) => (
-          <Row key={`${entry.kind} ${entry.path}`} entry={entry} {...props} />
+          <Row
+            key={rowId(entry, saved)}
+            entry={entry}
+            gone={gone.has(rowId(entry, saved))}
+            goneNote={
+              saved.some(({ path }) => path === entry.path) ? 'No longer in this list' : 'Removed'
+            }
+            {...props}
+          />
         ))}
       </TableBody>
     </Table>
   )
 }
 
-function Row({ entry, busy, onEdit, onChange }: RowProps & { entry: ExclusionEntry }) {
+function Row({
+  entry,
+  gone,
+  goneNote,
+  busy,
+  onEdit,
+  onChange,
+}: RowProps & { entry: ExclusionEntry; gone: boolean; goneNote: string }) {
+  const faded = gone ? GONE_CELL : undefined
   const from = { path: entry.path, kind: entry.kind }
   const swapped = other(entry.kind)
   return (
-    <TableRow>
-      <TableCell className="w-full max-w-0">
+    <TableRow aria-disabled={gone || undefined}>
+      <TableCell className={cn('w-full max-w-0', faded)}>
         <PathText path={entry.path} />
         {entry.covered_by !== null && (
           <p className="text-xs text-muted-foreground">
@@ -83,13 +124,13 @@ function Row({ entry, busy, onEdit, onChange }: RowProps & { entry: ExclusionEnt
           </p>
         )}
       </TableCell>
-      <TableCell>{KIND_LABEL[entry.kind]}</TableCell>
-      <TableCell className="text-muted-foreground">{SCOPE[entry.kind]}</TableCell>
-      <TableCell className={entry.state === 'present' ? undefined : 'text-destructive'}>
+      <TableCell className={faded}>{KIND_LABEL[entry.kind]}</TableCell>
+      <TableCell className={cn('text-muted-foreground', faded)}>{SCOPE[entry.kind]}</TableCell>
+      <TableCell className={cn(entry.state !== 'present' && 'text-destructive', faded)}>
         {STATE_LABEL[entry.state]}
       </TableCell>
-      <TableCell>
-        <div className="flex justify-end gap-1">
+      <TableCell className="relative">
+        <div inert={gone} className={cn('flex justify-end gap-1', faded)}>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => onEdit(entry)}>
             Edit
           </Button>
@@ -111,6 +152,7 @@ function Row({ entry, busy, onEdit, onChange }: RowProps & { entry: ExclusionEnt
             Remove
           </Button>
         </div>
+        {gone && <GoneNote>{goneNote}</GoneNote>}
       </TableCell>
     </TableRow>
   )

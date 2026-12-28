@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Candidate, Guard } from '@dclean/api'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,7 @@ import {
 import { useCandidateTable } from './use-candidate-table'
 import { getRowSelection, setRowSelection } from './view'
 
-vi.mock('@dclean/api', () => ({ api: {} }))
+vi.mock('@dclean/api', () => ({ api: { listCandidates: () => Promise.resolve([]) } }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -80,7 +81,9 @@ function mount(node: React.ReactNode) {
   const host = document.createElement('div')
   document.body.append(host)
   act(() => {
-    createRoot(host).render(node)
+    createRoot(host).render(
+      <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>,
+    )
   })
   return host
 }

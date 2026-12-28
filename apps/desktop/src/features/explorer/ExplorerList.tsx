@@ -13,6 +13,8 @@ import { pointAnchor, type MenuAnchor } from './menu-anchor'
 
 interface ExplorerListProps {
   entries: TreeEntry[]
+  /** The names of the entries that left the folder and keep their place. */
+  gone: ReadonlySet<string>
   active: number
   onActive: (index: number) => void
   onOpen: (entry: TreeEntry) => void
@@ -40,7 +42,7 @@ function rowAt(event: React.MouseEvent): number {
 function ExplorerGrid(props: ExplorerListProps) {
   // The virtualizer changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
-  const { entries, active, onActive, onOpen, infoOf, selected, onToggle, onMenu } = props
+  const { entries, gone, active, onActive, onOpen, infoOf, selected, onToggle, onMenu } = props
   const { hidden, tracks, scrollRef, scrollElement } = useExplorerColumns()
   useFillHeight(scrollElement)
   // oxlint-disable-next-line react/incompatible-library
@@ -50,14 +52,15 @@ function ExplorerGrid(props: ExplorerListProps) {
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
   })
-  const largest = entries[0]?.size ?? 1
-  const total = entries.reduce((sum, entry) => sum + entry.size, 0)
+  const live = entries.filter((entry) => !gone.has(entry.name))
+  const largest = Math.max(1, ...live.map((entry) => entry.size))
+  const total = live.reduce((sum, entry) => sum + entry.size, 0)
 
   // One handler for the clicks and right clicks of every row, so the rows stay plain rows.
   function onPointer(event: React.MouseEvent) {
     const index = rowAt(event)
     const entry = entries[index]
-    if (entry === undefined) {
+    if (entry === undefined || gone.has(entry.name)) {
       return
     }
     onActive(index)
@@ -104,6 +107,7 @@ function ExplorerGrid(props: ExplorerListProps) {
                 largest={largest}
                 total={total}
                 info={infoOf(entry)}
+                gone={gone.has(entry.name)}
                 checked={selected.has(entry.node)}
                 readOnly={props.readOnly}
                 onToggle={() => onToggle(entry)}

@@ -1,21 +1,12 @@
-import type { Candidate } from '@dclean/api'
 import { Checkbox } from '@dclean/ui/components/checkbox'
-import { SafetyBadge } from '@dclean/ui/patterns/safety'
 import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react'
 
-import { RuleCell, ShortPath, Swatch } from '@/components/data'
-import { RowJobCell } from '@/components/JobStatus'
+import { ShortPath, Swatch } from '@/components/data'
 import { ecoColor } from '@/lib/ecosystems'
 import { formatBytes, formatCount } from '@/lib/format'
 
-import { AgeBadge, CandidateSize, Proof, SafetySummary } from './CandidateCells'
-import {
-  bulkSelectable,
-  GUARDED_TITLE,
-  type CandidateGroup,
-  type CheckoutGroup,
-  type GroupCheckState,
-} from './grouping'
+import { SafetySummary } from './CandidateCells'
+import type { CandidateGroup, CheckoutGroup, GroupCheckState } from './grouping'
 
 const CHECKOUT_ROW =
   'group/row absolute inset-x-0 top-0 flex items-center gap-2 border-b bg-muted/20 py-1.5 ps-10 pe-4 text-xs text-muted-foreground'
@@ -38,9 +29,6 @@ function sourceText(group: CandidateGroup): string | null {
 
 const GROUP_ROW =
   'absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-muted/40 px-4 py-2 hover:bg-muted/70'
-
-const ITEM_ROW =
-  'group/row absolute inset-x-0 top-0 grid grid-cols-[40px_112px_180px_104px_minmax(160px,1fr)_auto] items-center border-b py-2 ps-6 pe-3 hover:bg-muted/50 data-[selected=true]:bg-info/15 aria-[current=true]:outline aria-[current=true]:outline-1 aria-[current=true]:outline-offset-[-1px] aria-[current=true]:outline-info'
 
 export function GroupHeaderRow({
   group,
@@ -107,8 +95,8 @@ export function GroupHeaderRow({
           </span>
         )}
         <span className="shrink-0 rounded bg-background/80 px-1.5 py-0.5 text-xs text-muted-foreground">
-          <span className="measured">{formatCount(group.items.length)}</span>{' '}
-          {group.items.length === 1 ? 'item' : 'items'}
+          <span className="measured">{formatCount(group.live.length)}</span>{' '}
+          {group.live.length === 1 ? 'item' : 'items'}
         </span>
         {sourceText(group) !== null && (
           <span
@@ -152,7 +140,7 @@ export function CheckoutRow({
   start: number
   measureRef: (node: HTMLDivElement | null) => void
 }) {
-  const n = checkout.items.length
+  const n = checkout.live.length
   return (
     <div
       ref={measureRef}
@@ -175,82 +163,6 @@ export function CheckoutRow({
         className="w-[72px] shrink-0 text-right measured font-medium text-foreground"
       >
         {formatBytes(checkout.totalSize)}
-      </span>
-    </div>
-  )
-}
-
-export function GroupedCandidateRow({
-  candidate,
-  selected,
-  isCurrent,
-  largestItem,
-  sharedPrefix,
-  ageDays,
-  index,
-  start,
-  measureRef,
-  onToggleSelect,
-  onCurrent,
-}: {
-  candidate: Candidate
-  selected: boolean
-  isCurrent: boolean
-  largestItem: number
-  sharedPrefix: string
-  ageDays: number | null
-  index: number
-  start: number
-  measureRef: (node: HTMLDivElement | null) => void
-  onToggleSelect: (checked: boolean) => void
-  onCurrent: () => void
-}) {
-  return (
-    <div
-      ref={measureRef}
-      data-index={index}
-      data-selected={selected}
-      role="row"
-      aria-rowindex={index + 1}
-      aria-current={isCurrent ? 'true' : undefined}
-      className={ITEM_ROW}
-      style={{ transform: `translateY(${start}px)` }}
-    >
-      <span role="cell" className="relative z-10 flex items-center">
-        <Checkbox
-          aria-label={`Select ${candidate.path}`}
-          // oxlint-disable-next-line react/checked-requires-onchange-or-readonly -- Base UI takes onCheckedChange
-          checked={selected}
-          disabled={!bulkSelectable(candidate)}
-          title={bulkSelectable(candidate) ? undefined : GUARDED_TITLE}
-          onCheckedChange={onToggleSelect}
-        />
-      </span>
-      <span role="cell" className="flex justify-end px-2">
-        <CandidateSize candidate={candidate} largest={largestItem} />
-      </span>
-      <span role="cell" className="min-w-0 px-2">
-        <RuleCell ecosystem={candidate.ecosystem}>{candidate.rule_name}</RuleCell>
-        <Proof marker={candidate.marker ?? null} />
-      </span>
-      <span role="cell" className="px-2">
-        <SafetyBadge safety={candidate.safety} />
-      </span>
-      <span role="cell" className="min-w-0 px-2">
-        <button
-          type="button"
-          onClick={onCurrent}
-          aria-label={`Show the details of ${candidate.path}`}
-          className="flex w-full cursor-pointer items-center gap-2 text-left after:absolute after:inset-0 after:content-['']"
-        >
-          <span className="min-w-0 flex-1">
-            <ShortPath path={candidate.path} prefix={sharedPrefix} />
-          </span>
-          {ageDays !== null && <AgeBadge days={ageDays} />}
-        </button>
-      </span>
-      <span role="cell" className="relative z-10 px-2">
-        <RowJobCell path={candidate.path} />
       </span>
     </div>
   )

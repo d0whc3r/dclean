@@ -19,6 +19,8 @@ interface CacheTableProps extends Omit<CacheActions, 'onRemoveItems'> {
   current: string | null
   /** True while the caches are measured again. */
   refreshing: boolean
+  /** Keeps the rows in place until it changes; see `useDataTable`. */
+  keepKey: string | null
   onRefresh: () => void
 }
 
@@ -30,6 +32,7 @@ export function CacheTable({
   current,
   busy,
   refreshing,
+  keepKey,
   onRefresh,
   onTrash,
   onRun,
@@ -48,6 +51,7 @@ export function CacheTable({
     getRowId: (cache) => cache.path,
     initialSort: SORT_BY_SIZE,
     pinning: PINNING,
+    keepKey,
   })
   return (
     <Boundary>

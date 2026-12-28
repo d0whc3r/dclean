@@ -290,6 +290,30 @@ describe('Changes in the Protected paths view', () => {
   })
 })
 
+describe('A removed path', () => {
+  it('keeps a removed path in its place, disabled, until a filter changes', async () => {
+    api.listExclusions.mockResolvedValue(LIST)
+    api.editExclusion.mockResolvedValue({ kind: 'protect', added: [], epoch: 4 })
+    const view = await render(<Protected />)
+    const place = rows().findIndex((path) => path.startsWith('/Volumes/Ext/p'))
+
+    api.listExclusions.mockResolvedValue({ epoch: 4, entries: LIST.entries.slice(1) })
+    await press(button('Remove /w'))
+    await confirm('Remove')
+
+    const gone = rowOf('/w')
+    expect(gone.getAttribute('aria-disabled')).toBe('true')
+    expect(gone.textContent).toContain('Removed')
+    expect(button('Remove /w').closest('[inert]')).not.toBeNull()
+    expect(rows().findIndex((path) => path.startsWith('/Volumes/Ext/p'))).toBe(place)
+    expect(rowOf('/Volumes/Ext/p').getAttribute('aria-disabled')).toBeNull()
+
+    type(input('Filter by path'), '/')
+    expect(rows()).toHaveLength(3)
+    view.unmount()
+  })
+})
+
 describe('History', () => {
   it('no longer lists the protected and ignored paths', async () => {
     api.history.mockResolvedValue([])

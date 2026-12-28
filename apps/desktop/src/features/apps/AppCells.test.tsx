@@ -4,6 +4,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { expectGone, expectLive, placeOf, rowWith } from '@/components/data-table/gone-row'
+
 import { AppName, AppPath, AtLeast } from './AppCells'
 import { AppTable } from './AppTable'
 import { DEFAULT_APP_FILTER, type AppRow } from './filters'
@@ -16,6 +18,13 @@ vi.mock('@tanstack/react-virtual', () => ({
     measureElement: () => {},
     scrollToIndex: () => {},
   }),
+}))
+
+vi.mock('@dclean/api', () => ({
+  api: {
+    listJobs: () => Promise.resolve([]),
+    listExclusions: () => Promise.resolve({ epoch: 0, entries: [] }),
+  },
 }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -128,6 +137,7 @@ describe('the Total column', () => {
         <AppTable
           apps={rows}
           measured
+          keepKey={null}
           filter={DEFAULT_APP_FILTER}
           onFilter={() => {}}
           current={null}
@@ -140,4 +150,35 @@ describe('the Total column', () => {
     const marks = container.querySelectorAll('button[aria-label^="At least this size"]')
     expect(marks).toHaveLength(1)
   })
+})
+
+it('keeps an uninstalled app in its place, disabled', () => {
+  const [big, small] = [row('Big', 5000, null), row('Small', 10, null)]
+  const client = new QueryClient()
+  container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const show = (apps: AppRow[]) =>
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <AppTable
+            apps={apps}
+            measured
+            keepKey="0"
+            filter={DEFAULT_APP_FILTER}
+            onFilter={() => {}}
+            current={null}
+            onOpen={() => {}}
+          />
+        </QueryClientProvider>,
+      ),
+    )
+  show([big, small])
+  const place = placeOf('Small.app')
+  show([small])
+
+  expect(placeOf('Small.app')).toBe(place)
+  expectGone(rowWith('Big.app'), 'No longer in this list')
+  expectLive(rowWith('Small.app'))
 })

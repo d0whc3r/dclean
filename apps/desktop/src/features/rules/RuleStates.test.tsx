@@ -130,7 +130,7 @@ afterEach(() => {
 
 describe('rule states', () => {
   it('shows not evaluated, no match, report only, and off on the Rules page with their reasons', async () => {
-    await render(<RuleWorkspace rules={RULES} />)
+    await render(<RuleWorkspace rules={RULES} keepKey="0" />)
     expect(document.body.textContent).toContain('report only')
     expect(document.body.textContent).toContain('40.0 GiB')
     const others = [...document.querySelectorAll('button')].find((b) =>

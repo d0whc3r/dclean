@@ -64,7 +64,7 @@ const RULES = [
   view('bazel', { origin: 'proposed', file: 'proposed-bazel.toml', enabled: false }),
 ]
 
-function render(node: React.ReactNode = <RuleWorkspace rules={RULES} />) {
+function render(node: React.ReactNode = <RuleWorkspace rules={RULES} keepKey="0" />) {
   const host = document.createElement('div')
   document.body.append(host)
   act(() => {
@@ -118,7 +118,7 @@ describe('RuleWorkspace', () => {
 
   it('exports the selected rules and warns about a rule with a clean command', async () => {
     const rules = [view('cargo', { clean_cmd: 'cargo clean' }), view('myzig', { origin: 'custom' })]
-    render(<RuleWorkspace rules={rules} />)
+    render(<RuleWorkspace rules={rules} keepKey="0" />)
     const exportButton = [...document.querySelectorAll('button')].find(
       (b) => b.textContent === 'Export selected',
     )

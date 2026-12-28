@@ -38,13 +38,17 @@ export function PlanTable({
     rows: items,
     columns: PLAN_COLUMNS,
     getRowId: (item) => item.path,
+    keepKey: app.id,
     options: {
       enableRowSelection: (row) => !locked && canSelect(row.original),
       state: { rowSelection },
       onRowSelectionChange: setRowSelection,
     },
   })
-  const picked = model.table.getSelectedRowModel().rows.map((row) => row.original)
+  const picked = model.table
+    .getSelectedRowModel()
+    .rows.filter((row) => !model.kept.gone.has(row.id))
+    .map((row) => row.original)
 
   return (
     <>

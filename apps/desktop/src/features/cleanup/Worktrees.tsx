@@ -4,11 +4,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useState, type ComponentProps } from 'react'
 
 import { formatBytes, sumSizes } from '@/lib/format'
+import { useKeepKey } from '@/lib/scan-events'
 
 import { worktreesQuery } from './queries'
 import { useWorktreeActions } from './worktree-actions'
 import { WorktreeSelection } from './WorktreeDialog'
 import { WorktreeTable } from './WorktreeTable'
+
+const NO_ROWS: never[] = []
 
 /**
  * The linked worktrees of the last scan, with the state and evidence of each one. Only a finished
@@ -16,7 +19,9 @@ import { WorktreeTable } from './WorktreeTable'
  * build artifacts.
  */
 export function Worktrees() {
-  const rows = useQuery(worktreesQuery).data ?? []
+  const query = useQuery(worktreesQuery)
+  const rows = query.data ?? NO_ROWS
+  const read = useKeepKey(query)
   const [selection, setSelection] = useState<ComponentProps<typeof WorktreeTable>['selection']>({})
   const { check, remove } = useWorktreeActions((paths) =>
     setSelection((now) =>
@@ -47,7 +52,13 @@ export function Worktrees() {
             {check.isPending ? 'Checking PRs' : 'Check PRs'}
           </Button>
         </div>
-        <WorktreeTable rows={rows} selection={selection} onSelection={setSelection} />
+        <WorktreeTable
+          rows={rows}
+          // Check PRs shows each worktree in the place of its new state.
+          keepKey={check.isPending ? null : read}
+          selection={selection}
+          onSelection={setSelection}
+        />
       </Card>
       <WorktreeSelection
         chosen={chosen}

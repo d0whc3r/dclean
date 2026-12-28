@@ -25,6 +25,9 @@ export interface Filters {
   filters: ReactNode
   filtersActive: boolean
   onClearFilters: () => void
+  /** Keeps the rows in place until it changes; see `useDataTable`. */
+  keepKey: string | null
+  goneNote: (rule: RuleView) => string
 }
 
 /**
@@ -40,6 +43,8 @@ export function RuleTable({
   filters,
   filtersActive,
   onClearFilters,
+  keepKey,
+  goneNote,
 }: Selection & Filters & { rules: RuleView[]; onEdit: OnEdit }) {
   'use no memo'
   const { mutate } = useSetRuleEnabled()
@@ -54,6 +59,8 @@ export function RuleTable({
     columns,
     getRowId: (rule) => rule.id,
     pinning: PINNING,
+    keepKey,
+    goneNote,
     options: { state: { rowSelection: selection }, onRowSelectionChange: onSelection },
   })
   return (

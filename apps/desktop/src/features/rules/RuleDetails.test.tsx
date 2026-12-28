@@ -222,7 +222,7 @@ describe('the rules table', () => {
 
   it('shows a match-count badge, and an info hint on hover and focus that opens the details', async () => {
     api.ruleDetails.mockResolvedValue({ ...GRADLE, rule: rules[0] })
-    await render(<RuleWorkspace rules={rules} />)
+    await render(<RuleWorkspace rules={rules} keepKey="0" />)
     const badge = [...document.querySelectorAll('span')].find((b) => b.textContent === '3 matches')
     expect(badge?.querySelector('.sr-only')?.textContent).toBe(' matches')
 

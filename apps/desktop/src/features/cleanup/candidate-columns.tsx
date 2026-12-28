@@ -16,8 +16,8 @@ const jobColumn: DataColumn<Candidate> = {
   id: 'job',
   header: 'Status',
   // Above the button of the path, which covers the row, so Cancel takes the click.
-  // A job is rare and short-lived, so this column hides first and folds below the path.
-  meta: { label: 'Status', className: 'relative z-10', priority: 3 },
+  // A job is rare and short-lived, so this column hides first and floats over the path.
+  meta: { label: 'Status', className: 'relative z-10', priority: 3, floats: true },
   size: 160,
   minSize: 96,
   maxSize: 400,

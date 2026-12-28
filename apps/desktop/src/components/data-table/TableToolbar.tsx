@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { FilterBar } from '@/components/filters/FilterBar'
 
 import { ColumnsMenu } from './ColumnsMenu'
+import { countLive } from './kept-rows'
 import type { DataTableModel } from './useDataTable'
 
 /** The filter bar of a table: its search, which sets its global filter, its filters, and its column menu. */
@@ -24,7 +25,7 @@ export function TableToolbar<T extends RowData>({
   children?: ReactNode
 }) {
   'use no memo'
-  const { table } = model
+  const { table, kept } = model
   return (
     <FilterBar
       label={label}
@@ -32,8 +33,8 @@ export function TableToolbar<T extends RowData>({
       onQuery={(query) => table.setGlobalFilter(query)}
       active={active}
       onClearAll={onClearAll}
-      shown={table.getFilteredRowModel().rows.length}
-      total={table.getCoreRowModel().rows.length}
+      shown={countLive(table.getFilteredRowModel().rows, kept.gone)}
+      total={countLive(table.getCoreRowModel().rows, kept.gone)}
       actions={<ColumnsMenu model={model} />}
     >
       {children}

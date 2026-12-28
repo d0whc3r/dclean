@@ -87,7 +87,7 @@ export const PLAN_COLUMNS: DataColumn<PlanItem>[] = [
     id: 'job',
     header: 'Status',
     // A job is rare and short-lived, so this column hides first.
-    meta: { label: 'Status', priority: 3 },
+    meta: { label: 'Status', priority: 3, floats: true },
     size: 144,
     minSize: 96,
     maxSize: 400,

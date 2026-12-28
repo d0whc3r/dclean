@@ -1,4 +1,3 @@
-import type { TreeEntry } from '@dclean/api'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
@@ -7,6 +6,7 @@ import { SectionPending } from '@/features/shell/NoScan'
 import { ExplorerFolder, MissingFolder } from './ExplorerFolder'
 import { ExplorerHeader, ExplorerNoScan } from './ExplorerHeader'
 import { useFolderHistory } from './folder-history'
+import { useKeptEntries } from './kept-entries'
 import { LiveFolder } from './LiveFolder'
 import { useEntryInfo, useFolder, useLinkedEntry } from './queries'
 import type { TreemapMode } from './treemap-mode'
@@ -41,6 +41,7 @@ export function Explorer() {
   const [mode, setMode] = useState<TreemapMode>({ area: 'size', color: 'eco' })
   const [depth, setDepth] = useState(2)
   const { focusNode, focusNext } = useTileFocus(node)
+  const kept = useKeptEntries(children, `${node} ${artifactsOnly}`)
   const infoOf = useEntryInfo(pathOf, imported != null)
   // A folder that Back or Forward leaves from a tile gives the focus to its tile, as Backspace does.
   const history = useFolderHistory(path === undefined ? node : undefined, (to, fromTile) => {
@@ -55,10 +56,11 @@ export function Explorer() {
   if (summary == null) {
     return <ExplorerNoScan />
   }
-  const entries = (children.data ?? []).filter(
-    (entry) => !artifactsOnly || entry.cleanable_bytes > 0,
+  // An artifact row that a cleanup emptied keeps its place too.
+  const entries = kept.rows.filter(
+    (entry) => !artifactsOnly || (kept.first.get(entry.name) ?? entry).cleanable_bytes > 0,
   )
-  const open = (entry: TreeEntry) => {
+  const open = (entry: { is_dir: boolean; node: number }) => {
     if (entry.is_dir) {
       history.visit(entry.node)
     }
@@ -89,6 +91,7 @@ export function Explorer() {
         <ExplorerFolder
           key={node}
           entries={entries}
+          gone={kept.gone}
           here={crumbs.at(-1)?.name ?? 'the scan root'}
           mode={mode}
           readOnly={imported != null}

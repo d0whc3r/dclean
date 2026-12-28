@@ -15,6 +15,8 @@ import { PlanPanel } from './PlanPanel'
 export function Apps() {
   const run = useAppsRun().data
   const [filter, setFilter] = useState(DEFAULT_APP_FILTER)
+  // While the first read measures the apps, each size moves its row to its place.
+  const [measured, setMeasured] = useState(false)
   const { path } = useSearch({ from: '/apps' })
   const navigate = useNavigate({ from: '/apps' })
   const onOpen = (app: AppRow) => void navigate({ search: { path: app.path } })
@@ -22,6 +24,9 @@ export function Apps() {
     return <SectionPending label="Reading the installed apps" />
   }
   const { apps } = run
+  if (run.ended !== null && !measured) {
+    setMeasured(true)
+  }
   const open = apps.find((app) => app.path === path)
   // Only macOS has bundles, and the report reads macOS folders only.
   const macos = apps.some((app) => app.source === 'bundle' || app.source === 'brew')
@@ -39,6 +44,7 @@ export function Apps() {
           <AppTable
             apps={filterApps(appRows(apps, run.sizes), filter)}
             measured={run.ended !== null}
+            keepKey={measured ? JSON.stringify(filter) : null}
             filter={filter}
             onFilter={setFilter}
             current={open?.path ?? null}

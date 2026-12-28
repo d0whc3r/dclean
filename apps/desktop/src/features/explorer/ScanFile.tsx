@@ -16,6 +16,8 @@ import { FileDown, FileUp } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { countScanRead } from '@/lib/scan-events'
+
 /** An RFC 3339 time in UTC as "2026-12-07 10:00:00 UTC". */
 function utc(time: string): string {
   return time.replace('T', ' ').replace(/Z$/u, ' UTC')
@@ -100,6 +102,7 @@ export function OpenScanExport() {
   const open = useMutation({
     mutationFn: async (file: File) => api.openScanExport(await readExport(file)),
     onSuccess: async () => {
+      countScanRead(queryClient)
       await queryClient.invalidateQueries()
       await navigate({ to: '/explorer', search: {} })
     },
