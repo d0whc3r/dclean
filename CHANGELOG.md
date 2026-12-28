@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/d0whc3r/dclean/compare/v0.6.1...v0.6.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** keep a cleaned row in its place, disabled ([75636cc](https://github.com/d0whc3r/dclean/commit/75636cc8af824c301db3a806e1554daafdf06d3b))
+
 ## [0.6.1](https://github.com/d0whc3r/dclean/compare/v0.6.0...v0.6.1) (2026-12-12)
 
 
