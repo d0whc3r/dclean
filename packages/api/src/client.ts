@@ -351,6 +351,7 @@ export const api = {
   scanRoots: () => call<ScanRoot[]>('scan_roots'),
   addScanRoot: (path: string) => call<ScanRoot[]>('add_scan_root', { path }),
   removeScanRoot: (path: string) => call<ScanRoot[]>('remove_scan_root', { path }),
+  setDefaultScanRoot: (path: string) => call<ScanRoot[]>('set_default_scan_root', { path }),
   /** The native folder dialog; null when it is cancelled. Only when `hasFolderDialog()`. */
   pickFolder: (defaultPath: string) => open({ directory: true, defaultPath }),
   reportUiState: (state: GuiState) => call<null>('report_ui_state', { state }),

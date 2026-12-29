@@ -23,7 +23,7 @@ export function Worktrees() {
   const rows = query.data ?? NO_ROWS
   const read = useKeepKey(query)
   const [selection, setSelection] = useState<ComponentProps<typeof WorktreeTable>['selection']>({})
-  const { check, remove } = useWorktreeActions((paths) =>
+  const { check, remove, explore } = useWorktreeActions((paths) =>
     setSelection((now) =>
       Object.fromEntries(Object.entries(now).filter(([p]) => !paths.includes(p))),
     ),
@@ -58,6 +58,7 @@ export function Worktrees() {
           keepKey={check.isPending ? null : read}
           selection={selection}
           onSelection={setSelection}
+          onExplore={explore}
         />
       </Card>
       <WorktreeSelection

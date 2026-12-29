@@ -115,6 +115,7 @@ export const CANDIDATES: Candidate[] = [
 
 function state(imported: ImportedScan | null, grafted: Grafted | null = null): AppState {
   return {
+    version: '0.6.1',
     root: ROOT,
     scanning: false,
     summary: {

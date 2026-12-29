@@ -14,7 +14,9 @@ const api = vi.hoisted(() => ({
   checkWorktreePrs: vi.fn(),
   cleanWorktrees: vi.fn(),
 }))
+const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@dclean/api', () => ({ api }))
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 
 // happy-dom lays out nothing, so the table shows every row.
 vi.mock('@tanstack/react-virtual', () => ({
@@ -280,5 +282,12 @@ describe('Worktree groups', () => {
     expect(box('/p/done').getAttribute('aria-checked')).toBe('true')
     expect(box('/p/wip').getAttribute('aria-checked')).not.toBe('true')
     expect(document.body.textContent).toContain('1 selected')
+  })
+
+  it('opens a worktree folder in Explorer', async () => {
+    navigate.mockClear()
+    await render([DONE, WIP])
+    press('Open /p/done in Explorer')
+    expect(navigate).toHaveBeenCalledWith({ to: '/explorer', search: { path: '/p/done' } })
   })
 })

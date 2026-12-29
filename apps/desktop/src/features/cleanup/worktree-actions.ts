@@ -1,5 +1,6 @@
 import { api } from '@dclean/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 
 import { candidatesQuery, worktreesQuery } from './queries'
@@ -7,6 +8,7 @@ import { candidatesQuery, worktreesQuery } from './queries'
 /** Check PRs, which runs `gh`, and the removal of worktrees, with a toast for each problem. */
 export function useWorktreeActions(onRemoved: (paths: string[]) => void) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate({ from: '/cleanup' })
   const check = useMutation({
     mutationFn: () => api.checkWorktreePrs(),
     onSuccess: (rows) => queryClient.setQueryData(worktreesQuery.queryKey, rows),
@@ -25,5 +27,6 @@ export function useWorktreeActions(onRemoved: (paths: string[]) => void) {
       void queryClient.invalidateQueries({ queryKey: candidatesQuery.queryKey })
     },
   })
-  return { check, remove }
+  const explore = (path: string) => void navigate({ to: '/explorer', search: { path } })
+  return { check, remove, explore }
 }

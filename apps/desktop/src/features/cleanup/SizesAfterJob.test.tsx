@@ -77,6 +77,7 @@ function entry(name: string, size: number): TreeEntry {
 
 function stateWith(total: number, cleanable: number, candidates: number): AppState {
   return {
+    version: '0.6.1',
     root: '/home/u',
     scanning: false,
     summary: {

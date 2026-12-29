@@ -2,6 +2,7 @@ import type { AppState, ScanProgress as Progress } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
+import { useEffect } from 'react'
 
 import { useCancelScan, useScanStopping, useStartScan } from '@/lib/scan-actions'
 
@@ -15,14 +16,21 @@ export function TopBar({ state, progress }: { state: AppState; progress: Progres
   const cancel = useCancelScan()
   const stopping = useScanStopping()
 
+  useEffect(() => {
+    document.title = state.version ? `dclean v${state.version}` : 'dclean'
+  }, [state.version])
+
   return (
     <header className="flex h-14 items-center gap-4 border-b bg-muted px-6 narrow:gap-2 narrow:px-4">
       <Link
         to="/"
         aria-label="dclean overview"
-        className="text-lg font-medium tracking-[-0.03em] text-foreground no-underline"
+        className="flex shrink-0 items-baseline gap-1.5 text-lg font-medium tracking-[-0.03em] text-foreground no-underline"
       >
-        dclean
+        <span>dclean</span>
+        <span className="measured text-xs font-normal tracking-normal text-muted-foreground">
+          v{state.version}
+        </span>
       </Link>
       <ScopeDialog root={state.root} onScan={(root) => start.mutate(root)} />
       <div role="status" aria-live="polite" className="min-w-0 text-muted-foreground">

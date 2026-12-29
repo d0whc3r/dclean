@@ -1,6 +1,8 @@
 import type { Worktree, WorktreeState } from '@dclean/api'
+import { Button } from '@dclean/ui/components/button'
 import { Checkbox } from '@dclean/ui/components/checkbox'
 import { SafetyBadge, type Safety } from '@dclean/ui/patterns/safety'
+import { FolderTree } from 'lucide-react'
 
 import { ShortPath } from '@/components/data'
 import type { DataColumn } from '@/components/data-table/features'
@@ -63,8 +65,33 @@ function branchCell(worktree: Worktree) {
   )
 }
 
+/** Action column: opens the worktree folder in Explorer. */
+function actionsColumn(onExplore: (path: string) => void): DataColumn<Worktree> {
+  return {
+    id: 'actions',
+    meta: { label: 'Actions', className: 'flex justify-end pe-4' },
+    size: 48,
+    enableResizing: false,
+    enableHiding: false,
+    cell: ({ row }) => (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Open ${row.original.path} in Explorer`}
+        title="Open in Explorer"
+        onClick={() => onExplore(row.original.path)}
+      >
+        <FolderTree aria-hidden="true" />
+      </Button>
+    ),
+  }
+}
+
 /** The columns of the worktree table; the paths drop the folder that every path shares. */
-export function worktreeColumns(rows: readonly Worktree[]): DataColumn<Worktree>[] {
+export function worktreeColumns(
+  rows: readonly Worktree[],
+  onExplore: (path: string) => void,
+): DataColumn<Worktree>[] {
   const sharedPrefix = commonPathPrefix(rows.flatMap((w) => [w.path, w.repo]))
   return [
     {
@@ -158,5 +185,6 @@ export function worktreeColumns(rows: readonly Worktree[]): DataColumn<Worktree>
       filterFn: (row, _id, value) => row.original.repo === value,
       cell: ({ row }) => <ShortPath path={row.original.repo} prefix={sharedPrefix} />,
     },
+    actionsColumn(onExplore),
   ]
 }

@@ -10,6 +10,12 @@ export interface ReadyUpdate {
   restart: () => Promise<void>
 }
 
+/** Progress of a desktop update check, download, or install. */
+export type UpdateProgress =
+  | { phase: 'checking' }
+  | { phase: 'downloading'; version: string; downloaded: number; total: number | null }
+  | { phase: 'installing'; version: string }
+
 const RESTART_POLL_MS = 500
 const RESTART_TIMEOUT_MS = 30_000
 
@@ -17,14 +23,17 @@ const RESTART_TIMEOUT_MS = 30_000
  * Calls `onReady` once, when a newer release is installed. The desktop app downloads and installs
  * it here when `[update] auto` is on; under `dclean web` the server does that.
  */
-export async function whenUpdateReady(onReady: (update: ReadyUpdate) => void): Promise<void> {
+export async function whenUpdateReady(
+  onReady: (update: ReadyUpdate) => void,
+  onProgress?: (progress: UpdateProgress) => void,
+): Promise<void> {
   if (isTauri()) {
     const { config } = await api.getConfig()
     // An old config without `[update]` takes the default, `auto = true`.
     if (config.update?.auto === false) {
       return
     }
-    const update = await installDesktopUpdate()
+    const update = await installDesktopUpdate(onProgress)
     if (update) {
       onReady(update)
     }
@@ -48,25 +57,49 @@ export async function whenUpdateReady(onReady: (update: ReadyUpdate) => void): P
 
 // Startup and the native menu can overlap. Keep the installed version until relaunch.
 let pending: Promise<ReadyUpdate | null> | undefined
+let currentProgress: UpdateProgress | null = null
+const progressListeners = new Set<(progress: UpdateProgress) => void>()
 
-export async function installDesktopUpdate(): Promise<ReadyUpdate | null> {
-  if (pending) {
-    return pending
+function emitProgress(progress: UpdateProgress): void {
+  currentProgress = progress
+  for (const listener of progressListeners) {
+    listener(progress)
   }
-  pending = checkDesktopUpdate()
+}
+
+export async function installDesktopUpdate(
+  onProgress?: (progress: UpdateProgress) => void,
+): Promise<ReadyUpdate | null> {
+  if (onProgress) {
+    progressListeners.add(onProgress)
+    if (currentProgress !== null) {
+      onProgress(currentProgress)
+    }
+  }
+  const ownsRun = pending === undefined
+  if (ownsRun) {
+    pending = checkDesktopUpdate()
+  }
   let installed = false
   try {
     const ready = await pending
     installed = ready !== null
-    return ready
+    return ready ?? null
   } finally {
-    if (!installed) {
-      pending = undefined
+    if (onProgress) {
+      progressListeners.delete(onProgress)
+    }
+    if (ownsRun) {
+      currentProgress = null
+      if (!installed) {
+        pending = undefined
+      }
     }
   }
 }
 
 async function checkDesktopUpdate(): Promise<ReadyUpdate | null> {
+  emitProgress({ phase: 'checking' })
   const update = await check({ timeout: 30000 })
   if (!update) {
     return null
@@ -78,7 +111,21 @@ async function checkDesktopUpdate(): Promise<ReadyUpdate | null> {
         'macOS opened a read-only copy. Quit dclean, move dclean.app to Applications in Finder, then reopen it.',
       )
     }
-    await update.downloadAndInstall()
+    let downloaded = 0
+    let total: number | null = null
+    emitProgress({ phase: 'downloading', version: update.version, downloaded, total })
+    await update.downloadAndInstall((event) => {
+      if (event.event === 'Started') {
+        total = event.data.contentLength ?? null
+        downloaded = 0
+        emitProgress({ phase: 'downloading', version: update.version, downloaded, total })
+      } else if (event.event === 'Progress') {
+        downloaded += event.data.chunkLength
+        emitProgress({ phase: 'downloading', version: update.version, downloaded, total })
+      } else if (event.event === 'Finished') {
+        emitProgress({ phase: 'installing', version: update.version })
+      }
+    })
     return { version: update.version, restart: relaunch }
   } finally {
     await update.close().catch((error: unknown) => {

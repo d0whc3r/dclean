@@ -1,7 +1,7 @@
 import { api, type Candidate } from '@dclean/api'
 import { Button } from '@dclean/ui/components/button'
 import { useMutation } from '@tanstack/react-query'
-import { EyeOff, FolderOpen, Shield, SquareTerminal, Trash2 } from 'lucide-react'
+import { EyeOff, FolderOpen, FolderTree, Shield, SquareTerminal, Trash2 } from 'lucide-react'
 
 import { useGitTrashCheck } from '@/components/git-trash-check'
 import { JobDetails } from '@/components/JobStatus'
@@ -18,6 +18,7 @@ export interface InspectorActionsProps {
   onRun: () => void
   onIgnore: () => void
   onProtect: (project: string) => void
+  onExplore: () => void
   onDelete: () => void
 }
 
@@ -79,6 +80,10 @@ export function InspectorActions(props: InspectorActionsProps) {
             Protect {project}
           </Button>
         )}
+        <Button variant="ghost" className="w-full justify-start" onClick={props.onExplore}>
+          <FolderTree aria-hidden="true" />
+          Open in Explorer
+        </Button>
         <Button
           variant="ghost"
           className="w-full justify-start"

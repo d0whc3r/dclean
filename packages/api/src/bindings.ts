@@ -76,6 +76,7 @@ export const commands = {
 	scanRoots: (options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("scan_roots", undefined, options)),
 	addScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("add_scan_root", { path }, options)),
 	removeScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("remove_scan_root", { path }, options)),
+	setDefaultScanRoot: (path: string, options?: InvokeOptions) => typedError<ScanRoot[], AppError>(__TAURI_INVOKE("set_default_scan_root", { path }, options)),
 	reportUiState: (state: GuiState, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_ui_state", { state }, options)),
 	exportScan: (path: string | null, options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("export_scan", { path }, options)),
 	openScanExport: (text: string, options?: InvokeOptions) => typedError<AppState, AppError>(__TAURI_INVOKE("open_scan_export", { text }, options)),
@@ -239,6 +240,7 @@ export type AppSize = {
 };
 
 export type AppState = {
+	version: string,
 	root: string,
 	scanning: boolean,
 	summary?: ScanSummary | null,

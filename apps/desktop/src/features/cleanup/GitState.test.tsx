@@ -72,6 +72,7 @@ async function render(gitState: () => Response, onTrash: () => void) {
           onRun={() => {}}
           onIgnore={() => {}}
           onProtect={() => {}}
+          onExplore={() => {}}
           onDelete={() => {}}
         />
       </QueryClientProvider>,

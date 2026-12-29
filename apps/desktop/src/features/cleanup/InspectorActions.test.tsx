@@ -53,6 +53,7 @@ it('reveals the path in the file manager and shows a refusal without other chang
     onRun: vi.fn<() => void>(),
     onIgnore: vi.fn<() => void>(),
     onProtect: vi.fn<(project: string) => void>(),
+    onExplore: vi.fn<() => void>(),
     onDelete: vi.fn<() => void>(),
   }
   const host = document.createElement('div')
@@ -101,6 +102,7 @@ function buttons(candidate: Candidate) {
           onRun={noop}
           onIgnore={noop}
           onProtect={noop}
+          onExplore={noop}
           onDelete={noop}
         />
       </QueryClientProvider>,
@@ -139,4 +141,38 @@ it('disables the Trash and delete buttons of a kept Xcode entry, with the reason
     expect(button.title).toBe('dclean keeps the newest iOS DeviceSupport version')
   }
   expect(olderButtons.map((b) => b.disabled)).toEqual([false, false])
+})
+
+it('opens the artifact folder in Explorer', () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(() => Promise.resolve(new Response('[]'))),
+  )
+  const onExplore = vi.fn<() => void>()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  act(() => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <InspectorActions
+          candidate={CANDIDATE}
+          busy={false}
+          onTrash={noop}
+          onRun={noop}
+          onIgnore={noop}
+          onProtect={noop}
+          onExplore={onExplore}
+          onDelete={noop}
+        />
+      </QueryClientProvider>,
+    )
+  })
+
+  const explore = [...host.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Open in Explorer',
+  )
+  act(() => explore?.click())
+  expect(onExplore).toHaveBeenCalledOnce()
+  act(() => root.unmount())
 })

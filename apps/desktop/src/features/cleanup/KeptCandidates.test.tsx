@@ -86,6 +86,7 @@ function View() {
         linked={null}
         notice={null}
         onClearFilters={clearFilters}
+        onExplore={() => {}}
       />
     )
   )
@@ -191,6 +192,7 @@ describe.each([
     await until(() => expectGone(rowWith(MID.path), 'No longer in this list'))
     act(() =>
       endScan(client, {
+        version: '0.6.1',
         root: '/p',
         scanning: false,
         summary: null,

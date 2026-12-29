@@ -11,7 +11,7 @@ import { Cleanup } from './Cleanup'
 
 const api = vi.hoisted(() => ({ getState: vi.fn(), listCandidates: vi.fn() }))
 vi.mock('@dclean/api', () => ({ api, ApiError: class extends Error {} }))
-vi.mock('@tanstack/react-router', () => ({ useSearch: () => ({}) }))
+vi.mock('@tanstack/react-router', () => ({ useSearch: () => ({}), useNavigate: () => vi.fn() }))
 vi.mock('./linked', () => ({ useLinkedFilter: () => {} }))
 vi.mock('./Workspace', () => ({ Workspace: () => 'workspace' }))
 vi.mock('./CleanupTabs', () => ({ CleanupTabs: () => 'tabs' }))
@@ -30,6 +30,7 @@ describe('Cleanup', () => {
   it('shows no scan while a scan runs', async () => {
     // The summary of the cached tree, which has no candidate.
     const state: AppState = {
+      version: '0.6.1',
       root: '/home/u',
       scanning: true,
       summary: {

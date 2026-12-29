@@ -586,6 +586,9 @@ fn dispatch(app: &App, command: &str, value: Value) -> Result<Value, Failure> {
         "scan_roots" => reply(app.scan_roots()),
         "add_scan_root" => reply(app.add_scan_root(&args::<PathArgs>(value)?.path)?),
         "remove_scan_root" => reply(app.remove_scan_root(&args::<PathArgs>(value)?.path)?),
+        "set_default_scan_root" => {
+            reply(app.set_default_scan_root(&args::<PathArgs>(value)?.path)?)
+        }
         "report_ui_state" => {
             app.report_ui_state(args::<UiStateArgs>(value)?.state);
             reply(())

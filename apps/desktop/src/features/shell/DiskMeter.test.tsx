@@ -77,6 +77,7 @@ vi.mock('@dclean/api', () => ({ api }))
 
 function sampleState(): AppState {
   return {
+    version: '0.6.1',
     root: '/Users/dev',
     scanning: false,
     summary: {

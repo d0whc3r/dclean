@@ -24,6 +24,15 @@ vi.mock('@dclean/api', () => ({
       saved.roots = saved.roots.filter((r) => r.path !== path)
       return Promise.resolve(saved.roots)
     },
+    setDefaultScanRoot: (path: string) => {
+      if (saved.refuse !== null) {
+        return Promise.reject(new Error(saved.refuse))
+      }
+      const existing = saved.roots.find((r) => r.path === path)
+      const rest = saved.roots.filter((r) => r.path !== path)
+      saved.roots = [existing ?? { path, exists: true }, ...rest]
+      return Promise.resolve(saved.roots)
+    },
   },
 }))
 
@@ -152,4 +161,37 @@ it('shows a refused save and keeps the list', async () => {
   )
   expect(saved.roots.map((r) => r.path)).toEqual(['/w/x'])
   expect(document.querySelectorAll('li button[aria-label^="Remove"]')).toHaveLength(1)
+})
+
+it('promotes a saved folder or sets a typed folder as default', async () => {
+  saved.roots = [
+    { path: '~/first', exists: true },
+    { path: '~/second', exists: true },
+  ]
+  await open(vi.fn<(root: string | null) => void>())
+  await until(() => expect(document.body.textContent).toContain('~/second'))
+
+  act(() => button('Set ~/second as the default scan folder').click())
+  await until(() => {
+    expect(saved.roots.map((r) => r.path)).toEqual(['~/second', '~/first'])
+  })
+
+  type('/w/preferred')
+  act(() => button('Set as default').click())
+  await until(() => {
+    expect(saved.roots.map((r) => r.path)).toEqual(['/w/preferred', '~/second', '~/first'])
+  })
+})
+
+it('shows an error when setting an invalid folder as default', async () => {
+  saved.roots = [{ path: '~/first', exists: true }]
+  saved.refuse = 'bad: not a folder'
+  await open(vi.fn<(root: string | null) => void>())
+
+  type('bad')
+  act(() => button('Set as default').click())
+  await until(() =>
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('bad: not a folder'),
+  )
+  expect(saved.roots.map((r) => r.path)).toEqual(['~/first'])
 })

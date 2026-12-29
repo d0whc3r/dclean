@@ -484,6 +484,14 @@ async fn remove_scan_root(app: State<'_, App>, path: String) -> Result<Vec<ScanR
 }
 
 #[tauri::command]
+async fn set_default_scan_root(
+    app: State<'_, App>,
+    path: String,
+) -> Result<Vec<ScanRoot>, AppError> {
+    blocking(&app, move |a| a.set_default_scan_root(&path)).await
+}
+
+#[tauri::command]
 async fn report_ui_state(app: State<'_, App>, state: GuiState) -> Result<(), AppError> {
     blocking(&app, move |a| {
         a.report_ui_state(state);
@@ -565,6 +573,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             scan_roots,
             add_scan_root,
             remove_scan_root,
+            set_default_scan_root,
             report_ui_state,
             export_scan,
             open_scan_export,
@@ -678,6 +687,11 @@ pub fn run() {
         .invoke_handler(specta.invoke_handler())
         .setup(move |app| {
             specta.mount_events(app)?;
+            if let Some(window) = app.get_webview_window("main")
+                && let Err(e) = window.set_title(&format!("dclean v{}", env!("CARGO_PKG_VERSION")))
+            {
+                eprintln!("dclean: cannot set the window title: {e}");
+            }
             let state = App::load(emitter(app.handle().clone())).map_err(|e| e.message)?;
             match state.serve_gui_link() {
                 Ok(Some(link)) => {

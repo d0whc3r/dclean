@@ -33,6 +33,7 @@ impl AppError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct AppState {
+    pub version: String,
     pub root: String,
     pub scanning: bool,
     pub summary: Option<ScanSummary>,

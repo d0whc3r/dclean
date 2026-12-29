@@ -87,6 +87,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 function state(imported: ImportedScan | null): AppState {
   return {
+    version: '0.6.1',
     root: '/home/u',
     scanning: false,
     summary: {

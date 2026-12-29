@@ -29,21 +29,27 @@ impl App {
 
     /// Appends an absolute folder, or a `~/` path, to `[scan] roots`. Refuses a duplicate.
     pub fn add_scan_root(&self, path: &str) -> Result<Vec<ScanRoot>, AppError> {
-        let path = path.trim();
-        let full = expand_home(path);
-        if !full.is_absolute() {
-            return Err(AppError::new(format!(
-                "{path}: give an absolute path or a ~/ path"
-            )));
-        }
-        if !full.is_dir() {
-            return Err(AppError::new(format!("{path}: not a folder")));
-        }
+        let path = validate_scan_root(path)?;
         self.write_roots(|roots| {
             if roots.iter().any(|r| same_root(r, path)) {
                 return Err(AppError::new(format!("{path} is already a saved root")));
             }
             roots.push(path.into());
+            Ok(())
+        })
+    }
+
+    /// Makes an existing saved root, or a valid new folder, the first entry of `[scan] roots`
+    /// (the default scan folder).
+    pub fn set_default_scan_root(&self, path: &str) -> Result<Vec<ScanRoot>, AppError> {
+        let path = validate_scan_root(path)?;
+        self.write_roots(|roots| {
+            if let Some(pos) = roots.iter().position(|r| same_root(r, path)) {
+                let saved = roots.remove(pos);
+                roots.insert(0, saved);
+            } else {
+                roots.insert(0, path.into());
+            }
             Ok(())
         })
     }
@@ -76,6 +82,21 @@ impl App {
         };
         Ok(with_exists(roots))
     }
+}
+
+/// Checks that `path` is an existing absolute or `~/` folder and returns the trimmed input.
+fn validate_scan_root(path: &str) -> Result<&str, AppError> {
+    let path = path.trim();
+    let full = expand_home(path);
+    if !full.is_absolute() {
+        return Err(AppError::new(format!(
+            "{path}: give an absolute path or a ~/ path"
+        )));
+    }
+    if !full.is_dir() {
+        return Err(AppError::new(format!("{path}: not a folder")));
+    }
+    Ok(path)
 }
 
 /// Checks each root on disk, outside the locks: a hung network mount must not block other commands.
@@ -218,5 +239,56 @@ mod tests {
 
         assert!(error.contains("config.toml"), "{error}");
         assert!(roots.is_empty());
+    }
+
+    #[test]
+    fn set_default_scan_root_promotes_existing_inserts_new_and_refuses_invalid() {
+        let dir = temp("default");
+        let work = dir.join("work").display().to_string();
+        let other = dir.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let other_str = other.display().to_string();
+        std::fs::write(dir.join("file"), "x").unwrap();
+
+        let config = Config {
+            scan: ScanConfig {
+                roots: vec!["/no/such/volume".into(), work.clone()],
+            },
+            ..Config::default()
+        };
+        let app = app(&dir, config);
+        assert_eq!(app.get_state().version, env!("CARGO_PKG_VERSION"));
+
+        // Promote an existing saved root to index 0.
+        let promoted = app.set_default_scan_root(&format!("{work}/")).unwrap();
+        assert_eq!(
+            promoted.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            [work.as_str(), "/no/such/volume"]
+        );
+
+        // Insert a new valid folder directly as default.
+        let inserted = app.set_default_scan_root(&other_str).unwrap();
+        assert_eq!(
+            inserted.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            [other_str.as_str(), work.as_str(), "/no/such/volume"]
+        );
+        let reloaded = Config::load_from(&dir.join("config")).unwrap();
+        assert_eq!(reloaded.scan.default_root(), other);
+
+        // Invalid paths are refused without changing the saved list.
+        let relative = app.set_default_scan_root("work").unwrap_err().message;
+        let file = app
+            .set_default_scan_root(&dir.join("file").display().to_string())
+            .unwrap_err()
+            .message;
+        let missing = app
+            .set_default_scan_root(&dir.join("gone").display().to_string())
+            .unwrap_err()
+            .message;
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert!(relative.contains("absolute"), "{relative}");
+        assert!(file.ends_with("not a folder"), "{file}");
+        assert!(missing.ends_with("not a folder"), "{missing}");
     }
 }

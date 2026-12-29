@@ -55,6 +55,7 @@ async function send(type: string, data: unknown) {
 
 function appState(patch: Partial<AppState> = {}): AppState {
   return {
+    version: '0.6.1',
     root: '/home/u',
     scanning: false,
     summary: null,

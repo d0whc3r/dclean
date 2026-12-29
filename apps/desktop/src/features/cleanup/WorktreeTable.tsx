@@ -21,7 +21,7 @@ const SORT_BY_STATE = [
   { id: 'state', desc: false },
   { id: 'size', desc: true },
 ]
-const PINNING = { start: ['select'], end: [] }
+const PINNING = { start: ['select'], end: ['actions'] }
 
 /**
  * The linked worktrees, finished ones first, with the state, its evidence, the branch, and the
@@ -32,15 +32,17 @@ export function WorktreeTable({
   keepKey,
   selection,
   onSelection,
+  onExplore,
 }: {
   rows: Worktree[]
   /** Keeps the rows in place until it changes; see `useDataTable`. */
   keepKey: string | null
   selection: RowSelectionState
   onSelection: (next: RowSelectionState) => void
+  onExplore: (path: string) => void
 }) {
   'use no memo'
-  const columns = useMemo(() => worktreeColumns(rows), [rows])
+  const columns = useMemo(() => worktreeColumns(rows, onExplore), [rows, onExplore])
   const [grouping, setGrouping] = useState<GroupingState>(['repo'])
   const [expanded, setExpanded] = useState<ExpandedState>(true)
   const model = useDataTable({

@@ -34,6 +34,7 @@ describe('Overview', () => {
   it('shows no scan while a scan runs', async () => {
     // The summary of the cached tree, which has no candidate.
     overview.state = {
+      version: '0.6.1',
       root: '/home/u',
       scanning: true,
       summary: {

@@ -36,6 +36,7 @@ afterEach(() => {
 describe('NoScan', () => {
   it('shows a cancelled scan with a Scan again button and no candidates', async () => {
     render({
+      version: '0.6.1',
       root: '/home/u',
       scanning: false,
       summary: null,
@@ -58,6 +59,7 @@ describe('NoScan', () => {
 
   it('shows no scan yet before the first scan', () => {
     render({
+      version: '0.6.1',
       root: '/home/u',
       scanning: false,
       summary: null,

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useSearch } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 
 import { NoScan, SectionPending } from '@/features/shell/NoScan'
 import { stateQuery, throwWhenEmpty } from '@/lib/section-queries'
@@ -18,6 +18,7 @@ import { Workspace } from './Workspace'
  */
 export function Cleanup() {
   const search = useSearch({ from: '/cleanup' })
+  const navigate = useNavigate({ from: '/cleanup' })
   const linked = search.path
   useLinkedFilter(search)
   const state = useQuery(stateQuery).data
@@ -43,6 +44,7 @@ export function Cleanup() {
           </>
         }
         onClearFilters={clearFilters}
+        onExplore={(path) => void navigate({ to: '/explorer', search: { path } })}
       />
     </div>
   )

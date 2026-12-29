@@ -16,10 +16,17 @@ interface WorkspaceProps {
   /** A notice between the filters and the list, such as a scan error. */
   notice: ReactNode
   onClearFilters: () => void
+  onExplore: (path: string) => void
 }
 
 /** The filters, the list, the inspector of the current row, the selection bar, and the delete confirmation. */
-export function Workspace({ candidates, linked, notice, onClearFilters }: WorkspaceProps) {
+export function Workspace({
+  candidates,
+  linked,
+  notice,
+  onClearFilters,
+  onExplore,
+}: WorkspaceProps) {
   // The table changes in place, so React Compiler memoization would keep stale rows.
   'use no memo'
   const ws = useCleanupWorkspace(candidates, linked)
@@ -79,6 +86,7 @@ export function Workspace({ candidates, linked, notice, onClearFilters }: Worksp
               onRun={() => cleanItems([item], 'command')}
               onIgnore={() => exclude({ path: item.path, kind: 'ignore' })}
               onProtect={(project) => exclude({ path: project, kind: 'protect' })}
+              onExplore={() => onExplore(item.path)}
               onDelete={() => ws.setDeleting([item])}
             />
           ))}

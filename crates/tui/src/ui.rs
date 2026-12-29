@@ -2592,6 +2592,7 @@ mod tests {
         let three_hours = std::time::Duration::from_secs(3 * 3600 + 10);
         let at = dclean_app::rfc3339(std::time::SystemTime::now() - three_hours);
         let state = |scanning, imported| dclean_app::AppState {
+            version: env!("CARGO_PKG_VERSION").into(),
             root: "/home/u".into(),
             scanning,
             summary: m.summary.clone(),
@@ -2663,6 +2664,7 @@ mod tests {
         ))));
         m.update(Action::App(dclean_app::Event::ScanEnded(
             dclean_app::AppState {
+                version: env!("CARGO_PKG_VERSION").into(),
                 root: "/home/u".into(),
                 scanning: false,
                 summary: None,
@@ -2675,6 +2677,7 @@ mod tests {
         let cancelled = draw(&mut m, 80, 24);
         m.update(Action::App(dclean_app::Event::ScanEnded(
             dclean_app::AppState {
+                version: env!("CARGO_PKG_VERSION").into(),
                 root: "/home/u".into(),
                 scanning: false,
                 summary: None,

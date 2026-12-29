@@ -277,6 +277,7 @@ struct State {
 impl State {
     fn app_state(&self) -> AppState {
         AppState {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
             root: self.root.display().to_string(),
             scanning: self.scanning,
             summary: self.summary.clone(),

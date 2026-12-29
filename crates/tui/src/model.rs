@@ -2238,6 +2238,7 @@ pub(crate) mod tests {
     pub fn scanned() -> Model {
         let mut m = Model::new("/home/u".into(), true, false);
         m.update(Action::App(Event::ScanEnded(AppState {
+            version: env!("CARGO_PKG_VERSION").into(),
             root: "/home/u".into(),
             scanning: false,
             summary: Some(ScanSummary {
@@ -2452,6 +2453,7 @@ pub(crate) mod tests {
     fn scanned_effects() -> Vec<Effect> {
         let mut m = Model::new("/home/u".into(), true, false);
         m.update(Action::App(Event::ScanEnded(AppState {
+            version: env!("CARGO_PKG_VERSION").into(),
             root: "/home/u".into(),
             scanning: false,
             summary: Some(ScanSummary {
@@ -2749,6 +2751,7 @@ pub(crate) mod tests {
         assert_eq!(m.pending_in_trash(), 1 << 30);
 
         let effects = m.update(Action::App(Event::StateUpdated(AppState {
+            version: env!("CARGO_PKG_VERSION").into(),
             root: "/home/u".into(),
             scanning: false,
             summary: Some(ScanSummary {
@@ -3013,6 +3016,7 @@ pub(crate) mod tests {
 
     fn ended(summary: Option<ScanSummary>) -> Action {
         Action::App(Event::ScanEnded(AppState {
+            version: env!("CARGO_PKG_VERSION").into(),
             root: "/home/u".into(),
             scanning: false,
             summary,
