@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/d0whc3r/dclean/compare/v0.6.2...v0.7.0) (2026-12-29)
+
+
+### Features
+
+* show version in header and title, pick default scan root, improve update feedback, and open Cleanup items in Explorer ([925728d](https://github.com/d0whc3r/dclean/commit/925728df3aee6c5627bf175211220b4ecc65d1bb))
+
 ## [0.6.2](https://github.com/d0whc3r/dclean/compare/v0.6.1...v0.6.2) (2026-12-28)
 
 
