@@ -14,7 +14,7 @@
     "@astrojs/starlight": "0.43.4",
     "@fontsource/atkinson-hyperlegible-mono": "catalog:",
     "@fontsource/host-grotesk": "catalog:",
-    "astro": "7.5.4",
+    "astro": "7.5.5",
     "sharp": "0.35.6",
     "smol-toml": "1.9.1",
     "starlight-changelogs": "0.7.2",

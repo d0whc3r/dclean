@@ -3,14 +3,14 @@ packages:
   - packages/*
 
 catalog:
-  '@fontsource/atkinson-hyperlegible-mono': 6.0.0
-  '@fontsource/host-grotesk': 6.0.0
+  '@fontsource/atkinson-hyperlegible-mono': 6.0.1
+  '@fontsource/host-grotesk': 6.0.1
   '@playwright/test': '1.66.1'
   '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': '19.3.0'
   'happy-dom': '21.0.4'
-  'lucide-react': 1.96.0
+  'lucide-react': 1.97.0
   'react': '19.3.1'
   'react-dom': '19.3.1'
   'sonner': '2.0.8'
@@ -23,6 +23,6 @@ minimumReleaseAge: 0
 # Remove this override when svgo depends on css-select 7.
 overrides:
   css-what: ^8.1.0
-  'domutils@<4.1.0': 4.1.0
+  'domutils@<4.1.0': 4.1.2
   # Starlight 0.43 uses markdown-satteri 0.4. Remove this when Starlight supports 0.5.
   '@astrojs/starlight>@astrojs/mdx': ~8.2.0
